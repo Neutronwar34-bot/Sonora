@@ -1,0 +1,84 @@
+# Progreso
+
+Leyenda: `[ ]` pendiente · `[~]` en curso · `[x]` hecha · `[!]` bloqueada (indicar motivo)
+
+Formato de nota: `[x] T0.1 — 2026-09-24 — qué se hizo / decisiones / deudas`
+
+## Tarea actual
+T0.2
+
+## Fase 0 — Fundaciones
+- [x] T0.1 — 2026-09-23 — Plantilla oficial solid-ts integrada; ventana oculta hasta `app_ready` (con respaldo a 5 s); Biome, rustfmt y clippy configurados; workspace Cargo en la raíz (edition 2024). Toolchain local en `../.toolchain` (MSVC portable, rustup, pnpm) con `env.sh`/`env.ps1`. La primera compilación tarda ~30 min en esta máquina.
+- [ ] T0.2 Workspace de crates
+- [ ] T0.3 Contrato IPC tipado
+- [ ] T0.4 Base de datos y ajustes
+- [ ] T0.5 Motor de temas mínimo
+- [ ] T0.6 i18n y rutas
+- [ ] T0.7 Medición de rendimiento
+- [ ] T0.8 CI
+- [ ] T0.9 Cierre de fase
+
+## Fase 1 — MVP
+- [ ] T1.1 Cliente YTM: búsqueda
+- [ ] T1.2 Resolutor de streams
+- [ ] T1.3 Motor de audio básico
+- [ ] T1.4 Reproductor y cola
+- [ ] T1.5 Caché de audio e imágenes + precarga
+- [ ] T1.6 Interfaz base: shell, barra de reproducción, búsqueda
+- [ ] T1.7 Artista, álbum y playlist remota
+- [ ] T1.8 Biblioteca y playlists locales
+- [ ] T1.9 Descargas básicas
+- [ ] T1.10 Controles del sistema y atajos
+- [ ] T1.11 Ahora suena, inicio mínimo y ajustes
+- [ ] T1.12 Tema Neo completo
+- [ ] T1.13 Esqueleto editorial + tema Brutal
+- [ ] T1.14 Cierre de fase: auditoría de rendimiento
+
+## Fase 2 — Reproductor completo
+- [ ] T2.1 Gapless y crossfade
+- [ ] T2.2 Normalización
+- [ ] T2.3 EQ, velocidad, temporizador
+- [ ] T2.4 Soporte Opus
+- [ ] T2.5 Autoplay radio, aleatorio inteligente, preferir audio
+- [ ] T2.6 SponsorBlock
+- [ ] T2.7 Letras
+- [ ] T2.8 Scrobbling
+- [ ] T2.9 Inicio y mixes
+- [ ] T2.10 Explorar
+- [ ] T2.11 Historial y paleta de comandos
+- [ ] T2.12 Carpetas y archivos locales
+- [ ] T2.13 Sesión de YouTube Music
+- [ ] T2.14 Playlists inteligentes
+- [ ] T2.15 Duplicados y fusión
+- [ ] T2.16 Exportar/importar playlists
+- [ ] T2.17 ffmpeg, Opus/MP3, letras incrustadas
+- [ ] T2.18 Gestor de almacenamiento
+- [ ] T2.19 Reproductor mini
+- [ ] T2.20 Tema Punk Zine
+- [ ] T2.21 Tema Ma
+- [ ] T2.22 Tema Terminal
+- [ ] T2.23 Esqueleto console + Hi-Fi
+- [ ] T2.24 Tema Suizo
+- [ ] T2.25 Cierre de fase
+
+## Fase 3 — Sincronización y pulido
+- [ ] T3.1 Emparejador y base de sync
+- [ ] T3.2 Proveedor YouTube Music interno
+- [ ] T3.3 Proveedor Spotify
+- [ ] T3.4 Proveedor YouTube Data API
+- [ ] T3.5 Trabajos y vista Sincronizar
+- [ ] T3.6 Esqueleto windows + Win95
+- [ ] T3.7 Tema Vaporwave
+- [ ] T3.8 Tema Aurora
+- [ ] T3.9 Estadísticas y Wrapped
+- [ ] T3.10 Discord Rich Presence
+- [ ] T3.11 AcoustID y MusicBrainz
+- [ ] T3.12 Modo video
+- [ ] T3.13 Backup y restauración
+- [ ] T3.14 Instaladores y actualizador
+- [ ] T3.15 THIRD_PARTY.md completo
+- [ ] T3.16 Cierre final
+
+## Bloqueos
+
+## Deuda

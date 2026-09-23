@@ -1,0 +1,8 @@
+node_modules
+dist
+target
+/src-tauri/gen/schemas
+perf-report.json
+bundle-report.html
+*.log
+.DS_Store
