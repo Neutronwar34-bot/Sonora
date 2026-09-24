@@ -5,7 +5,7 @@ Leyenda: `[ ]` pendiente · `[~]` en curso · `[x]` hecha · `[!]` bloqueada (in
 Formato de nota: `[x] T0.1 — 2026-09-24 — qué se hizo / decisiones / deudas`
 
 ## Tarea actual
-T0.8
+T0.9
 
 ## Fase 0 — Fundaciones
 - [x] T0.1 — 2026-09-23 — Plantilla oficial solid-ts integrada; ventana oculta hasta `app_ready` (con respaldo a 5 s); Biome, rustfmt y clippy configurados; workspace Cargo en la raíz (edition 2024). Toolchain local en `../.toolchain` (MSVC portable, rustup, pnpm) con `env.sh`/`env.ps1`. La primera compilación tarda ~30 min en esta máquina.
@@ -15,7 +15,7 @@ T0.8
 - [x] T0.5 — 2026-09-24 — `src/themes/`: `ThemeManifest`, contratos de los 35 slots, `registry.ts` con `import()` de manifiesto y CSS (`?inline`, un único `<style data-theme-css>` activo; View Transitions si no hay movimiento reducido), script en línea en `index.html` que pone `data-theme` antes del primer paint, shell `classic` con sus regiones, Neo solo con tokens y `_template`. Test de temas: tokens obligatorios, manifiesto, slots conocidos y tamaño CSS gzip. `base.css` tiene valores de reserva, así que un `data-theme` desconocido no rompe la interfaz. Commit conjunto con T0.6 (comparten `App.tsx`).
 - [x] T0.6 — 2026-09-24 — `src/i18n` (es por defecto, en bajo demanda) con `t()` tipado por claves, detección del idioma del sistema y sobrescrituras de voz por tema; `@solidjs/router` con las 15 rutas de la spec como vistas vacías lazy; ajustes con selector de idioma. Verificado en la app: navegación y cambio de idioma que sobrevive al reinicio (leído de SQLite). Nuevo `SONORA_DATA_DIR` (en `env.sh`/`env.ps1`) para que los datos de desarrollo vivan en D:.
 - [x] T0.7 — 2026-09-24 — Marcas (inicio de `main`, ventana creada, `app_ready`), modo `--perf-probe` (CPU en reposo de 15 a 30 s, RAM a los 30 s sobre el árbol de procesos), `pnpm perf` (build release, calentamiento + mediana de 3 arranques, análisis del bundle con el manifiesto de Vite, compara con techos). Spec corregida: la RAM se mide como memoria privada (WS privado en Windows vía `QueryWorkingSet`, PSS en Linux); la suma de WS contaba las DLL de Chromium 7 veces (304 MB frente a 76 MB reales). Primera medición en `docs/perf-history.md`: todo en verde salvo el arranque (2.8 s, ver Bloqueos).
-- [ ] T0.8 CI
+- [x] T0.8 — 2026-09-24 — `.github/workflows/ci.yml`: job de lint y tests (Biome+tsc, vitest, rustfmt, clippy `-D warnings`, `cargo test`) en Ubuntu; build con `pnpm tauri build` en Windows, macOS y Ubuntu con artefactos; `pnpm perf` en Linux con `xvfb-run`. YAML validado localmente; sin ejecutar hasta que el repo esté en GitHub. (El archivo entró en el commit de T0.5/T0.6.)
 - [ ] T0.9 Cierre de fase
 
 ## Fase 1 — MVP

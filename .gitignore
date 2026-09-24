@@ -3,6 +3,6 @@ dist
 target
 /src-tauri/gen/schemas
 perf-report.json
-bundle-report.html
+bundle-report.json
 *.log
 .DS_Store
