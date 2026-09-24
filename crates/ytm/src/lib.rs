@@ -1,21 +1,217 @@
-//! Sonora `ytm` crate. See `docs/specs/` for its specification.
+//! YouTube Music catalog client over Innertube (see `docs/specs/yt-client.md`).
+
+pub mod client;
+pub mod config;
+pub mod nav;
+pub mod parse;
+pub mod search;
+
+use std::collections::HashSet;
+use std::future::Future;
+use std::sync::{Arc, Mutex};
+
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use serde_json::json;
+use sonora_common::cache::{KvCache, unix_now};
+
+pub use client::{InnertubeClient, Locale};
+pub use search::{SearchFilter, SearchPage, Suggestions};
 
 /// Errors produced by this crate.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error(transparent)]
     Common(#[from] sonora_common::Error),
+    #[error("network error: {0}")]
+    Http(#[from] reqwest::Error),
+    #[error("YouTube Music answered HTTP {0}")]
+    Status(u16),
+    #[error("YouTube Music kept failing after retries")]
+    Exhausted,
+    #[error("invalid client config: {0}")]
+    Config(String),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
 
+/// Cache lifetimes (seconds) from the spec.
+pub mod ttl {
+    pub const SEARCH: i64 = 10 * 60;
+}
+
+/// Catalog facade: Innertube client plus the response cache.
+#[derive(Clone)]
+pub struct Ytm {
+    client: Arc<InnertubeClient>,
+    cache: Option<Arc<dyn KvCache>>,
+    refreshing: Arc<Mutex<HashSet<String>>>,
+}
+
+impl Ytm {
+    pub fn new(client: InnertubeClient, cache: Option<Arc<dyn KvCache>>) -> Self {
+        Self {
+            client: Arc::new(client),
+            cache,
+            refreshing: Arc::default(),
+        }
+    }
+
+    pub fn client(&self) -> &InnertubeClient {
+        &self.client
+    }
+
+    /// Stale-while-revalidate: fresh hits return immediately; stale hits return
+    /// the cached value and refresh it in the background; misses fetch and store.
+    async fn cached<T, F, Fut>(&self, key: String, ttl_s: i64, fetch: F) -> Result<T>
+    where
+        T: Serialize + DeserializeOwned + Send + 'static,
+        F: Fn(Arc<InnertubeClient>) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result<T>> + Send + 'static,
+    {
+        let Some(cache) = self.cache.clone() else {
+            return fetch(self.client.clone()).await;
+        };
+        if let Some(entry) = cache.get(&key)
+            && let Ok(value) = serde_json::from_slice::<T>(&entry.value)
+        {
+            if !entry.is_fresh(unix_now()) {
+                self.refresh_in_background(key, ttl_s, cache, fetch);
+            }
+            return Ok(value);
+        }
+        let value = fetch(self.client.clone()).await?;
+        store(cache.as_ref(), &key, &value, ttl_s);
+        Ok(value)
+    }
+
+    fn refresh_in_background<T, F, Fut>(
+        &self,
+        key: String,
+        ttl_s: i64,
+        cache: Arc<dyn KvCache>,
+        fetch: F,
+    ) where
+        T: Serialize + Send + 'static,
+        F: Fn(Arc<InnertubeClient>) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result<T>> + Send + 'static,
+    {
+        let Ok(mut inflight) = self.refreshing.lock() else {
+            return;
+        };
+        if !inflight.insert(key.clone()) {
+            return;
+        }
+        drop(inflight);
+        let client = self.client.clone();
+        let refreshing = self.refreshing.clone();
+        tokio::spawn(async move {
+            match fetch(client).await {
+                Ok(value) => store(cache.as_ref(), &key, &value, ttl_s),
+                Err(e) => tracing::debug!(key, "background refresh failed: {e}"),
+            }
+            if let Ok(mut set) = refreshing.lock() {
+                set.remove(&key);
+            }
+        });
+    }
+
+    /// Searches the catalog. With `continuation`, fetches the next page of a
+    /// filtered search (continuations are not cached).
+    pub async fn search(
+        &self,
+        query: &str,
+        filter: Option<SearchFilter>,
+        continuation: Option<&str>,
+    ) -> Result<SearchPage> {
+        let query = query.trim().to_owned();
+        let mut body = json!({ "query": query });
+        if let Some(f) = filter {
+            body["params"] = json!(f.params());
+        }
+        if let Some(token) = continuation {
+            let q = format!("&ctoken={token}&continuation={token}&type=next");
+            let json = self.client.post("search", body, &q).await?;
+            return Ok(search::parse_search_continuation(&json));
+        }
+        let locale = self.client.locale();
+        let key = search::cache_key(&query, filter, &locale.hl, &locale.gl);
+        self.cached(key, ttl::SEARCH, move |client| {
+            let body = body.clone();
+            async move {
+                let json = client.post("search", body, "").await?;
+                Ok(search::parse_search(&json, filter.is_some()))
+            }
+        })
+        .await
+    }
+
+    /// Autocomplete for the search box (not cached: it runs per keystroke with debounce).
+    pub async fn suggestions(&self, input: &str) -> Result<Suggestions> {
+        let json = self
+            .client
+            .post(
+                "music/get_search_suggestions",
+                json!({ "input": input }),
+                "",
+            )
+            .await?;
+        Ok(search::parse_suggestions(&json))
+    }
+}
+
+fn store<T: Serialize>(cache: &dyn KvCache, key: &str, value: &T, ttl_s: i64) {
+    match serde_json::to_vec(value) {
+        Ok(bytes) => cache.put(key, bytes, ttl_s),
+        Err(e) => tracing::warn!(key, "cannot serialize cache value: {e}"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use sonora_common::cache::{CacheEntry, MemoryCache};
+
     use super::*;
 
-    #[test]
-    fn error_wraps_common() {
-        let e: Error = sonora_common::Error::Other("boom".into()).into();
-        assert_eq!(e.to_string(), "boom");
+    fn offline_ytm(cache: Arc<MemoryCache>) -> Ytm {
+        let mut cfg = config::ClientsFile::bundled().unwrap().music;
+        cfg.api_base = "http://127.0.0.1:9/".into(); // discard port: any request fails fast
+        Ytm::new(
+            InnertubeClient::new(reqwest::Client::new(), cfg, Locale::default()),
+            Some(cache),
+        )
+    }
+
+    #[tokio::test]
+    async fn fresh_cache_hit_skips_network() {
+        let cache = Arc::new(MemoryCache::default());
+        let page = SearchPage {
+            continuation: Some("tok".into()),
+            ..Default::default()
+        };
+        let key = search::cache_key("abba", None, "es", "ES");
+        cache.put(&key, serde_json::to_vec(&page).unwrap(), 600);
+        let got = offline_ytm(cache).search("abba", None, None).await.unwrap();
+        assert_eq!(got, page);
+    }
+
+    #[tokio::test]
+    async fn stale_hit_is_returned_while_refreshing() {
+        let cache = Arc::new(MemoryCache::default());
+        let page = SearchPage {
+            continuation: Some("old".into()),
+            ..Default::default()
+        };
+        let key = search::cache_key("abba", None, "es", "ES");
+        cache.insert(
+            &key,
+            CacheEntry {
+                value: serde_json::to_vec(&page).unwrap(),
+                fetched_at: 0,
+                ttl_s: 1,
+            },
+        );
+        let got = offline_ytm(cache).search("abba", None, None).await.unwrap();
+        assert_eq!(got.continuation.as_deref(), Some("old"));
     }
 }

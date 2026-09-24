@@ -36,6 +36,12 @@ pub async fn settings_set(
     if changed.is_empty() {
         return Ok(settings);
     }
+    if changed.contains(&"region")
+        && let Some(ytm) = &state.ytm
+    {
+        ytm.client()
+            .set_locale(crate::catalog::locale_for(&settings));
+    }
     let to_save = settings.clone();
     let sections = changed.clone();
     db.write(move |conn| sonora_library::settings::save(conn, &to_save, &sections))

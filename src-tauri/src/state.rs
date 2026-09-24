@@ -1,9 +1,12 @@
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use sonora_common::settings::Settings;
 use sonora_library::Database;
+use sonora_ytm::Ytm;
 use tokio::sync::watch;
 
+use crate::catalog;
 use crate::error::{AppError, AppResult, ErrorCode};
 
 /// Database lifecycle. The DB opens on a background thread so it never delays
@@ -19,18 +22,22 @@ pub enum DbState {
 pub struct AppState {
     pub settings: Mutex<Settings>,
     db: watch::Sender<DbState>,
-}
-
-impl Default for AppState {
-    fn default() -> Self {
-        Self {
-            settings: Mutex::new(Settings::default()),
-            db: watch::Sender::new(DbState::Opening),
-        }
-    }
+    /// YouTube Music catalog; `None` only if its config couldn't be loaded.
+    pub ytm: Option<Ytm>,
 }
 
 impl AppState {
+    /// `clients_override` is `<app_data>/innertube-clients.json`.
+    pub fn new(clients_override: Option<&Path>) -> Self {
+        let db = watch::Sender::new(DbState::Opening);
+        let ytm = catalog::build(clients_override, db.subscribe());
+        Self {
+            settings: Mutex::new(Settings::default()),
+            db,
+            ytm,
+        }
+    }
+
     pub fn set_db(&self, state: DbState) {
         self.db.send_replace(state);
     }

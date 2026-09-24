@@ -1,7 +1,17 @@
 // Typed IPC entry point. The only module (with bindings.ts) allowed to talk to Tauri.
 import { type AppError, commands, events } from "./bindings";
 
-export type { AppError, AppearanceSettings, Settings, SettingsPatch } from "./bindings";
+export type {
+  AppError,
+  AppearanceSettings,
+  SearchFilter,
+  SearchPage,
+  Settings,
+  SettingsPatch,
+  ShelfItem,
+  Suggestions,
+  Track,
+} from "./bindings";
 
 export { events };
 
@@ -30,4 +40,10 @@ export const ipc = {
   settingsGet: () => call(commands.settingsGet()),
   settingsSet: (patch: Parameters<typeof commands.settingsSet>[0]) =>
     call(commands.settingsSet(patch)),
+  ytmSearch: (
+    query: string,
+    filter: Parameters<typeof commands.ytmSearch>[1] = null,
+    continuation: string | null = null,
+  ) => call(commands.ytmSearch(query, filter, continuation)),
+  ytmSuggestions: (query: string) => call(commands.ytmSuggestions(query)),
 };

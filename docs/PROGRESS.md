@@ -5,7 +5,7 @@ Leyenda: `[ ]` pendiente · `[~]` en curso · `[x]` hecha · `[!]` bloqueada (in
 Formato de nota: `[x] T0.1 — 2026-09-24 — qué se hizo / decisiones / deudas`
 
 ## Tarea actual
-T1.1
+T1.2
 
 ## Fase 0 — Fundaciones
 - [x] T0.1 — 2026-09-23 — Plantilla oficial solid-ts integrada; ventana oculta hasta `app_ready` (con respaldo a 5 s); Biome, rustfmt y clippy configurados; workspace Cargo en la raíz (edition 2024). Toolchain local en `../.toolchain` (MSVC portable, rustup, pnpm) con `env.sh`/`env.ps1`. La primera compilación tarda ~30 min en esta máquina.
@@ -19,7 +19,7 @@ T1.1
 - [x] T0.9 — 2026-09-24 — Build release OK (7.1 MB), `CLAUDE.md` con comandos y entorno local, `THIRD_PARTY.md` inicial, medición en `docs/perf-history.md`. Verificación final: 31 tests Rust + 29 de frontend, clippy/fmt/Biome/tsc limpios. Vitest usa `pool: "threads"` (los workers por proceso agotaban el tiempo de arranque en esta máquina). Presupuestos: todo dentro salvo el arranque en esta máquina con HDD (ver Bloqueos); la parte de la interfaz (175 ms) está en presupuesto, así que la fase 1 avanza.
 
 ## Fase 1 — MVP
-- [ ] T1.1 Cliente YTM: búsqueda
+- [x] T1.1 — 2026-09-24 — `sonora-ytm`: transporte Innertube (WEB_REMIX desde `resources/innertube-clients.json`, sobrescribible en `<app_data>`), visitor id de `responseContext`, 2 reintentos con backoff en red/5xx y `Retry-After` en 429; helpers `nav!`/`nav_str!` y parser de runs por endpoints; `search` con 6 filtros + continuación, `suggestions` (consultas + elementos); caché SWR sobre `api_cache` (`KvCache`, escritura diferida, purga a los 7 días). Comandos `ytm_search`/`ytm_suggestions`; `hl`/`gl` de ajustes de región o del sistema (`sys-locale`). `scripts/record-fixtures.mjs` + 10 fixtures; 9 tests de fixtures y test real `#[ignore]` en verde. Spec actualizada con el layout observado (itemSection por elemento, perfiles como destacado).
 - [ ] T1.2 Resolutor de streams
 - [ ] T1.3 Motor de audio básico
 - [ ] T1.4 Reproductor y cola
@@ -83,4 +83,5 @@ T1.1
 - **Arranque por encima del techo de 800 ms en esta máquina (decisión del usuario).** La mediana es 2.8 s: 2.66 s los consume la creación de la ventana con WebView2 (lanzar Edge embebido) y solo 175 ms nuestra interfaz. El repo, el binario y el perfil de WebView2 están en D:, que es un **disco duro mecánico**; en una instalación normal irían en C: (SSD). Opciones: (a) permitir una medición temporal con binario y perfil en C: para tener la cifra realista, (b) aceptar el presupuesto de arranque solo para la parte controlable (interfaz ≤ 300 ms) en esta máquina, (c) medir en otra máquina de referencia. No bloquea el desarrollo de la fase 1.
 
 ## Deuda
+- `api_cache` guarda JSON sin comprimir (la spec sugiere zstd): medir tamaño real antes de añadir la dependencia.
 - `tracks_fts` depende del rowid implícito de `tracks`: si algún día se usa `VACUUM`, reconstruir el índice (`INSERT INTO tracks_fts(tracks_fts) VALUES('rebuild')`).

@@ -19,6 +19,7 @@ Sonora se construye sobre los siguientes proyectos. Esta lista cubre las depende
 | [dirs](https://github.com/dirs-dev/dirs-rs) | Directorios del sistema | MIT o Apache-2.0 |
 | [sysinfo](https://github.com/GuillaumeGomez/sysinfo) | Medición de RAM y CPU (`--perf-probe`) | MIT |
 | [windows-sys](https://github.com/microsoft/windows-rs) | Memoria privada por proceso en Windows (`--perf-probe`) | MIT o Apache-2.0 |
+| [sys-locale](https://github.com/1Password/sys-locale) | Idioma y región del sistema para YouTube Music | MIT o Apache-2.0 |
 
 ## Interfaz (TypeScript)
 
@@ -34,4 +35,9 @@ Vite, vite-plugin-solid, TypeScript, Biome, Vitest, jsdom, @solidjs/testing-libr
 
 ## Créditos de referencia
 
-- [yt-dlp](https://github.com/yt-dlp/yt-dlp) (Unlicense) y [ytmusicapi](https://github.com/sigma67/ytmusicapi) (MIT) se consultan como referencia de la API de YouTube Music. Si se porta código de ytmusicapi, se indicará aquí con su aviso de copyright.
+- [yt-dlp](https://github.com/yt-dlp/yt-dlp) (Unlicense) y [ytmusicapi](https://github.com/sigma67/ytmusicapi) (MIT) se consultan como referencia de la API de YouTube Music.
+- `crates/ytm/src/search.rs`: los valores `params` de los filtros de búsqueda proceden de ytmusicapi (`parsers/search.py`, `get_search_params`).
+
+  > ytmusicapi — MIT License — Copyright (c) 2026 sigma67
+  >
+  > Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions: The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED.

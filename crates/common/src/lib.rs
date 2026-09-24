@@ -1,5 +1,6 @@
 //! Shared domain types, errors, HTTP client, app paths and logging setup.
 
+pub mod cache;
 pub mod error;
 pub mod http;
 pub mod logging;

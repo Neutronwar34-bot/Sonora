@@ -55,8 +55,16 @@ pub struct Shelf { pub title: String, pub items: Vec<ShelfItem> }
 ## Preferir la versión "canción" (F2)
 Si una pista es `OMV`/`UGC` y el ajuste "preferir versiones de audio" está activo: buscar `"{artista} {título}"` con filtro songs y, si hay una coincidencia con puntuación ≥ 0,9 (algoritmo de `sync.md`), reproducir esa en su lugar. El mapeo se guarda en caché.
 
+## Estado observado (2026-09, T1.1)
+- **Búsqueda sin filtro:** tras la tarjeta `musicCardShelfRenderer` (resultado destacado) ya no vienen estanterías por categoría, sino muchos `itemSectionRenderer` con un solo `musicResponsiveListItemRenderer` cada uno. Los subtítulos empiezan por una etiqueta de tipo traducida ("Canción", "Álbum").
+- **Tipo de cada elemento:** se decide por `pageType` del `browseEndpoint` (`MUSIC_PAGE_TYPE_ALBUM`/`ARTIST`/`PLAYLIST`/`USER_CHANNEL`), el prefijo del `browseId` (`MPRE`, `UC`, `VL`) y `musicVideoType`, nunca por textos traducidos. Los álbumes se clasifican en álbum/EP/sencillo por su etiqueta (lista de traducciones conocidas; si no se reconoce, `kind = null`).
+- **Resultado destacado de tipo perfil** (`MUSIC_PAGE_TYPE_USER_CHANNEL`): no se soporta; se promociona el primer elemento de la tarjeta. Las canciones dentro de la tarjeta de un artista no traen artista en su subtítulo: heredan el de la tarjeta.
+- **Continuación de búsqueda filtrada:** sigue siendo `continuationContents.musicShelfContinuation` pidiendo `&ctoken=…&continuation=…&type=next`; el parser acepta también el formato nuevo `onResponseReceivedCommands[].appendContinuationItemsAction`.
+- `visitorData` llega en `responseContext` de la primera respuesta; se reutiliza como `X-Goog-Visitor-Id` (no hace falta descargar la página HTML).
+- Sugerencias: la primera sección trae consultas y la segunda elementos directos (artistas, canciones), que se devuelven aparte.
+
 ## Caché
-Respuestas parseadas guardadas en la tabla `api_cache` (clave = endpoint + parámetros normalizados). TTL: búsqueda 10 min, artista/álbum 24 h, inicio 30 min, listas 6 h. Stale-while-revalidate: devolver la caché y refrescar detrás si caducó.
+Respuestas parseadas guardadas en la tabla `api_cache` (clave = endpoint + parámetros normalizados, p. ej. `search:<hl>:<gl>:<filtro>:<consulta normalizada>`), como JSON sin comprimir por ahora. El contrato es el trait `KvCache` de `sonora-common`; la entrada caducada se sirve y se refresca detrás (una sola actualización en vuelo por clave) y se purga 7 días después de caducar. Las páginas de continuación no se cachean. TTL: búsqueda 10 min, artista/álbum 24 h, inicio 30 min, listas 6 h. Stale-while-revalidate: devolver la caché y refrescar detrás si caducó.
 
 ## Pruebas
 - `tests/fixtures/ytm/*.json`: respuestas reales grabadas con `scripts/record-fixtures` (búsqueda de cada filtro, artista, álbum, playlist larga con continuación, inicio, next/radio, letras).

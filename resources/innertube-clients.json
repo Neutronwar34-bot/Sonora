@@ -1,0 +1,11 @@
+{
+  "updated": "2026-09-24",
+  "notes": "Innertube client configs. Update without recompiling: a copy in <app_data>/innertube-clients.json overrides this file. When YouTube changes, check yt-dlp (yt_dlp/extractor/youtube) and ytmusicapi.",
+  "music": {
+    "clientName": "WEB_REMIX",
+    "clientVersion": "1.20260920.01.00",
+    "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36",
+    "apiBase": "https://music.youtube.com/youtubei/v1/"
+  },
+  "player": []
+}

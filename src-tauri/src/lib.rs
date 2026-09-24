@@ -1,3 +1,4 @@
+mod catalog;
 mod commands;
 mod error;
 mod events;
@@ -44,9 +45,20 @@ fn open_database(handle: tauri::AppHandle, path: Option<std::path::PathBuf>) {
             .and_then(|db| db.read(sonora_library::settings::load).map(|s| (db, s)));
         match opened {
             Ok((db, settings)) => {
+                if let Some(ytm) = &state.ytm {
+                    ytm.client().set_locale(catalog::locale_for(&settings));
+                }
                 if let Ok(mut current) = state.settings.lock() {
                     *current = settings;
                 }
+                db.write_detached(|c| {
+                    let purged = sonora_library::api_cache::purge_expired(
+                        c,
+                        sonora_common::cache::unix_now(),
+                    )?;
+                    tracing::debug!(purged, "api cache purged");
+                    Ok(())
+                });
                 tracing::info!(
                     elapsed_ms = started.elapsed().as_millis() as u64,
                     "database ready"
@@ -74,7 +86,11 @@ pub fn run() {
 
     let result = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        .manage(AppState::default())
+        .manage(AppState::new(
+            init.as_ref()
+                .map(|(paths, _)| paths.data.join("innertube-clients.json"))
+                .as_deref(),
+        ))
         .invoke_handler(ipc.invoke_handler())
         .setup(move |app| {
             perf::mark_window_created();

@@ -1,6 +1,7 @@
 //! SQLite storage for the library, playlists, history and settings
 //! (see `docs/specs/library.md`).
 
+pub mod api_cache;
 mod db;
 mod migrations;
 pub mod settings;

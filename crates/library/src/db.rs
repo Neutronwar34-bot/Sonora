@@ -116,6 +116,22 @@ impl Database {
             .map_err(|_| Error::Closed)?
     }
 
+    /// Queues `f` on the writer thread without waiting (fire-and-forget).
+    /// Errors are logged.
+    pub fn write_detached<F>(&self, f: F)
+    where
+        F: FnOnce(&mut Connection) -> Result<()> + Send + 'static,
+    {
+        let sent = self.writer.send(Box::new(move |conn| {
+            if let Err(e) = f(conn) {
+                tracing::warn!("detached write failed: {e}");
+            }
+        }));
+        if sent.is_err() {
+            tracing::warn!("detached write dropped: database closed");
+        }
+    }
+
     /// Runs `f` on a read connection. Blocking: from async code, call it inside
     /// `spawn_blocking` unless the query is known to be trivial.
     pub fn read<F, R>(&self, f: F) -> Result<R>

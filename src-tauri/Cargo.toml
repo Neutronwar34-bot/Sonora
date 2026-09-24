@@ -23,6 +23,7 @@ specta-typescript.workspace = true
 tauri-specta.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
+sys-locale = "0.3"
 sysinfo = { version = "0.39", default-features = false, features = ["system"] }
 tracing.workspace = true
 sonora-common.workspace = true

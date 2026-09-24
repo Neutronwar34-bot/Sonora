@@ -52,6 +52,16 @@ impl From<sonora_library::Error> for AppError {
     }
 }
 
+impl From<sonora_ytm::Error> for AppError {
+    fn from(e: sonora_ytm::Error) -> Self {
+        let code = match e {
+            sonora_ytm::Error::Config(_) | sonora_ytm::Error::Common(_) => ErrorCode::Internal,
+            _ => ErrorCode::Network,
+        };
+        Self::new(code, e.to_string())
+    }
+}
+
 impl From<tauri::Error> for AppError {
     fn from(e: tauri::Error) -> Self {
         Self::internal(e.to_string())

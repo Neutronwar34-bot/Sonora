@@ -18,6 +18,13 @@ export const commands = {
 	 *  returns the resulting settings.
 	 */
 	settingsSet: (patch: SettingsPatch) => typedError<Settings, AppError>(__TAURI_INVOKE("settings_set", { patch })),
+	/**
+	 *  Searches YouTube Music. Pass the previous page's `continuation` to get the
+	 *  next page of a filtered search.
+	 */
+	ytmSearch: (query: string, filter: "songs" | "videos" | "albums" | "artists" | "community_playlists" | "featured_playlists" | null, continuation: string | null) => typedError<SearchPage, AppError>(__TAURI_INVOKE("ytm_search", { query, filter, continuation })),
+	/**  Autocomplete for the search box. */
+	ytmSuggestions: (query: string) => typedError<Suggestions, AppError>(__TAURI_INVOKE("ytm_suggestions", { query })),
 };
 
 /** Events */
@@ -26,6 +33,23 @@ export const events = {
 };
 
 /* Types */
+export type AlbumKind = "album" | "ep" | "single";
+
+export type AlbumRef = {
+	id: string | null,
+	title: string,
+};
+
+/**  Album as shown in grids and shelves. */
+export type AlbumSummary = {
+	id: string,
+	title: string,
+	artists: ArtistRef[],
+	year: number | null,
+	kind: AlbumKind | null,
+	thumbnail: Thumb | null,
+};
+
 export type Animations = "system" | "reduced" | "full";
 
 /**  Error returned by every IPC command. */
@@ -42,6 +66,18 @@ export type AppearanceSettings = {
 	/**  Interface scale in percent (90–130). */
 	ui_scale: number,
 	animations: Animations,
+};
+
+export type ArtistRef = {
+	id: string | null,
+	name: string,
+};
+
+export type ArtistSummary = {
+	id: string,
+	name: string,
+	subscribers: string | null,
+	thumbnail: Thumb | null,
 };
 
 export type DownloadFormat = "m4a" | "opus" | "mp3";
@@ -91,11 +127,30 @@ export type PlaybackSettings = {
 	volume: number,
 };
 
+export type PlaylistSummary = {
+	id: string,
+	title: string,
+	author: string | null,
+	track_count: number | null,
+	thumbnail: Thumb | null,
+};
+
 export type RegionSettings = {
 	/**  YouTube Music country (`gl`); `None` follows the system region. */
 	country: string | null,
 	/**  Content language (`hl`); `None` follows the interface language. */
 	content_language: string | null,
+};
+
+/**  Result filters. `None` (no filter) returns the mixed "top results" page. */
+export type SearchFilter = "songs" | "videos" | "albums" | "artists" | "community_playlists" | "featured_playlists";
+
+export type SearchPage = {
+	/**  The highlighted "top result" (unfiltered search only). */
+	top: ShelfItem | null,
+	items: ShelfItem[],
+	/**  Token for the next page (filtered search only). */
+	continuation: string | null,
 };
 
 export type SegmentSettings = {
@@ -131,6 +186,8 @@ export type SettingsPatch = {
 	region?: RegionSettings | null,
 };
 
+export type ShelfItem = { type: "track"; item: Track } | { type: "album"; item: AlbumSummary } | { type: "artist"; item: ArtistSummary } | { type: "playlist"; item: PlaylistSummary };
+
 export type StorageSettings = {
 	audio_cache_limit_mb: number,
 	image_cache_limit_mb: number,
@@ -138,6 +195,41 @@ export type StorageSettings = {
 };
 
 export type StreamingQuality = "auto" | "high" | "saver";
+
+export type Suggestions = {
+	/**  Query completions, in display order. */
+	queries: string[],
+	/**  Direct matches (artists, songs, albums) shown under the completions. */
+	items: ShelfItem[],
+};
+
+/**  A thumbnail. `url` is the base URL; sizes are requested later with suffixes. */
+export type Thumb = {
+	url: string,
+	width: number | null,
+	height: number | null,
+};
+
+export type Track = {
+	video_id: string,
+	title: string,
+	artists: ArtistRef[],
+	album: AlbumRef | null,
+	duration_ms: number | null,
+	thumbnail: Thumb | null,
+	explicit: boolean,
+	kind: TrackKind,
+	year: number | null,
+};
+
+/**  Where a track comes from. Derived from `musicVideoType` for YouTube Music items. */
+export type TrackKind = 
+/**  Official audio track (`MUSIC_VIDEO_TYPE_ATV`). */
+"song" | 
+/**  Official music video (`OMV`) or user upload (`UGC`). */
+"video" | 
+/**  File imported from the user's disk. */
+"local";
 
 /* Tauri Specta runtime */
 async function typedError<T, E>(result: Promise<T>): Promise<{ status: "ok"; data: T } | { status: "error"; error: E }> {

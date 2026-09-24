@@ -5,7 +5,7 @@ use std::path::Path;
 
 use tauri_specta::{Builder, collect_commands, collect_events};
 
-use crate::commands::{app, settings};
+use crate::commands::{app, catalog, settings};
 use crate::events::SettingsChanged;
 
 /// Bindings file, relative to the `src-tauri` crate root.
@@ -16,7 +16,9 @@ pub fn builder() -> Builder<tauri::Wry> {
         .commands(collect_commands![
             app::app_ready,
             settings::settings_get,
-            settings::settings_set
+            settings::settings_set,
+            catalog::ytm_search,
+            catalog::ytm_suggestions
         ])
         .events(collect_events![SettingsChanged])
         // Millisecond timestamps and durations fit in f64 without precision loss (< 2^53).
