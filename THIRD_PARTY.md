@@ -18,6 +18,7 @@ Sonora se construye sobre los siguientes proyectos. Esta lista cubre las depende
 | [tracing](https://github.com/tokio-rs/tracing), `tracing-subscriber`, `tracing-appender` | Logs | MIT |
 | [dirs](https://github.com/dirs-dev/dirs-rs) | Directorios del sistema | MIT o Apache-2.0 |
 | [sysinfo](https://github.com/GuillaumeGomez/sysinfo) | Medición de RAM y CPU (`--perf-probe`) | MIT |
+| [windows-sys](https://github.com/microsoft/windows-rs) | Memoria privada por proceso en Windows (`--perf-probe`) | MIT o Apache-2.0 |
 
 ## Interfaz (TypeScript)
 

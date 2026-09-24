@@ -28,6 +28,8 @@ export default defineConfig(() => ({
   },
   test: {
     environment: "jsdom",
+    // Threads start faster than forked processes on slow machines.
+    pool: "threads",
     include: ["src/**/*.test.{ts,tsx}"],
   },
 }));
