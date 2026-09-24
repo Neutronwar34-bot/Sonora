@@ -45,9 +45,7 @@ fn open_database(handle: tauri::AppHandle, path: Option<std::path::PathBuf>) {
             .and_then(|db| db.read(sonora_library::settings::load).map(|s| (db, s)));
         match opened {
             Ok((db, settings)) => {
-                if let Some(ytm) = &state.ytm {
-                    ytm.client().set_locale(catalog::locale_for(&settings));
-                }
+                state.apply_locale(&settings);
                 if let Ok(mut current) = state.settings.lock() {
                     *current = settings;
                 }
@@ -56,7 +54,11 @@ fn open_database(handle: tauri::AppHandle, path: Option<std::path::PathBuf>) {
                         c,
                         sonora_common::cache::unix_now(),
                     )?;
-                    tracing::debug!(purged, "api cache purged");
+                    let urls = sonora_library::stream_urls::purge_expired(
+                        c,
+                        sonora_common::cache::unix_now(),
+                    )?;
+                    tracing::debug!(purged, urls, "expired cache entries purged");
                     Ok(())
                 });
                 tracing::info!(
@@ -86,11 +88,7 @@ pub fn run() {
 
     let result = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        .manage(AppState::new(
-            init.as_ref()
-                .map(|(paths, _)| paths.data.join("innertube-clients.json"))
-                .as_deref(),
-        ))
+        .manage(AppState::new(init.as_ref().map(|(paths, _)| paths)))
         .invoke_handler(ipc.invoke_handler())
         .setup(move |app| {
             perf::mark_window_created();
@@ -104,6 +102,7 @@ pub fn run() {
                 app.manage(guard);
             }
             open_database(app.handle().clone(), db_path);
+            commands::tools::spawn_tool_maintenance(&app.state::<AppState>());
             // Safety net: if the UI never reports ready (e.g. a JS crash), show the window anyway.
             let handle = app.handle().clone();
             std::thread::spawn(move || {

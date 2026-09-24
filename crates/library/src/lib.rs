@@ -5,6 +5,7 @@ pub mod api_cache;
 mod db;
 mod migrations;
 pub mod settings;
+pub mod stream_urls;
 
 pub use db::Database;
 

@@ -62,6 +62,18 @@ impl From<sonora_ytm::Error> for AppError {
     }
 }
 
+impl From<sonora_resolver::ResolveError> for AppError {
+    fn from(e: sonora_resolver::ResolveError) -> Self {
+        use sonora_resolver::ResolveError as R;
+        let code = match e {
+            R::Network(_) => ErrorCode::Network,
+            R::Unplayable(_) => ErrorCode::NotFound,
+            _ => ErrorCode::Internal,
+        };
+        Self::new(code, e.to_string())
+    }
+}
+
 impl From<tauri::Error> for AppError {
     fn from(e: tauri::Error) -> Self {
         Self::internal(e.to_string())

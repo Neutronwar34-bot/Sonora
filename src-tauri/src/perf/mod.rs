@@ -33,6 +33,11 @@ fn since_start() -> Duration {
     START.get_or_init(Instant::now).elapsed()
 }
 
+/// Startup time until the first `app_ready`, once known.
+pub fn startup_ms() -> Option<u64> {
+    APP_READY.get().map(|d| d.as_millis() as u64)
+}
+
 pub fn mark_window_created() {
     WINDOW_CREATED.get_or_init(since_start);
 }

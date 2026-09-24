@@ -7,6 +7,7 @@ pub mod logging;
 pub mod models;
 pub mod paths;
 pub mod settings;
+pub mod stream;
 
 pub use error::{Error, Result};
 pub use models::*;

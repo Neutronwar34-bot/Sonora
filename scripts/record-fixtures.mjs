@@ -29,7 +29,10 @@ const DROP = new Set([
   "loggingContext",
   "serviceTrackingParams",
 ]);
+// Stream URLs embed the requester's public IP: never commit it.
+const scrubIp = (text) => text.replace(/([?&/]ip[=/])[0-9a-fA-F.:%]+/g, "$10.0.0.0");
 const strip = (v) => {
+  if (typeof v === "string") return scrubIp(v);
   if (Array.isArray(v)) return v.map(strip);
   if (v && typeof v === "object") {
     return Object.fromEntries(
@@ -67,6 +70,58 @@ async function post(endpoint, body, query = "") {
   return res.json();
 }
 
+const player = clients.player.find((c) => c.name === "visionos");
+async function visitorId() {
+  const res = await fetch(`https://${player.host}/youtubei/v1/visitor_id?prettyPrint=false`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "User-Agent": player.userAgent },
+    body: JSON.stringify({
+      context: { client: { clientName: player.clientName, clientVersion: player.clientVersion } },
+    }),
+  });
+  return (await res.json()).responseContext.visitorData;
+}
+
+async function postPlayer(videoId, { visitor, client = player } = {}) {
+  const res = await fetch(`https://${client.host}/youtubei/v1/player?prettyPrint=false`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "User-Agent": client.userAgent,
+      "X-YouTube-Client-Name": String(client.clientNameId),
+      "X-YouTube-Client-Version": client.clientVersion,
+      ...(visitor ? { "X-Goog-Visitor-Id": visitor } : {}),
+    },
+    body: JSON.stringify({
+      context: {
+        client: {
+          ...client.context,
+          clientName: client.clientName,
+          clientVersion: client.clientVersion,
+          hl: "es",
+          gl: "ES",
+          ...(visitor ? { visitorData: visitor } : {}),
+        },
+      },
+      videoId,
+      contentCheckOk: true,
+      racyCheckOk: true,
+      playbackContext: { contentPlaybackContext: { html5Preference: "HTML5_PREF_WANTS" } },
+    }),
+  });
+  if (!res.ok) throw new Error(`player: HTTP ${res.status}`);
+  return res.json();
+}
+
+const WEB_CLIENT = {
+  host: "www.youtube.com",
+  clientName: "WEB",
+  clientVersion: "2.20260707.00.00",
+  clientNameId: 1,
+  userAgent: music.userAgent,
+  context: {},
+};
+
 function save(name, json) {
   mkdirSync(outDir, { recursive: true });
   const file = join(outDir, `${name}.json`);
@@ -103,6 +158,11 @@ const jobs = {
   },
   search_empty: () => post("search", { query: "zxqvbnmlkjhgf qwpoiuytr", params: PARAMS.songs }),
   suggestions: () => post("music/get_search_suggestions", { input: "bad bu" }),
+  player_ok: async () => postPlayer("0rSFRaxzdkI", { visitor: await visitorId() }),
+  player_login_required: () => postPlayer("0rSFRaxzdkI"),
+  player_unavailable: async () => postPlayer("xxxxxxxxxxx", { visitor: await visitorId() }),
+  player_unplayable_web: async () =>
+    postPlayer("dQw4w9WgXcQ", { visitor: await visitorId(), client: WEB_CLIENT }),
 };
 
 for (const [name, job] of Object.entries(jobs)) {

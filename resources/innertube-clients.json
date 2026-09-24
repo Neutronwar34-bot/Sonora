@@ -1,11 +1,55 @@
 {
   "updated": "2026-09-24",
-  "notes": "Innertube client configs. Update without recompiling: a copy in <app_data>/innertube-clients.json overrides this file. When YouTube changes, check yt-dlp (yt_dlp/extractor/youtube) and ytmusicapi.",
+  "notes": "Innertube client configs. Update without recompiling: a copy in <app_data>/innertube-clients.json overrides this file. When YouTube changes, check yt-dlp (yt_dlp/extractor/youtube) and ytmusicapi. Player clients: order = priority; values from yt-dlp INNERTUBE_CLIENTS (visionos is its JS-less default, 2026-08).",
   "music": {
     "clientName": "WEB_REMIX",
     "clientVersion": "1.20260920.01.00",
     "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36",
     "apiBase": "https://music.youtube.com/youtubei/v1/"
   },
-  "player": []
+  "player": [
+    {
+      "name": "visionos",
+      "host": "www.youtube.com",
+      "clientName": "VISIONOS",
+      "clientVersion": "1.02",
+      "clientNameId": 101,
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15",
+      "context": {
+        "deviceMake": "Apple",
+        "deviceModel": "RealityDevice17,1",
+        "osName": "visionOS",
+        "osVersion": "26.5.23O471"
+      }
+    },
+    {
+      "name": "android_vr",
+      "host": "www.youtube.com",
+      "clientName": "ANDROID_VR",
+      "clientVersion": "1.65.10",
+      "clientNameId": 28,
+      "userAgent": "com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip",
+      "context": {
+        "deviceMake": "Oculus",
+        "deviceModel": "Quest 3",
+        "androidSdkVersion": 32,
+        "osName": "Android",
+        "osVersion": "12L"
+      }
+    },
+    {
+      "name": "ios",
+      "host": "www.youtube.com",
+      "clientName": "IOS",
+      "clientVersion": "21.26.4",
+      "clientNameId": 5,
+      "userAgent": "com.google.ios.youtube/21.26.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
+      "context": {
+        "deviceMake": "Apple",
+        "deviceModel": "iPhone16,2",
+        "osName": "iPhone",
+        "osVersion": "18.3.2.22D82"
+      }
+    }
+  ]
 }

@@ -15,12 +15,21 @@ Dado un `video_id`, obtener una URL de audio directa en el menor tiempo posible,
    - Parsear el JSON: `url`, `filesize`, `ext`, `acodec`, `http_headers` (usar esas cabeceras en las peticiones de audio).
    - Timeout 20 s.
 
+## Estado observado (2026-09, T1.2)
+- El cliente sin JS por defecto de yt-dlp es **`visionos`** (`VISIONOS` 1.02, id 101): devuelve `url` directa en los formatos de audio (139/140/249/250/251), `loudnessDb` en `playerConfig.audioConfig` y no exige PO token para las descargas por rangos (206 verificado). `android_vr` e `ios` quedan como alternativas en el JSON.
+- **Sin `visitorData` las canciones ATV devuelven `LOGIN_REQUIRED` ("confirma que no eres un bot").** Cada host obtiene su visitor id con `POST /youtubei/v1/visitor_id` y lo envía en `context.client.visitorData` y `X-Goog-Visitor-Id`. Tras un fallo del cliente se descarta y se pide otro.
+- Clasificación de `playabilityStatus`: `OK`; `LOGIN_REQUIRED` → fallo del cliente (cuenta para su salud); `ERROR` → el vídeo no existe (se devuelve `Unplayable` sin probar más rutas); el resto (`UNPLAYABLE`, comprobaciones de edad o contenido) → ambiguo: se prueba la siguiente ruta sin penalizar al cliente (el cliente WEB sin sesión devuelve `UNPLAYABLE` "Es necesario volver a cargar la página").
+- Un error de conexión o timeout no penaliza a ningún cliente (evita desactivar la ruta rápida estando sin red).
+- Medido en la máquina de desarrollo: ~140 ms por resolución con `visionos` (≈450 ms la primera, que incluye el visitor id).
+- Las URLs guardadas en `stream_urls` y los fixtures contienen `ip=`: `scripts/record-fixtures.mjs` la reemplaza por `0.0.0.0`.
+
 ## Salud de las rutas
 - Contador de fallos de la ruta rápida por cliente. Si un cliente falla 5 veces seguidas, se salta durante 1 h. Si todos fallan, la ruta rápida se desactiva 24 h y se usa directamente yt-dlp.
 - Se registra la latencia de cada ruta (media móvil) para el informe de rendimiento y la pantalla de diagnóstico en ajustes.
 
 ## Gestor de yt-dlp
-- Ubicación: `<app_data>/bin/yt-dlp(.exe)`.
+- Ubicación: `<app_data>/bin/yt-dlp(.exe)`, con su estado (versión, última comprobación) en `<app_data>/bin/yt-dlp.json`. En Windows se lanza con `CREATE_NO_WINDOW` para que no aparezca una consola.
+- La comprobación arranca 10 s después del inicio, en segundo plano.
 - Primer arranque (en segundo plano, fuera del camino crítico): descargar el binario oficial de la última release de GitHub (`yt-dlp.exe` en Windows, `yt-dlp_macos` en macOS, `yt-dlp_linux` / `yt-dlp_linux_aarch64` en Linux), verificar el SHA-256 contra `SHA2-256SUMS` de la misma release, marcar como ejecutable.
 - Actualización: al arrancar, si la última comprobación fue hace más de 7 días, ejecutar `yt-dlp -U` en segundo plano. También cuando la ruta de yt-dlp falla con un error de extracción.
 - Si no hay red o falla la descarga, la app sigue funcionando con la ruta rápida y reintenta más tarde.

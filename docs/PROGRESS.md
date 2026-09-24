@@ -5,7 +5,7 @@ Leyenda: `[ ]` pendiente · `[~]` en curso · `[x]` hecha · `[!]` bloqueada (in
 Formato de nota: `[x] T0.1 — 2026-09-24 — qué se hizo / decisiones / deudas`
 
 ## Tarea actual
-T1.2
+T1.3
 
 ## Fase 0 — Fundaciones
 - [x] T0.1 — 2026-09-23 — Plantilla oficial solid-ts integrada; ventana oculta hasta `app_ready` (con respaldo a 5 s); Biome, rustfmt y clippy configurados; workspace Cargo en la raíz (edition 2024). Toolchain local en `../.toolchain` (MSVC portable, rustup, pnpm) con `env.sh`/`env.ps1`. La primera compilación tarda ~30 min en esta máquina.
@@ -20,7 +20,7 @@ T1.2
 
 ## Fase 1 — MVP
 - [x] T1.1 — 2026-09-24 — `sonora-ytm`: transporte Innertube (WEB_REMIX desde `resources/innertube-clients.json`, sobrescribible en `<app_data>`), visitor id de `responseContext`, 2 reintentos con backoff en red/5xx y `Retry-After` en 429; helpers `nav!`/`nav_str!` y parser de runs por endpoints; `search` con 6 filtros + continuación, `suggestions` (consultas + elementos); caché SWR sobre `api_cache` (`KvCache`, escritura diferida, purga a los 7 días). Comandos `ytm_search`/`ytm_suggestions`; `hl`/`gl` de ajustes de región o del sistema (`sys-locale`). `scripts/record-fixtures.mjs` + 10 fixtures; 9 tests de fixtures y test real `#[ignore]` en verde. Spec actualizada con el layout observado (itemSection por elemento, perfiles como destacado).
-- [ ] T1.2 Resolutor de streams
+- [x] T1.2 — 2026-09-24 — `sonora-resolver`: caché (memoria + `stream_urls` vía `StreamStore`, válida si quedan > 30 min), ruta rápida Innertube `player` con clientes del JSON (`visionos` → `android_vr` → `ios`) y visitor id por host, selección de itag (140→141; Opus 251→141→140), `loudnessDb`, caducidad desde `expire`; salud por cliente (5 fallos → 1 h, todos → 24 h) con reloj inyectable y latencias EMA; gestor de yt-dlp (release oficial + SHA-256, `-U` semanal, sin consola) y ruta de respaldo `-J`. Comandos `tools_status`, `tools_update`, `diagnostics`; mantenimiento de yt-dlp 10 s después del arranque. Aceptación verificada con red: 10 vídeos (5 canciones, 5 videoclips) por la ruta rápida en ~140 ms cada uno y descargables por rangos; respaldo con yt-dlp forzado OK. Fixtures `player_*` con IP anonimizada.
 - [ ] T1.3 Motor de audio básico
 - [ ] T1.4 Reproductor y cola
 - [ ] T1.5 Caché de audio e imágenes + precarga

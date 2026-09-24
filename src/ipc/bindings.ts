@@ -25,6 +25,11 @@ export const commands = {
 	ytmSearch: (query: string, filter: "songs" | "videos" | "albums" | "artists" | "community_playlists" | "featured_playlists" | null, continuation: string | null) => typedError<SearchPage, AppError>(__TAURI_INVOKE("ytm_search", { query, filter, continuation })),
 	/**  Autocomplete for the search box. */
 	ytmSuggestions: (query: string) => typedError<Suggestions, AppError>(__TAURI_INVOKE("ytm_suggestions", { query })),
+	/**  Installed version and last check of the external tools. */
+	toolsStatus: () => __TAURI_INVOKE<ToolsStatus>("tools_status"),
+	/**  Installs or updates yt-dlp now. */
+	toolsUpdate: () => typedError<ToolsStatus, AppError>(__TAURI_INVOKE("tools_update")),
+	diagnostics: () => __TAURI_INVOKE<Diagnostics>("diagnostics"),
 };
 
 /** Events */
@@ -78,6 +83,14 @@ export type ArtistSummary = {
 	name: string,
 	subscribers: string | null,
 	thumbnail: Thumb | null,
+};
+
+export type Diagnostics = {
+	version: string,
+	startup_ms: number | null,
+	/**  Resolver latency and failures per route. */
+	routes: RouteStats[],
+	tools: ToolsStatus,
 };
 
 export type DownloadFormat = "m4a" | "opus" | "mp3";
@@ -140,6 +153,15 @@ export type RegionSettings = {
 	country: string | null,
 	/**  Content language (`hl`); `None` follows the interface language. */
 	content_language: string | null,
+};
+
+export type RouteStats = {
+	route: string,
+	/**  Exponential moving average of successful resolutions (ms). */
+	avg_ms: number | null,
+	successes: number,
+	failures: number,
+	skipped: boolean,
 };
 
 /**  Result filters. `None` (no filter) returns the mixed "top results" page. */
@@ -208,6 +230,17 @@ export type Thumb = {
 	url: string,
 	width: number | null,
 	height: number | null,
+};
+
+export type ToolStatus = {
+	installed: boolean,
+	version: string | null,
+	/**  Unix seconds of the last install/update check. */
+	checked_at: number | null,
+};
+
+export type ToolsStatus = {
+	yt_dlp: ToolStatus,
 };
 
 export type Track = {

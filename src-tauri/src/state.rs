@@ -1,8 +1,9 @@
-use std::path::Path;
 use std::sync::{Arc, Mutex};
 
+use sonora_common::paths::AppPaths;
 use sonora_common::settings::Settings;
 use sonora_library::Database;
+use sonora_resolver::Resolver;
 use sonora_ytm::Ytm;
 use tokio::sync::watch;
 
@@ -24,18 +25,23 @@ pub struct AppState {
     db: watch::Sender<DbState>,
     /// YouTube Music catalog; `None` only if its config couldn't be loaded.
     pub ytm: Option<Ytm>,
+    pub resolver: Option<Arc<Resolver>>,
 }
 
 impl AppState {
-    /// `clients_override` is `<app_data>/innertube-clients.json`.
-    pub fn new(clients_override: Option<&Path>) -> Self {
+    pub fn new(paths: Option<&AppPaths>) -> Self {
         let db = watch::Sender::new(DbState::Opening);
-        let ytm = catalog::build(clients_override, db.subscribe());
+        let catalog = catalog::build(paths, &db);
         Self {
             settings: Mutex::new(Settings::default()),
             db,
-            ytm,
+            ytm: catalog.ytm,
+            resolver: catalog.resolver,
         }
+    }
+
+    pub fn apply_locale(&self, settings: &Settings) {
+        catalog::apply_locale(self.ytm.as_ref(), self.resolver.as_ref(), settings);
     }
 
     pub fn set_db(&self, state: DbState) {
