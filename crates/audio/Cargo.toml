@@ -6,8 +6,24 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+audioadapter-buffers = "5.1"
+cpal = "0.18"
+crossbeam-channel = "0.5"
+reqwest = { workspace = true, features = ["blocking"] }
+rtrb = "0.4"
+rubato = { version = "5", default-features = false }
+serde.workspace = true
 sonora-common.workspace = true
+specta.workspace = true
+symphonia = { version = "0.6", features = ["aac", "isomp4", "mp3"] }
 thiserror.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+sonora-resolver.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }
 
 [lints]
 workspace = true

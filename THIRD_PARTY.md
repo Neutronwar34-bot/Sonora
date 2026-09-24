@@ -19,6 +19,12 @@ Sonora se construye sobre los siguientes proyectos. Esta lista cubre las depende
 | [dirs](https://github.com/dirs-dev/dirs-rs) | Directorios del sistema | MIT o Apache-2.0 |
 | [sysinfo](https://github.com/GuillaumeGomez/sysinfo) | Medición de RAM y CPU (`--perf-probe`) | MIT |
 | [windows-sys](https://github.com/microsoft/windows-rs) | Memoria privada por proceso en Windows (`--perf-probe`) | MIT o Apache-2.0 |
+| [symphonia](https://github.com/pdeljanov/Symphonia) | Demux y decodificación de audio (AAC/M4A, MP3, FLAC, OGG, WAV) | MPL-2.0 (se usa sin modificar; el código fuente está disponible en su repositorio) |
+| [cpal](https://github.com/RustAudio/cpal) | Salida de audio | Apache-2.0 |
+| [rubato](https://github.com/HEnquist/rubato), `audioadapter-buffers` | Conversión de frecuencia de muestreo | MIT |
+| [rtrb](https://github.com/mgeier/rtrb) | Ring buffer sin locks entre motor y callback | MIT o Apache-2.0 |
+| [crossbeam-channel](https://github.com/crossbeam-rs/crossbeam) | Canales del motor de audio | MIT o Apache-2.0 |
+| [sha2](https://github.com/RustCrypto/hashes) | Verificación de yt-dlp | MIT o Apache-2.0 |
 | [sys-locale](https://github.com/1Password/sys-locale) | Idioma y región del sistema para YouTube Music | MIT o Apache-2.0 |
 
 ## Interfaz (TypeScript)

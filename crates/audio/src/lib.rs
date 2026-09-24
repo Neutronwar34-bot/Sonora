@@ -1,21 +1,314 @@
-//! Sonora `audio` crate. See `docs/specs/` for its specification.
+//! Native audio engine (see `docs/specs/audio-engine.md`): symphonia decoding,
+//! rubato resampling and cpal output behind a lock-free ring buffer.
+
+pub mod decode;
+mod engine;
+pub mod gain;
+pub mod output;
+pub mod resample;
+pub mod source;
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+
+use crossbeam_channel::{Receiver, Sender, unbounded};
+use serde::Serialize;
+use specta::Type;
+
+use crate::engine::{Command, Engine};
+pub use crate::output::OutputTarget;
+use crate::output::Shared;
 
 /// Errors produced by this crate.
-#[derive(Debug, thiserror::Error)]
-pub enum Error {
-    #[error(transparent)]
-    Common(#[from] sonora_common::Error),
+#[derive(Debug, Clone, thiserror::Error)]
+pub enum AudioError {
+    #[error("source error: {0}")]
+    Source(String),
+    #[error("file error: {0}")]
+    File(String),
+    #[error("decode error: {0}")]
+    Decode(String),
+    #[error("audio output error: {0}")]
+    Output(String),
 }
 
-pub type Result<T> = std::result::Result<T, Error>;
+impl AudioError {
+    /// Source errors (expired URL, network) can be fixed by re-resolving the stream.
+    pub fn is_source(&self) -> bool {
+        matches!(self, Self::Source(_))
+    }
+}
+
+/// Kept for symmetry with the other crates.
+pub type Error = AudioError;
+pub type Result<T> = std::result::Result<T, AudioError>;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Source {
+    File(PathBuf),
+    Http {
+        url: String,
+        headers: Vec<(String, String)>,
+        content_length: Option<u64>,
+        mime: Option<String>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct PlayableItem {
+    /// Track id (video id or `local:<hash>`), echoed in events.
+    pub id: String,
+    pub source: Source,
+    /// Normalization gain in dB (clamped to ±12 dB).
+    pub gain_db: f32,
+    /// Used when the container doesn't state its duration.
+    pub duration_hint: Option<Duration>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum PlaybackState {
+    Stopped,
+    Loading,
+    Playing,
+    Paused,
+    Buffering,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum EngineEvent {
+    StateChanged(PlaybackState),
+    /// About 4 Hz while playing, and after seeks/pauses.
+    Position {
+        pos_ms: u64,
+        dur_ms: u64,
+    },
+    TrackStarted(String),
+    TrackEnded(String),
+    /// `recoverable`: the source failed (e.g. expired URL); re-resolve and reload.
+    Error {
+        track_id: Option<String>,
+        message: String,
+        recoverable: bool,
+    },
+}
+
+#[derive(Debug, Clone)]
+pub struct EngineConfig {
+    pub output: OutputTarget,
+    /// Initial volume, 0–1 (perceptual curve applied internally).
+    pub volume: f32,
+}
+
+impl Default for EngineConfig {
+    fn default() -> Self {
+        Self {
+            output: OutputTarget::Device(None),
+            volume: 0.8,
+        }
+    }
+}
+
+/// Handle to the engine thread. Cheap to call from any thread; never blocks on audio.
+pub struct AudioEngine {
+    commands: Sender<Command>,
+    shared: Arc<Shared>,
+}
+
+impl Drop for AudioEngine {
+    fn drop(&mut self) {
+        let _ = self.commands.send(Command::Shutdown);
+    }
+}
+
+impl AudioEngine {
+    /// Starts the engine thread. The output device is opened on the first load.
+    pub fn new(config: EngineConfig) -> Result<(Self, Receiver<EngineEvent>)> {
+        let (cmd_tx, cmd_rx) = unbounded();
+        let (ev_tx, ev_rx) = unbounded();
+        let shared = Arc::new(Shared::default());
+        shared.volume.store(gain::volume_curve(config.volume));
+        let engine = Engine::new(config.output, shared.clone(), ev_tx);
+        std::thread::Builder::new()
+            .name("sonora-audio-engine".into())
+            .spawn(move || engine.run(cmd_rx))
+            .map_err(|e| AudioError::Output(e.to_string()))?;
+        Ok((
+            Self {
+                commands: cmd_tx,
+                shared,
+            },
+            ev_rx,
+        ))
+    }
+
+    fn send(&self, c: Command) {
+        let _ = self.commands.send(c);
+    }
+
+    pub fn load(&self, item: PlayableItem, start_at: Duration, autoplay: bool) {
+        self.send(Command::Load {
+            item,
+            start: start_at,
+            autoplay,
+        });
+    }
+
+    pub fn play(&self) {
+        self.send(Command::Play);
+    }
+
+    pub fn pause(&self) {
+        self.send(Command::Pause);
+    }
+
+    pub fn seek(&self, pos: Duration) {
+        self.send(Command::Seek(pos));
+    }
+
+    pub fn stop(&self) {
+        self.send(Command::Stop);
+    }
+
+    /// 0–1; applied by the callback with a 10 ms ramp (no clicks).
+    pub fn set_volume(&self, v: f32) {
+        self.shared.volume.store(gain::volume_curve(v));
+    }
+
+    pub fn set_output_device(&self, id: Option<String>) {
+        self.send(Command::SetDevice(id));
+    }
+
+    /// Output underruns since start (diagnostics).
+    pub fn underruns(&self) -> u64 {
+        self.shared
+            .underruns
+            .load(std::sync::atomic::Ordering::Relaxed)
+    }
+}
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn wav_file(dir: &std::path::Path, seconds: f32) -> PathBuf {
+        let p = dir.join("t.wav");
+        std::fs::write(&p, decode::tests::ramp_wav(22_050, seconds, 2)).unwrap();
+        p
+    }
+
+    fn next_matching(
+        rx: &Receiver<EngineEvent>,
+        timeout: Duration,
+        f: impl Fn(&EngineEvent) -> bool,
+    ) -> Vec<EngineEvent> {
+        let deadline = std::time::Instant::now() + timeout;
+        let mut seen = Vec::new();
+        while let Ok(e) =
+            rx.recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()))
+        {
+            let hit = f(&e);
+            seen.push(e);
+            if hit {
+                return seen;
+            }
+        }
+        panic!("event not received; saw {seen:?}");
+    }
+
+    fn engine() -> (AudioEngine, Receiver<EngineEvent>) {
+        AudioEngine::new(EngineConfig {
+            output: OutputTarget::Null {
+                rate: 48_000,
+                channels: 2,
+            },
+            volume: 1.0,
+        })
+        .unwrap()
+    }
+
+    fn item(path: PathBuf) -> PlayableItem {
+        PlayableItem {
+            id: "t1".into(),
+            source: Source::File(path),
+            gain_db: 0.0,
+            duration_hint: None,
+        }
+    }
+
     #[test]
-    fn error_wraps_common() {
-        let e: Error = sonora_common::Error::Other("boom".into()).into();
-        assert_eq!(e.to_string(), "boom");
+    fn plays_file_to_the_end_with_positions() {
+        let dir = tempfile::tempdir().unwrap();
+        let (eng, rx) = engine();
+        eng.load(item(wav_file(dir.path(), 0.8)), Duration::ZERO, true);
+        let events = next_matching(&rx, Duration::from_secs(5), |e| {
+            matches!(e, EngineEvent::TrackEnded(_))
+        });
+        assert!(events.contains(&EngineEvent::TrackStarted("t1".into())));
+        assert!(events.contains(&EngineEvent::StateChanged(PlaybackState::Playing)));
+        let positions: Vec<u64> = events
+            .iter()
+            .filter_map(|e| match e {
+                EngineEvent::Position { pos_ms, .. } => Some(*pos_ms),
+                _ => None,
+            })
+            .collect();
+        assert!(positions.len() >= 2, "{positions:?}");
+        assert!(
+            positions.windows(2).all(|w| w[0] <= w[1]),
+            "monotonic: {positions:?}"
+        );
+        assert!(*positions.last().unwrap() >= 700, "{positions:?}");
+    }
+
+    #[test]
+    fn pause_freezes_position_and_seek_jumps() {
+        let dir = tempfile::tempdir().unwrap();
+        let (eng, rx) = engine();
+        eng.load(item(wav_file(dir.path(), 10.0)), Duration::ZERO, true);
+        next_matching(
+            &rx,
+            Duration::from_secs(5),
+            |e| matches!(e, EngineEvent::Position { pos_ms, .. } if *pos_ms >= 300),
+        );
+        eng.pause();
+        let ev = next_matching(&rx, Duration::from_secs(2), |e| {
+            matches!(e, EngineEvent::StateChanged(PlaybackState::Paused))
+        });
+        let _ = ev;
+        std::thread::sleep(Duration::from_millis(400));
+        eng.seek(Duration::from_millis(6_000));
+        // Skip positions queued before the seek (e.g. the one reported on pause).
+        let ev = next_matching(
+            &rx,
+            Duration::from_secs(2),
+            |e| matches!(e, EngineEvent::Position { pos_ms, .. } if *pos_ms > 1_000),
+        );
+        let Some(EngineEvent::Position { pos_ms, dur_ms }) = ev.last() else {
+            unreachable!()
+        };
+        assert!((5_800..=6_200).contains(pos_ms), "{pos_ms}");
+        assert!((9_900..=10_100).contains(dur_ms), "{dur_ms}");
+    }
+
+    #[test]
+    fn missing_file_reports_error_and_stops() {
+        let (eng, rx) = engine();
+        eng.load(
+            item(PathBuf::from("does/not/exist.m4a")),
+            Duration::ZERO,
+            true,
+        );
+        let ev = next_matching(&rx, Duration::from_secs(5), |e| {
+            matches!(e, EngineEvent::Error { .. })
+        });
+        assert!(matches!(
+            ev.last(),
+            Some(EngineEvent::Error {
+                recoverable: false,
+                ..
+            })
+        ));
     }
 }

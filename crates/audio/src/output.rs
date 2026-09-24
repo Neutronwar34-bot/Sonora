@@ -1,0 +1,387 @@
+//! Audio output: a ring buffer between the engine thread and the device callback.
+//!
+//! The callback only copies from the ring buffer, applies a click-free gain ramp
+//! and counts frames. No allocations, locks or logging happen inside it.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::time::Duration;
+
+use crossbeam_channel::{Receiver, Sender, bounded};
+use rtrb::{Consumer, Producer, RingBuffer};
+
+use crate::gain::{AtomicF32, Ramp};
+use crate::{AudioError, Result};
+
+/// Ring buffer length between the engine and the callback.
+pub const RING_SECONDS: f32 = 0.2;
+
+/// State shared with the real-time callback (atomics only).
+#[derive(Debug)]
+pub struct Shared {
+    /// Linear user volume (already curved).
+    pub volume: AtomicF32,
+    /// When false the callback fades out and then stops consuming samples.
+    pub running: AtomicBool,
+    /// Frames delivered to the device while running.
+    pub frames_played: AtomicU64,
+    /// Engine bumps this to ask the callback to drop everything queued.
+    pub flush_request: AtomicU64,
+    /// Callback echoes the request once it has dropped the queue.
+    pub flush_ack: AtomicU64,
+    pub underruns: AtomicU64,
+    /// Set by the stream error callback (device unplugged, format changed...).
+    pub device_lost: AtomicBool,
+}
+
+impl Default for Shared {
+    fn default() -> Self {
+        Self {
+            volume: AtomicF32::new(1.0),
+            running: AtomicBool::new(false),
+            frames_played: AtomicU64::new(0),
+            flush_request: AtomicU64::new(0),
+            flush_ack: AtomicU64::new(0),
+            underruns: AtomicU64::new(0),
+            device_lost: AtomicBool::new(false),
+        }
+    }
+}
+
+/// Per-stream callback state (owned by the callback closure).
+pub struct Renderer {
+    consumer: Consumer<f32>,
+    shared: Arc<Shared>,
+    ramp: Ramp,
+    channels: usize,
+    seen_flush: u64,
+}
+
+impl Renderer {
+    pub fn new(consumer: Consumer<f32>, shared: Arc<Shared>, rate: u32, channels: usize) -> Self {
+        Self {
+            consumer,
+            shared,
+            ramp: Ramp::new(rate),
+            channels,
+            seen_flush: 0,
+        }
+    }
+
+    /// Fills `out` (interleaved f32). Real-time safe.
+    pub fn render(&mut self, out: &mut [f32]) {
+        let flush = self.shared.flush_request.load(Ordering::Acquire);
+        if flush != self.seen_flush {
+            let n = self.consumer.slots();
+            if let Ok(chunk) = self.consumer.read_chunk(n) {
+                chunk.commit_all();
+            }
+            self.seen_flush = flush;
+            self.shared.flush_ack.store(flush, Ordering::Release);
+        }
+
+        let running = self.shared.running.load(Ordering::Relaxed);
+        let target = if running {
+            self.shared.volume.load()
+        } else {
+            0.0
+        };
+        // Fully faded out and paused: hold the queue so resume continues exactly.
+        if !running && self.ramp.current() == 0.0 {
+            out.fill(0.0);
+            return;
+        }
+
+        let ch = self.channels;
+        let frames = out.len() / ch;
+        let available = self.consumer.slots() / ch;
+        let take = frames.min(available);
+        let mut consumed = 0usize;
+        if let Ok(chunk) = self.consumer.read_chunk(take * ch) {
+            let (a, b) = chunk.as_slices();
+            let mut src = a.iter().chain(b.iter());
+            for frame in out[..take * ch].chunks_exact_mut(ch) {
+                // Once a pause fade reaches silence, stop consuming: the rest stays queued.
+                if !running && self.ramp.current() == 0.0 {
+                    break;
+                }
+                let g = self.ramp.next(target);
+                for s in frame {
+                    *s = src.next().copied().unwrap_or(0.0) * g;
+                }
+                consumed += 1;
+            }
+            chunk.commit(consumed * ch);
+        }
+        out[consumed * ch..].fill(0.0);
+        if running && take < frames {
+            self.shared.underruns.fetch_add(1, Ordering::Relaxed);
+        }
+        self.shared
+            .frames_played
+            .fetch_add(consumed as u64, Ordering::Relaxed);
+    }
+}
+
+/// Where the audio goes.
+#[derive(Debug, Clone)]
+pub enum OutputTarget {
+    /// A cpal device; `None` = system default.
+    Device(Option<String>),
+    /// No device: a thread consumes in real time (tests, headless).
+    Null { rate: u32, channels: u16 },
+}
+
+/// An open output. Dropping it stops the stream.
+pub struct Output {
+    pub producer: Producer<f32>,
+    pub shared: Arc<Shared>,
+    pub rate: u32,
+    pub channels: u16,
+    stop: Sender<()>,
+}
+
+impl Drop for Output {
+    fn drop(&mut self) {
+        let _ = self.stop.try_send(());
+    }
+}
+
+impl Output {
+    /// Opens `target`. `shared` is reused across reopenings so volume and
+    /// counters survive a device change.
+    pub fn open(target: &OutputTarget, shared: Arc<Shared>) -> Result<Self> {
+        let (stop_tx, stop_rx) = bounded::<()>(1);
+        let (ready_tx, ready_rx) = bounded::<Result<(u32, u16, Producer<f32>)>>(1);
+        let target = target.clone();
+        let thread_shared = shared.clone();
+        std::thread::Builder::new()
+            .name("sonora-audio-out".into())
+            .spawn(move || run_output(target, thread_shared, ready_tx, stop_rx))
+            .map_err(|e| AudioError::Output(e.to_string()))?;
+        let (rate, channels, producer) = ready_rx
+            .recv_timeout(Duration::from_secs(10))
+            .map_err(|_| AudioError::Output("output did not start".into()))??;
+        Ok(Self {
+            producer,
+            shared,
+            rate,
+            channels,
+            stop: stop_tx,
+        })
+    }
+
+    /// Asks the callback to drop queued audio and waits briefly for it.
+    pub fn flush(&self) {
+        let req = self.shared.flush_request.fetch_add(1, Ordering::AcqRel) + 1;
+        let deadline = std::time::Instant::now() + Duration::from_millis(200);
+        while self.shared.flush_ack.load(Ordering::Acquire) < req {
+            if std::time::Instant::now() > deadline {
+                break; // stream stalled; the queue is dropped on its next callback
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    /// Queued frames not yet played.
+    pub fn queued_frames(&self) -> usize {
+        let capacity = self.producer.buffer().capacity();
+        (capacity - self.producer.slots()) / self.channels as usize
+    }
+}
+
+fn ring(rate: u32, channels: u16) -> (Producer<f32>, Consumer<f32>) {
+    let len = (rate as f32 * RING_SECONDS) as usize * channels as usize;
+    RingBuffer::new(len.max(4096))
+}
+
+fn run_output(
+    target: OutputTarget,
+    shared: Arc<Shared>,
+    ready: Sender<Result<(u32, u16, Producer<f32>)>>,
+    stop: Receiver<()>,
+) {
+    match target {
+        OutputTarget::Null { rate, channels } => {
+            let (producer, consumer) = ring(rate, channels);
+            let _ = ready.send(Ok((rate, channels, producer)));
+            let mut renderer = Renderer::new(consumer, shared, rate, channels as usize);
+            let period = Duration::from_millis(10);
+            let mut buf = vec![0.0f32; (rate as usize / 100) * channels as usize];
+            while stop.recv_timeout(period).is_err() {
+                renderer.render(&mut buf);
+            }
+        }
+        OutputTarget::Device(id) => match device::build(id.as_deref(), shared) {
+            Ok((stream, rate, channels, producer)) => {
+                let _ = ready.send(Ok((rate, channels, producer)));
+                let _ = stop.recv();
+                drop(stream);
+            }
+            Err(e) => {
+                let _ = ready.send(Err(e));
+            }
+        },
+    }
+}
+
+mod device {
+    use std::sync::Arc;
+    use std::sync::atomic::Ordering;
+
+    use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+    use cpal::{FromSample, SampleFormat, SizedSample};
+    use rtrb::Producer;
+
+    use super::{Renderer, Shared, ring};
+    use crate::{AudioError, Result};
+
+    fn stream_for<T>(
+        device: &cpal::Device,
+        config: cpal::StreamConfig,
+        mut renderer: Renderer,
+        shared: Arc<Shared>,
+    ) -> Result<cpal::Stream>
+    where
+        T: SizedSample + FromSample<f32>,
+    {
+        // Scratch buffer sized once; the callback only grows it if the host
+        // suddenly asks for a larger block (never in practice).
+        let mut scratch = vec![0.0f32; 16_384];
+        device
+            .build_output_stream(
+                config,
+                move |data: &mut [T], _| {
+                    if scratch.len() < data.len() {
+                        scratch.resize(data.len(), 0.0);
+                    }
+                    let buf = &mut scratch[..data.len()];
+                    renderer.render(buf);
+                    for (d, s) in data.iter_mut().zip(buf.iter()) {
+                        *d = T::from_sample(*s);
+                    }
+                },
+                move |err| {
+                    tracing::warn!("audio output error: {err}");
+                    shared.device_lost.store(true, Ordering::Relaxed);
+                },
+                None,
+            )
+            .map_err(|e| AudioError::Output(e.to_string()))
+    }
+
+    pub fn build(
+        id: Option<&str>,
+        shared: Arc<Shared>,
+    ) -> Result<(cpal::Stream, u32, u16, Producer<f32>)> {
+        let host = cpal::default_host();
+        let device = match id {
+            Some(id) => host
+                .output_devices()
+                .map_err(|e| AudioError::Output(e.to_string()))?
+                .find(|d| d.id().is_ok_and(|d_id| d_id.to_string() == id)),
+            None => None,
+        }
+        .or_else(|| host.default_output_device())
+        .ok_or_else(|| AudioError::Output("no output device".into()))?;
+        let supported = device
+            .default_output_config()
+            .map_err(|e| AudioError::Output(e.to_string()))?;
+        let format = supported.sample_format();
+        let config: cpal::StreamConfig = supported.into();
+        let (rate, channels) = (config.sample_rate, config.channels);
+        let (producer, consumer) = ring(rate, channels);
+        let renderer = Renderer::new(consumer, shared.clone(), rate, channels as usize);
+        let stream = match format {
+            SampleFormat::F32 => stream_for::<f32>(&device, config, renderer, shared)?,
+            SampleFormat::I16 => stream_for::<i16>(&device, config, renderer, shared)?,
+            SampleFormat::I32 => stream_for::<i32>(&device, config, renderer, shared)?,
+            SampleFormat::U16 => stream_for::<u16>(&device, config, renderer, shared)?,
+            other => {
+                return Err(AudioError::Output(format!(
+                    "unsupported sample format {other}"
+                )));
+            }
+        };
+        stream
+            .play()
+            .map_err(|e| AudioError::Output(e.to_string()))?;
+        Ok((stream, rate, channels, producer))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn setup(cap: usize) -> (Producer<f32>, Renderer, Arc<Shared>) {
+        let (p, c) = RingBuffer::new(cap);
+        let shared = Arc::new(Shared::default());
+        let r = Renderer::new(c, shared.clone(), 1000, 1);
+        (p, r, shared)
+    }
+
+    #[test]
+    fn plays_with_fade_in_and_counts_frames() {
+        let (mut p, mut r, shared) = setup(100);
+        for _ in 0..50 {
+            p.push(1.0).unwrap();
+        }
+        shared.running.store(true, Ordering::Relaxed);
+        let mut out = [0.0f32; 20];
+        r.render(&mut out);
+        // 10 ms ramp at 1 kHz = 10 frames.
+        assert!(out[0] > 0.0 && out[0] < 0.2);
+        assert!((out[19] - 1.0).abs() < 1e-6);
+        assert_eq!(shared.frames_played.load(Ordering::Relaxed), 20);
+    }
+
+    #[test]
+    fn pause_fades_then_holds_queue() {
+        let (mut p, mut r, shared) = setup(100);
+        for _ in 0..60 {
+            p.push(1.0).unwrap();
+        }
+        shared.running.store(true, Ordering::Relaxed);
+        let mut out = [0.0f32; 20];
+        r.render(&mut out);
+        shared.running.store(false, Ordering::Relaxed);
+        r.render(&mut out);
+        // Fades out over the ramp (10 frames), never jumping to zero, and stops consuming.
+        assert!(out[0] > 0.8);
+        assert_eq!(out[19], 0.0);
+        let played = shared.frames_played.load(Ordering::Relaxed);
+        assert_eq!(played, 30, "20 playing + 10 fading");
+        r.render(&mut out);
+        assert_eq!(
+            shared.frames_played.load(Ordering::Relaxed),
+            played,
+            "held while paused"
+        );
+        assert_eq!(p.slots(), 100 - (60 - played as usize));
+    }
+
+    #[test]
+    fn flush_drops_queue_and_acks() {
+        let (mut p, mut r, shared) = setup(100);
+        for _ in 0..40 {
+            p.push(1.0).unwrap();
+        }
+        shared.flush_request.store(1, Ordering::Release);
+        let mut out = [0.0f32; 10];
+        r.render(&mut out);
+        assert_eq!(shared.flush_ack.load(Ordering::Acquire), 1);
+        assert_eq!(p.slots(), 100);
+    }
+
+    #[test]
+    fn underrun_is_counted_and_silent() {
+        let (mut p, mut r, shared) = setup(100);
+        p.push(0.5).unwrap();
+        shared.running.store(true, Ordering::Relaxed);
+        let mut out = [1.0f32; 10];
+        r.render(&mut out);
+        assert!(out[1..].iter().all(|s| *s == 0.0));
+        assert_eq!(shared.underruns.load(Ordering::Relaxed), 1);
+    }
+}

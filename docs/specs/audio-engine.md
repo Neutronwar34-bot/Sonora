@@ -84,6 +84,16 @@ pub enum EngineEvent {
 
 `PlayableItem` contiene el id de la pista, la fuente (`File`, `Cached`, `Http { url, content_length, mime }`) y la ganancia de normalización.
 
+## Implementación F1 (T1.3)
+- Hilos: `sonora-audio-engine` (comandos, decodificación, remuestreo, relleno del ring buffer), `sonora-audio-out` (dueño del `cpal::Stream`, que no es `Send`) y `sonora-http-source` por cada fuente HTTP.
+- El dispositivo se abre en la primera carga, no al arrancar la app. Sin pista cargada, el hilo del motor se bloquea en el canal de comandos (0 despertares).
+- Pausa, volumen y seek sin clics: el callback aplica una rampa lineal de 10 ms hacia `volumen` o `0` (atómicos), deja de consumir cuando la pausa llega a silencio (reanudar continúa exactamente) y el seek vacía el ring buffer mediante un contador de generación que el callback reconoce, sin asignar memoria.
+- La posición se calcula con los frames entregados al dispositivo (`frames_played`) desde la última carga/seek: no depende del decodificador.
+- `HttpRangeSource`: memoria del tamaño del recurso con mapa de bloques de 64 KB; un hilo descarga rangos de ≤ 10 MB siguiendo al lector y reinicia la descarga si el lector salta lejos. Un 4xx o 3 fallos seguidos hacen fallar las lecturas (evento `Error { recoverable: true }` para que el reproductor re-resuelva). La escritura del `.part` en la caché queda para T1.5.
+- Seek preciso: `SeekMode::Accurate` y descarte de los frames entre el paquete encontrado y el instante pedido.
+- Medido en la máquina de desarrollo: clic → reproduciendo 343 ms en streaming (más ~550 ms de resolución) y 22 ms desde archivo.
+- Pendiente de probar con hardware: reapertura tras desconectar el dispositivo (implementada vía el callback de error de cpal).
+
 ## Errores y recuperación
 - Si falla una petición HTTP (403 por URL caducada): pedir al resolutor una URL nueva y continuar desde la posición actual sin avisar al usuario.
 - Tras 3 fallos seguidos de la misma pista: saltar a la siguiente y mostrar un aviso discreto.
