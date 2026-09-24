@@ -41,3 +41,6 @@ Los tipos se definen en Rust y se generan en TypeScript con `tauri-specta` (arch
 - Ninguna respuesta con más de 500 elementos: paginar.
 - Binarios (imágenes, audio) nunca por IPC: protocolos `sonora://`.
 - Los comandos lentos (> 50 ms) son `async` y no bloquean el hilo de comandos.
+- Enteros de 64 bits (`u64`/`i64`, milisegundos y timestamps) se exportan como `number` (`dangerously_cast_bigints_to_number`): los valores reales caben en 2^53.
+- `settings_set(patch)`: `SettingsPatch` reemplaza secciones completas (cada campo es una sección opcional). Los tipos de ajustes no usan `#[serde(default)]` (volvería opcionales los campos en TS); la tolerancia a campos nuevos o inválidos está en la carga (`Settings::from_sections`, fusión JSON sobre los valores por defecto).
+- `src/ipc/bindings.ts` se regenera al arrancar en debug y con `SONORA_UPDATE_BINDINGS=1 cargo test -p sonora bindings`; el test `bindings_are_up_to_date` falla si está desactualizado.

@@ -5,12 +5,12 @@ Leyenda: `[ ]` pendiente · `[~]` en curso · `[x]` hecha · `[!]` bloqueada (in
 Formato de nota: `[x] T0.1 — 2026-09-24 — qué se hizo / decisiones / deudas`
 
 ## Tarea actual
-T0.3
+T0.4
 
 ## Fase 0 — Fundaciones
 - [x] T0.1 — 2026-09-23 — Plantilla oficial solid-ts integrada; ventana oculta hasta `app_ready` (con respaldo a 5 s); Biome, rustfmt y clippy configurados; workspace Cargo en la raíz (edition 2024). Toolchain local en `../.toolchain` (MSVC portable, rustup, pnpm) con `env.sh`/`env.ps1`. La primera compilación tarda ~30 min en esta máquina.
 - [x] T0.2 — 2026-09-23 — Workspace con 9 crates (`sonora-*`), cada uno con `Error` (thiserror) y test; `common` con modelos de dominio, cliente `reqwest` compartido (rustls, gzip, brotli, timeout 8 s), `AppPaths` (misma ruta que Tauri: base + identificador) y `tracing` con logs diarios rotados (7 archivos). `src-tauri` depende de todos e inicia logging al arrancar.
-- [ ] T0.3 Contrato IPC tipado
+- [x] T0.3 — 2026-09-24 — tauri-specta rc.25 (versión fijada con `=`) genera `src/ipc/bindings.ts`; comandos `app_ready`, `settings_get`, `settings_set` y evento `settings-changed`; `AppError { code, message }`; wrapper `src/ipc/index.ts` (`call()` lanza `IpcError`). Verificado: renombrar un campo rompe `tsc`. Manifiesto de Windows incrustado por el linker para que los tests de `src-tauri` arranquen (evita STATUS_ENTRYPOINT_NOT_FOUND). Ajustes aún en memoria (persistencia en T0.4).
 - [ ] T0.4 Base de datos y ajustes
 - [ ] T0.5 Motor de temas mínimo
 - [ ] T0.6 i18n y rutas

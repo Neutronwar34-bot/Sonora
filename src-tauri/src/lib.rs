@@ -1,13 +1,13 @@
+mod commands;
+mod error;
+mod events;
+pub mod ipc;
+mod state;
+
 use sonora_common::paths::AppPaths;
 use tauri::Manager;
 
-/// Called by the UI after the shell's first paint. Shows the main window,
-/// which is created hidden to avoid a white flash on startup.
-#[tauri::command]
-fn app_ready(window: tauri::WebviewWindow) -> Result<(), String> {
-    window.show().map_err(|e| e.to_string())?;
-    window.set_focus().map_err(|e| e.to_string())
-}
+use crate::state::AppState;
 
 /// Resolves app directories and starts logging. Failures are reported on
 /// stderr but never prevent the app from starting.
@@ -34,10 +34,16 @@ pub fn run() {
     let init = init_paths_and_logging();
     tracing::info!(version = env!("CARGO_PKG_VERSION"), "starting Sonora");
 
+    let ipc = ipc::builder();
+    #[cfg(debug_assertions)]
+    ipc::export_if_changed(&ipc);
+
     let result = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![app_ready])
+        .manage(AppState::default())
+        .invoke_handler(ipc.invoke_handler())
         .setup(move |app| {
+            ipc.mount_events(app);
             if let Some((paths, guard)) = init {
                 app.manage(paths);
                 app.manage(guard);

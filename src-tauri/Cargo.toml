@@ -18,6 +18,10 @@ tauri = { version = "2", features = [] }
 tauri-plugin-opener = "2"
 serde.workspace = true
 serde_json.workspace = true
+specta.workspace = true
+specta-typescript.workspace = true
+tauri-specta.workspace = true
+thiserror.workspace = true
 tracing.workspace = true
 sonora-common.workspace = true
 sonora-audio.workspace = true
@@ -28,6 +32,9 @@ sonora-cache.workspace = true
 sonora-downloads.workspace = true
 sonora-sync.workspace = true
 sonora-integrations.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
 
 [lints]
 workspace = true

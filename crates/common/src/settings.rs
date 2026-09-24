@@ -1,0 +1,343 @@
+//! User settings (see `docs/specs/settings.md`). Stored per section in the
+//! `settings` table. Loading merges stored JSON over the defaults, so old
+//! databases keep working when fields are added or become invalid.
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use specta::Type;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, Default)]
+pub struct Settings {
+    pub appearance: AppearanceSettings,
+    pub playback: PlaybackSettings,
+    pub segments: SegmentSettings,
+    pub downloads: DownloadSettings,
+    pub storage: StorageSettings,
+    pub library: LibrarySettings,
+    pub region: RegionSettings,
+}
+
+/// Partial update: each present section replaces the stored one.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, Default)]
+pub struct SettingsPatch {
+    pub appearance: Option<AppearanceSettings>,
+    pub playback: Option<PlaybackSettings>,
+    pub segments: Option<SegmentSettings>,
+    pub downloads: Option<DownloadSettings>,
+    pub storage: Option<StorageSettings>,
+    pub library: Option<LibrarySettings>,
+    pub region: Option<RegionSettings>,
+}
+
+impl Settings {
+    /// Applies a patch and returns the names of the sections that changed.
+    pub fn apply(&mut self, patch: SettingsPatch) -> Vec<&'static str> {
+        let mut changed = Vec::new();
+        macro_rules! merge {
+            ($($field:ident),*) => {$(
+                if let Some(v) = patch.$field {
+                    if self.$field != v {
+                        self.$field = v;
+                        changed.push(stringify!($field));
+                    }
+                }
+            )*};
+        }
+        merge!(
+            appearance, playback, segments, downloads, storage, library, region
+        );
+        changed
+    }
+
+    /// Serializes each section as `(name, json)` for per-section storage.
+    pub fn to_sections(&self) -> Vec<(String, Value)> {
+        match serde_json::to_value(self) {
+            Ok(Value::Object(map)) => map.into_iter().collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// Builds settings from stored sections, merging each over its defaults.
+    /// Unknown sections are ignored; a section that doesn't parse keeps its defaults.
+    pub fn from_sections(stored: impl IntoIterator<Item = (String, Value)>) -> Self {
+        let defaults = Self::default();
+        let Ok(Value::Object(base)) = serde_json::to_value(&defaults) else {
+            return defaults;
+        };
+        let mut accepted = base.clone();
+        for (key, value) in stored {
+            let Some(default_section) = base.get(&key) else {
+                continue;
+            };
+            let mut merged = default_section.clone();
+            merge_json(&mut merged, value);
+            let mut candidate = base.clone();
+            candidate.insert(key.clone(), merged.clone());
+            if serde_json::from_value::<Self>(Value::Object(candidate)).is_ok() {
+                accepted.insert(key, merged);
+            }
+        }
+        serde_json::from_value(Value::Object(accepted)).unwrap_or(defaults)
+    }
+}
+
+/// Deep-merges `patch` into `target`: objects merge key by key, anything else replaces.
+fn merge_json(target: &mut Value, patch: Value) {
+    match (target, patch) {
+        (Value::Object(t), Value::Object(p)) => {
+            for (k, v) in p {
+                match t.get_mut(&k) {
+                    Some(existing) => merge_json(existing, v),
+                    None => {
+                        t.insert(k, v);
+                    }
+                }
+            }
+        }
+        (t, p) => *t = p,
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Language {
+    /// Follow the operating system language.
+    #[default]
+    System,
+    Es,
+    En,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Animations {
+    #[default]
+    System,
+    Reduced,
+    Full,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+pub struct AppearanceSettings {
+    pub theme: String,
+    pub theme_variant: Option<String>,
+    pub reduced_effects: bool,
+    pub language: Language,
+    /// Interface scale in percent (90–130).
+    pub ui_scale: u16,
+    pub animations: Animations,
+}
+
+impl Default for AppearanceSettings {
+    fn default() -> Self {
+        Self {
+            theme: "neo".into(),
+            theme_variant: None,
+            reduced_effects: false,
+            language: Language::System,
+            ui_scale: 100,
+            animations: Animations::System,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Normalization {
+    #[default]
+    Off,
+    Track,
+    Album,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum StreamingQuality {
+    #[default]
+    Auto,
+    High,
+    Saver,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+pub struct PlaybackSettings {
+    /// Crossfade length in seconds (0–12).
+    pub crossfade_secs: u8,
+    pub gapless: bool,
+    pub normalization: Normalization,
+    /// Target loudness in LUFS.
+    #[specta(type = specta_typescript::Number)]
+    pub normalization_target: f32,
+    pub quality: StreamingQuality,
+    pub prefer_audio_versions: bool,
+    pub autoplay_radio: bool,
+    pub resume_on_open: bool,
+    pub trim_silence: bool,
+    pub output_device: Option<String>,
+    #[specta(type = specta_typescript::Number)]
+    pub volume: f32,
+}
+
+impl Default for PlaybackSettings {
+    fn default() -> Self {
+        Self {
+            crossfade_secs: 0,
+            gapless: true,
+            normalization: Normalization::Off,
+            normalization_target: -14.0,
+            quality: StreamingQuality::Auto,
+            prefer_audio_versions: true,
+            autoplay_radio: true,
+            resume_on_open: true,
+            trim_silence: false,
+            output_device: None,
+            volume: 0.8,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct SegmentSettings {
+    pub sponsorblock: bool,
+    pub categories: Vec<String>,
+    pub notify_on_skip: bool,
+}
+
+impl Default for SegmentSettings {
+    fn default() -> Self {
+        Self {
+            sponsorblock: true,
+            categories: vec!["music_offtopic".into()],
+            notify_on_skip: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum DownloadFormat {
+    #[default]
+    M4a,
+    Opus,
+    Mp3,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct DownloadSettings {
+    /// Destination folder; `None` means the platform music folder.
+    pub folder: Option<String>,
+    pub format: DownloadFormat,
+    pub quality: StreamingQuality,
+    pub concurrent: u8,
+    pub embed_cover: bool,
+    pub embed_lyrics: bool,
+    pub save_lrc: bool,
+    pub filename_template: String,
+    pub keep_playlists_synced: bool,
+}
+
+impl Default for DownloadSettings {
+    fn default() -> Self {
+        Self {
+            folder: None,
+            format: DownloadFormat::M4a,
+            quality: StreamingQuality::High,
+            concurrent: 3,
+            embed_cover: true,
+            embed_lyrics: true,
+            save_lrc: false,
+            filename_template: "{artist}/{album}/{track:02} - {title}".into(),
+            keep_playlists_synced: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct StorageSettings {
+    pub audio_cache_limit_mb: u32,
+    pub image_cache_limit_mb: u32,
+    pub offline_mode: bool,
+}
+
+impl Default for StorageSettings {
+    fn default() -> Self {
+        Self {
+            audio_cache_limit_mb: 2048,
+            image_cache_limit_mb: 300,
+            offline_mode: false,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type, Default)]
+pub struct LibrarySettings {
+    pub local_folders: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type, Default)]
+pub struct RegionSettings {
+    /// YouTube Music country (`gl`); `None` follows the system region.
+    pub country: Option<String>,
+    /// Content language (`hl`); `None` follows the interface language.
+    pub content_language: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn defaults_use_neo_theme() {
+        assert_eq!(Settings::default().appearance.theme, "neo");
+    }
+
+    #[test]
+    fn patch_reports_only_changed_sections() {
+        let mut s = Settings::default();
+        let mut appearance = s.appearance.clone();
+        appearance.theme = "brutal".into();
+        let changed = s.apply(SettingsPatch {
+            appearance: Some(appearance),
+            playback: Some(PlaybackSettings::default()),
+            ..Default::default()
+        });
+        assert_eq!(changed, vec!["appearance"]);
+        assert_eq!(s.appearance.theme, "brutal");
+    }
+
+    #[test]
+    fn missing_fields_fall_back_to_defaults() {
+        let s = Settings::from_sections([(
+            "appearance".to_owned(),
+            serde_json::json!({ "theme": "ma" }),
+        )]);
+        assert_eq!(s.appearance.theme, "ma");
+        assert_eq!(s.appearance.ui_scale, 100);
+        assert!(s.playback.gapless);
+    }
+
+    #[test]
+    fn invalid_section_keeps_defaults() {
+        let s = Settings::from_sections([
+            (
+                "playback".to_owned(),
+                serde_json::json!({ "gapless": "yes" }),
+            ),
+            (
+                "storage".to_owned(),
+                serde_json::json!({ "offline_mode": true }),
+            ),
+            ("unknown".to_owned(), serde_json::json!(1)),
+        ]);
+        assert!(s.playback.gapless);
+        assert!(s.storage.offline_mode);
+    }
+
+    #[test]
+    fn sections_roundtrip() {
+        let mut s = Settings::default();
+        s.appearance.theme = "swiss".into();
+        s.playback.volume = 0.5;
+        assert_eq!(Settings::from_sections(s.to_sections()), s);
+    }
+}

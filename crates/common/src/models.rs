@@ -1,9 +1,10 @@
 //! Domain models shared by the catalog client, library and UI (see `docs/specs/yt-client.md`).
 
 use serde::{Deserialize, Serialize};
+use specta::Type;
 
 /// A thumbnail. `url` is the base URL; sizes are requested later with suffixes.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct Thumb {
     pub url: String,
     pub width: Option<u32>,
@@ -11,7 +12,7 @@ pub struct Thumb {
 }
 
 /// Where a track comes from. Derived from `musicVideoType` for YouTube Music items.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]
 #[serde(rename_all = "lowercase")]
 pub enum TrackKind {
     /// Official audio track (`MUSIC_VIDEO_TYPE_ATV`).
@@ -40,19 +41,19 @@ impl TrackKind {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct ArtistRef {
     pub id: Option<String>,
     pub name: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct AlbumRef {
     pub id: Option<String>,
     pub title: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct Track {
     pub video_id: String,
     pub title: String,
@@ -76,7 +77,7 @@ impl Track {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "lowercase")]
 pub enum AlbumKind {
     Album,
@@ -85,7 +86,7 @@ pub enum AlbumKind {
 }
 
 /// Album as shown in grids and shelves.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct AlbumSummary {
     pub id: String,
     pub title: String,
@@ -95,7 +96,7 @@ pub struct AlbumSummary {
     pub thumbnail: Option<Thumb>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct Album {
     pub id: String,
     pub title: String,
@@ -110,7 +111,7 @@ pub struct Album {
     pub playlist_id: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct ArtistSummary {
     pub id: String,
     pub name: String,
@@ -118,7 +119,7 @@ pub struct ArtistSummary {
     pub thumbnail: Option<Thumb>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct Artist {
     pub id: String,
     pub name: String,
@@ -132,7 +133,7 @@ pub struct Artist {
     pub related: Vec<ArtistSummary>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct PlaylistSummary {
     pub id: String,
     pub title: String,
@@ -141,7 +142,7 @@ pub struct PlaylistSummary {
     pub thumbnail: Option<Thumb>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct Playlist {
     pub id: String,
     pub title: String,
@@ -154,7 +155,7 @@ pub struct Playlist {
     pub continuation: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(tag = "type", content = "item", rename_all = "lowercase")]
 pub enum ShelfItem {
     Track(Track),
@@ -163,7 +164,7 @@ pub enum ShelfItem {
     Playlist(PlaylistSummary),
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct Shelf {
     pub title: String,
     pub items: Vec<ShelfItem>,
