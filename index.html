@@ -4,6 +4,14 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Sonora</title>
+    <script>
+      // Apply the last theme before first paint (see docs/specs/theme-engine.md).
+      try {
+        document.documentElement.dataset.theme = localStorage.getItem("sonora.theme") || "neo";
+      } catch (_) {
+        document.documentElement.dataset.theme = "neo";
+      }
+    </script>
     <style>
       html,
       body {

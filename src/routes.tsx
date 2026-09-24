@@ -1,0 +1,35 @@
+import type { RouteDefinition } from "@solidjs/router";
+import { lazy } from "solid-js";
+
+// Every route from docs/specs/ui-shell-and-views.md; views load on demand.
+export const routes: RouteDefinition[] = [
+  { path: "/", component: lazy(() => import("./views/Home")) },
+  { path: "/search", component: lazy(() => import("./views/Search")) },
+  { path: "/artist/:id", component: lazy(() => import("./views/Artist")) },
+  { path: "/album/:id", component: lazy(() => import("./views/Album")) },
+  { path: "/playlist/:id", component: lazy(() => import("./views/Playlist")) },
+  { path: "/library", component: lazy(() => import("./views/Library")) },
+  { path: "/liked", component: lazy(() => import("./views/Liked")) },
+  { path: "/downloads", component: lazy(() => import("./views/Downloads")) },
+  { path: "/history", component: lazy(() => import("./views/History")) },
+  { path: "/explore", component: lazy(() => import("./views/Explore")) },
+  { path: "/stats", component: lazy(() => import("./views/Stats")) },
+  { path: "/sync", component: lazy(() => import("./views/Sync")) },
+  { path: "/settings/*section", component: lazy(() => import("./views/Settings")) },
+  { path: "/now-playing", component: lazy(() => import("./views/NowPlaying")) },
+  { path: "*404", component: lazy(() => import("./views/NotFound")) },
+];
+
+/** Main navigation entries, in display order. */
+export const NAV_ITEMS = [
+  { href: "/", key: "nav.home", icon: "home" },
+  { href: "/search", key: "nav.search", icon: "search" },
+  { href: "/library", key: "nav.library", icon: "library" },
+  { href: "/liked", key: "nav.liked", icon: "heart" },
+  { href: "/downloads", key: "nav.downloads", icon: "download" },
+  { href: "/history", key: "nav.history", icon: "history" },
+  { href: "/explore", key: "nav.explore", icon: "compass" },
+  { href: "/sync", key: "nav.sync", icon: "sync" },
+  { href: "/stats", key: "nav.stats", icon: "chart" },
+  { href: "/settings", key: "nav.settings", icon: "settings" },
+] as const;

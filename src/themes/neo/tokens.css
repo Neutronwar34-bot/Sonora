@@ -1,0 +1,26 @@
+[data-theme="neo"] {
+  color-scheme: dark;
+  --bg: #0e1116;
+  --bg-elevated: #161a21;
+  --bg-sunken: #090b0f;
+  --fg: #eceef2;
+  --fg-muted: #9aa3b2;
+  --fg-subtle: #6b7383;
+  --accent: #7d95ff;
+  --accent-fg: #0e1116;
+  --danger: #ff6b6b;
+  --success: #4fd18b;
+  --border: #252b35;
+  --focus-ring: #7d95ff;
+  --font-display: "Bricolage Grotesque", system-ui, sans-serif;
+  --font-body: "Onest", system-ui, sans-serif;
+  --font-mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 999px;
+  --space-unit: 4px;
+  --row-height: 52px;
+  --duration-fast: 120ms;
+  --duration-base: 200ms;
+  --easing: cubic-bezier(0.2, 0.8, 0.2, 1);
+}

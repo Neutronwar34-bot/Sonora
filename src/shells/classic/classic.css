@@ -1,0 +1,46 @@
+[data-shell="classic"] {
+  display: grid;
+  grid-template-columns: 240px 1fr auto;
+  grid-template-rows: 1fr auto;
+  grid-template-areas:
+    "nav content panel"
+    "player player player";
+  height: 100%;
+}
+
+[data-shell="classic"] > [data-region="nav"] {
+  grid-area: nav;
+  overflow-y: auto;
+  background: var(--bg-sunken);
+  border-right: 1px solid var(--border);
+}
+
+[data-shell="classic"] > [data-region="content"] {
+  grid-area: content;
+  overflow-y: auto;
+  min-width: 0;
+}
+
+[data-shell="classic"] > [data-region="panel"] {
+  grid-area: panel;
+  width: 320px;
+  overflow-y: auto;
+  border-left: 1px solid var(--border);
+}
+
+[data-shell="classic"] > [data-region="player"] {
+  grid-area: player;
+  height: 80px;
+  background: var(--bg-elevated);
+  border-top: 1px solid var(--border);
+}
+
+[data-shell="classic"] > [data-region="toasts"] {
+  position: fixed;
+  right: calc(var(--space-unit) * 4);
+  bottom: 96px;
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--space-unit) * 2);
+  pointer-events: none;
+}

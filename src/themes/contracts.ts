@@ -1,0 +1,180 @@
+// Slot contracts: the props every theme component receives for each slot.
+// Theme components are presentational: data in, callbacks out. No IPC, no domain state.
+import type { Component, JSX } from "solid-js";
+
+export interface ArtistLink {
+  id: string | null;
+  name: string;
+}
+
+/** Track data as rendered by list rows and headers. */
+export interface TrackView {
+  id: string;
+  title: string;
+  artists: ArtistLink[];
+  album: { id: string | null; title: string } | null;
+  durationMs: number | null;
+  thumbUrl: string | null;
+  explicit: boolean;
+  liked: boolean;
+  downloaded: boolean;
+}
+
+export interface CardView {
+  id: string;
+  title: string;
+  subtitle: string;
+  thumbUrl: string | null;
+}
+
+export type RepeatMode = "off" | "all" | "one";
+
+interface WithChildren {
+  children?: JSX.Element;
+}
+
+export interface SlotProps {
+  AppFrame: WithChildren;
+  NavItem: { href: string; label: string; icon: string; active: boolean };
+  PlaylistNavItem: { href: string; name: string; active: boolean; playing: boolean };
+  SearchBox: {
+    value: string;
+    placeholder: string;
+    onInput: (value: string) => void;
+    onSubmit: (value: string) => void;
+  };
+  PlayButton: { playing: boolean; disabled?: boolean; onToggle: () => void; label: string };
+  TransportControls: {
+    playing: boolean;
+    canPrevious: boolean;
+    canNext: boolean;
+    onToggle: () => void;
+    onPrevious: () => void;
+    onNext: () => void;
+  };
+  ProgressBar: {
+    positionMs: number;
+    durationMs: number;
+    bufferedMs: number;
+    onSeek: (ms: number) => void;
+  };
+  VolumeControl: {
+    volume: number;
+    muted: boolean;
+    onVolume: (v: number) => void;
+    onMute: () => void;
+  };
+  LikeButton: { liked: boolean; onToggle: () => void };
+  ShuffleButton: { active: boolean; onToggle: () => void };
+  RepeatButton: { mode: RepeatMode; onCycle: () => void };
+  TrackRow: {
+    track: TrackView;
+    index: number;
+    playing: boolean;
+    selected: boolean;
+    onPlay: () => void;
+    onSelect: (e: MouseEvent) => void;
+    onContextMenu: (e: MouseEvent) => void;
+  };
+  TrackListHeader: { columns: string[] };
+  CoverArt: { url: string | null; size: number; alt: string };
+  AlbumCard: CardView & { onOpen: () => void; onPlay: () => void };
+  ArtistCard: CardView & { onOpen: () => void };
+  PlaylistCard: CardView & { onOpen: () => void; onPlay: () => void };
+  ShelfRow: WithChildren & { title: string };
+  PageHeader: WithChildren & {
+    kind: "album" | "artist" | "playlist";
+    title: string;
+    subtitle: string;
+    thumbUrl: string | null;
+  };
+  NowPlaying: WithChildren & { track: TrackView | null };
+  MiniPlayer: { track: TrackView | null; playing: boolean; onToggle: () => void };
+  LyricsView: {
+    lines: { timeMs: number | null; text: string }[];
+    activeIndex: number;
+    onSeek: (ms: number) => void;
+  };
+  QueuePanel: WithChildren & { title: string };
+  ContextMenu: {
+    x: number;
+    y: number;
+    items: { id: string; label: string; disabled?: boolean; danger?: boolean }[];
+    onSelect: (id: string) => void;
+    onClose: () => void;
+  };
+  Dialog: WithChildren & { title: string; open: boolean; onClose: () => void };
+  Toast: { kind: "info" | "success" | "error"; message: string; onDismiss: () => void };
+  Tabs: { tabs: { id: string; label: string }[]; active: string; onChange: (id: string) => void };
+  Toggle: { checked: boolean; label: string; onChange: (v: boolean) => void };
+  Slider: {
+    value: number;
+    min: number;
+    max: number;
+    step?: number;
+    label: string;
+    onChange: (v: number) => void;
+  };
+  Button: WithChildren & {
+    variant?: "primary" | "secondary" | "ghost" | "danger";
+    disabled?: boolean;
+    onClick: () => void;
+  };
+  Input: { value: string; label: string; placeholder?: string; onInput: (v: string) => void };
+  EmptyState: WithChildren & { title: string; message: string };
+  Loading: { label: string };
+  EqualizerPanel: {
+    bands: number[];
+    preamp: number;
+    onBand: (i: number, gainDb: number) => void;
+    onPreamp: (gainDb: number) => void;
+  };
+  WrappedCard: WithChildren & { title: string; value: string };
+}
+
+export type SlotName = keyof SlotProps;
+
+export type SlotComponents = { [K in SlotName]: Component<SlotProps[K]> };
+
+export const SLOT_NAMES = [
+  "AppFrame",
+  "NavItem",
+  "PlaylistNavItem",
+  "SearchBox",
+  "PlayButton",
+  "TransportControls",
+  "ProgressBar",
+  "VolumeControl",
+  "LikeButton",
+  "ShuffleButton",
+  "RepeatButton",
+  "TrackRow",
+  "TrackListHeader",
+  "CoverArt",
+  "AlbumCard",
+  "ArtistCard",
+  "PlaylistCard",
+  "ShelfRow",
+  "PageHeader",
+  "NowPlaying",
+  "MiniPlayer",
+  "LyricsView",
+  "QueuePanel",
+  "ContextMenu",
+  "Dialog",
+  "Toast",
+  "Tabs",
+  "Toggle",
+  "Slider",
+  "Button",
+  "Input",
+  "EmptyState",
+  "Loading",
+  "EqualizerPanel",
+  "WrappedCard",
+] as const satisfies readonly SlotName[];
+
+// Compile-time check that SLOT_NAMES lists every slot.
+type Missing = Exclude<SlotName, (typeof SLOT_NAMES)[number]>;
+const _allSlotsListed: Missing extends never ? true : Missing = true;
+void _allSlotsListed;

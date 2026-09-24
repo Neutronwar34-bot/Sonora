@@ -1,21 +1,64 @@
-import { invoke } from "@tauri-apps/api/core";
-import { onMount } from "solid-js";
+import { Router, type RouteSectionProps } from "@solidjs/router";
+import { type Component, createEffect, lazy, on, onMount } from "solid-js";
+import { Dynamic } from "solid-js/web";
+import MainNav from "./components/MainNav";
+import { type LanguagePref, setLanguage, storeLanguagePref, t } from "./i18n";
+import { ipc } from "./ipc";
+import { routes } from "./routes";
+import type { ShellProps } from "./shells/classic/ClassicShell";
+import { loadSettings, settings } from "./stores/settings";
+import { activeTheme, applyTheme } from "./themes/registry";
+import type { ShellId } from "./themes/types";
+
+const SHELLS: Partial<Record<ShellId, Component<ShellProps>>> = {
+  classic: lazy(() => import("./shells/classic/ClassicShell")),
+};
+
+function Layout(props: RouteSectionProps) {
+  const shell = () => SHELLS[activeTheme()?.manifest.shell ?? "classic"] ?? SHELLS.classic;
+  return (
+    <Dynamic
+      component={shell()}
+      nav={<MainNav />}
+      player={<p data-ui="player-empty">{t("player.nothing")}</p>}
+    >
+      {props.children}
+    </Dynamic>
+  );
+}
 
 function App() {
   onMount(() => {
     // Two frames: the first schedules paint, the second runs after it.
     requestAnimationFrame(() =>
       requestAnimationFrame(() => {
-        void invoke("app_ready");
+        void ipc.appReady();
+        void loadSettings();
       }),
     );
   });
 
-  return (
-    <main>
-      <h1>Sonora</h1>
-    </main>
+  // Settings are the source of truth; localStorage only speeds up the next start.
+  createEffect(
+    on(
+      () => settings.value?.appearance.theme,
+      (theme) => {
+        if (theme && theme !== activeTheme()?.manifest.id) void applyTheme(theme);
+      },
+    ),
   );
+  createEffect(
+    on(
+      () => settings.value?.appearance.language,
+      (language?: LanguagePref) => {
+        if (!language) return;
+        storeLanguagePref(language);
+        void setLanguage(language);
+      },
+    ),
+  );
+
+  return <Router root={Layout}>{routes}</Router>;
 }
 
 export default App;

@@ -14,8 +14,14 @@ pub struct AppPaths {
 }
 
 impl AppPaths {
-    /// Resolves the platform directories for Sonora.
+    /// Resolves the platform directories for Sonora. `SONORA_DATA_DIR`, when
+    /// set, puts data and cache under that folder instead (development and
+    /// portable setups).
     pub fn resolve() -> Result<Self> {
+        if let Some(root) = std::env::var_os("SONORA_DATA_DIR").filter(|v| !v.is_empty()) {
+            let root = PathBuf::from(root);
+            return Ok(Self::from_roots(&root.join("data"), &root.join("cache")));
+        }
         let data = dirs::data_dir().ok_or(Error::NoDirectory("app data"))?;
         let cache = dirs::cache_dir().ok_or(Error::NoDirectory("cache"))?;
         Ok(Self::from_roots(&data, &cache))
