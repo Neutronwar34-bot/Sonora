@@ -1,12 +1,30 @@
 [workspace]
 resolver = "3"
-members = ["src-tauri"]
+members = ["crates/*", "src-tauri"]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
 rust-version = "1.85"
+
+[workspace.dependencies]
+sonora-common = { path = "crates/common" }
+sonora-audio = { path = "crates/audio" }
+sonora-ytm = { path = "crates/ytm" }
+sonora-resolver = { path = "crates/resolver" }
+sonora-library = { path = "crates/library" }
+sonora-cache = { path = "crates/cache" }
+sonora-downloads = { path = "crates/downloads" }
+sonora-sync = { path = "crates/sync" }
+sonora-integrations = { path = "crates/integrations" }
+reqwest = { version = "0.13", features = ["gzip", "brotli", "stream", "json"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tempfile = "3"
+thiserror = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"] }
+tracing = "0.1"
 
 [workspace.lints.rust]
 unsafe_code = "deny"

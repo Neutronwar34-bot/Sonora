@@ -1,0 +1,80 @@
+//! Application directories. They mirror Tauri's `app_data_dir`/`app_cache_dir`
+//! (base dir + bundle identifier) so crates can resolve them without Tauri.
+
+use std::path::{Path, PathBuf};
+
+use crate::{Error, Result};
+
+pub const APP_IDENTIFIER: &str = "app.sonora.player";
+
+#[derive(Debug, Clone)]
+pub struct AppPaths {
+    pub data: PathBuf,
+    pub cache: PathBuf,
+}
+
+impl AppPaths {
+    /// Resolves the platform directories for Sonora.
+    pub fn resolve() -> Result<Self> {
+        let data = dirs::data_dir().ok_or(Error::NoDirectory("app data"))?;
+        let cache = dirs::cache_dir().ok_or(Error::NoDirectory("cache"))?;
+        Ok(Self::from_roots(&data, &cache))
+    }
+
+    /// Builds paths under explicit roots (used by tests and portable setups).
+    pub fn from_roots(data_root: &Path, cache_root: &Path) -> Self {
+        Self {
+            data: data_root.join(APP_IDENTIFIER),
+            cache: cache_root.join(APP_IDENTIFIER),
+        }
+    }
+
+    pub fn database(&self) -> PathBuf {
+        self.data.join("sonora.db")
+    }
+
+    pub fn logs(&self) -> PathBuf {
+        self.data.join("logs")
+    }
+
+    pub fn audio_cache(&self) -> PathBuf {
+        self.cache.join("audio")
+    }
+
+    pub fn image_cache(&self) -> PathBuf {
+        self.cache.join("img")
+    }
+
+    pub fn tools(&self) -> PathBuf {
+        self.data.join("tools")
+    }
+
+    /// Creates every directory that must exist before the app runs.
+    pub fn ensure(&self) -> Result<()> {
+        for dir in [
+            &self.data,
+            &self.cache,
+            &self.logs(),
+            &self.audio_cache(),
+            &self.image_cache(),
+        ] {
+            std::fs::create_dir_all(dir)?;
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn paths_live_under_identifier() {
+        let tmp = tempfile::tempdir().unwrap();
+        let p = AppPaths::from_roots(tmp.path(), tmp.path());
+        assert!(p.database().ends_with("app.sonora.player/sonora.db"));
+        p.ensure().unwrap();
+        assert!(p.logs().is_dir());
+        assert!(p.audio_cache().is_dir());
+    }
+}
