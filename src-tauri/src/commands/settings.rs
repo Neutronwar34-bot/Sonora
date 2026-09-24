@@ -10,32 +10,40 @@ fn lock_err<T>(_: T) -> AppError {
     AppError::internal("settings lock poisoned")
 }
 
+/// Returns the persisted settings (waits for the database on first use).
 #[tauri::command]
 #[specta::specta]
-pub fn settings_get(state: State<'_, AppState>) -> AppResult<Settings> {
+pub async fn settings_get(state: State<'_, AppState>) -> AppResult<Settings> {
+    state.db().await?;
     Ok(state.settings.lock().map_err(lock_err)?.clone())
 }
 
-/// Applies a patch (whole sections) and returns the resulting settings.
+/// Applies a patch (whole sections), persists the changed sections and
+/// returns the resulting settings.
 #[tauri::command]
 #[specta::specta]
-pub fn settings_set(
+pub async fn settings_set(
     app: AppHandle,
     state: State<'_, AppState>,
     patch: SettingsPatch,
 ) -> AppResult<Settings> {
+    let db = state.db().await?;
     let (settings, changed) = {
         let mut current = state.settings.lock().map_err(lock_err)?;
         let changed = current.apply(patch);
         (current.clone(), changed)
     };
-    if !changed.is_empty() {
-        let sections = changed.into_iter().map(String::from).collect();
-        SettingsChanged {
-            settings: settings.clone(),
-            sections,
-        }
-        .emit(&app)?;
+    if changed.is_empty() {
+        return Ok(settings);
     }
+    let to_save = settings.clone();
+    let sections = changed.clone();
+    db.write(move |conn| sonora_library::settings::save(conn, &to_save, &sections))
+        .await?;
+    SettingsChanged {
+        settings: settings.clone(),
+        sections: changed.into_iter().map(String::from).collect(),
+    }
+    .emit(&app)?;
     Ok(settings)
 }

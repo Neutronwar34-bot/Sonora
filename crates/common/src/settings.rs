@@ -19,6 +19,7 @@ pub struct Settings {
 
 /// Partial update: each present section replaces the stored one.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type, Default)]
+#[serde(default)]
 pub struct SettingsPatch {
     pub appearance: Option<AppearanceSettings>,
     pub playback: Option<PlaybackSettings>,

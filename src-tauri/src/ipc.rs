@@ -46,10 +46,10 @@ pub fn export_if_changed(builder: &Builder<tauri::Wry>) {
     }
     let fresh = std::fs::read_to_string(&tmp).unwrap_or_default();
     let current = std::fs::read_to_string(&target).unwrap_or_default();
-    if normalize(&fresh) != normalize(&current) {
-        if let Err(e) = std::fs::write(&target, fresh) {
-            tracing::error!("cannot write IPC bindings: {e}");
-        }
+    if normalize(&fresh) != normalize(&current)
+        && let Err(e) = std::fs::write(&target, fresh)
+    {
+        tracing::error!("cannot write IPC bindings: {e}");
     }
 }
 

@@ -5,13 +5,13 @@ Leyenda: `[ ]` pendiente · `[~]` en curso · `[x]` hecha · `[!]` bloqueada (in
 Formato de nota: `[x] T0.1 — 2026-09-24 — qué se hizo / decisiones / deudas`
 
 ## Tarea actual
-T0.4
+T0.5
 
 ## Fase 0 — Fundaciones
 - [x] T0.1 — 2026-09-23 — Plantilla oficial solid-ts integrada; ventana oculta hasta `app_ready` (con respaldo a 5 s); Biome, rustfmt y clippy configurados; workspace Cargo en la raíz (edition 2024). Toolchain local en `../.toolchain` (MSVC portable, rustup, pnpm) con `env.sh`/`env.ps1`. La primera compilación tarda ~30 min en esta máquina.
 - [x] T0.2 — 2026-09-23 — Workspace con 9 crates (`sonora-*`), cada uno con `Error` (thiserror) y test; `common` con modelos de dominio, cliente `reqwest` compartido (rustls, gzip, brotli, timeout 8 s), `AppPaths` (misma ruta que Tauri: base + identificador) y `tracing` con logs diarios rotados (7 archivos). `src-tauri` depende de todos e inicia logging al arrancar.
 - [x] T0.3 — 2026-09-24 — tauri-specta rc.25 (versión fijada con `=`) genera `src/ipc/bindings.ts`; comandos `app_ready`, `settings_get`, `settings_set` y evento `settings-changed`; `AppError { code, message }`; wrapper `src/ipc/index.ts` (`call()` lanza `IpcError`). Verificado: renombrar un campo rompe `tsc`. Manifiesto de Windows incrustado por el linker para que los tests de `src-tauri` arranquen (evita STATUS_ENTRYPOINT_NOT_FOUND). Ajustes aún en memoria (persistencia en T0.4).
-- [ ] T0.4 Base de datos y ajustes
+- [x] T0.4 — 2026-09-24 — `sonora-library`: rusqlite 0.40 (bundled, FTS5 verificado) + rusqlite_migration con la migración 001 completa y triggers FTS; hilo de escritura con cola de closures (`write`/`write_blocking`), pool de 3 lecturas `query_only`. Ajustes persistidos por sección con fusión sobre valores por defecto; test de reinicio. La app abre la BD en un hilo aparte y `settings_get/set` esperan a que esté lista. `rust-version` subido a 1.95. Nota en la spec sobre `VACUUM` y rowid de FTS.
 - [ ] T0.5 Motor de temas mínimo
 - [ ] T0.6 i18n y rutas
 - [ ] T0.7 Medición de rendimiento
@@ -82,3 +82,4 @@ T0.4
 ## Bloqueos
 
 ## Deuda
+- `tracks_fts` depende del rowid implícito de `tracks`: si algún día se usa `VACUUM`, reconstruir el índice (`INSERT INTO tracks_fts(tracks_fts) VALUES('rebuild')`).

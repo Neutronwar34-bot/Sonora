@@ -22,6 +22,7 @@ specta.workspace = true
 specta-typescript.workspace = true
 tauri-specta.workspace = true
 thiserror.workspace = true
+tokio.workspace = true
 tracing.workspace = true
 sonora-common.workspace = true
 sonora-audio.workspace = true

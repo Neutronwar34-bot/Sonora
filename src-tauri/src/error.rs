@@ -46,6 +46,12 @@ impl From<sonora_common::Error> for AppError {
     }
 }
 
+impl From<sonora_library::Error> for AppError {
+    fn from(e: sonora_library::Error) -> Self {
+        Self::new(ErrorCode::Database, e.to_string())
+    }
+}
+
 impl From<tauri::Error> for AppError {
     fn from(e: tauri::Error) -> Self {
         Self::internal(e.to_string())

@@ -11,8 +11,12 @@ export const commands = {
 	 *  which is created hidden to avoid a white flash on startup.
 	 */
 	appReady: () => typedError<null, AppError>(__TAURI_INVOKE("app_ready")),
+	/**  Returns the persisted settings (waits for the database on first use). */
 	settingsGet: () => typedError<Settings, AppError>(__TAURI_INVOKE("settings_get")),
-	/**  Applies a patch (whole sections) and returns the resulting settings. */
+	/**
+	 *  Applies a patch (whole sections), persists the changed sections and
+	 *  returns the resulting settings.
+	 */
 	settingsSet: (patch: SettingsPatch) => typedError<Settings, AppError>(__TAURI_INVOKE("settings_set", { patch })),
 };
 
@@ -118,13 +122,13 @@ export type SettingsChanged = {
 
 /**  Partial update: each present section replaces the stored one. */
 export type SettingsPatch = {
-	appearance: AppearanceSettings | null,
-	playback: PlaybackSettings | null,
-	segments: SegmentSettings | null,
-	downloads: DownloadSettings | null,
-	storage: StorageSettings | null,
-	library: LibrarySettings | null,
-	region: RegionSettings | null,
+	appearance?: AppearanceSettings | null,
+	playback?: PlaybackSettings | null,
+	segments?: SegmentSettings | null,
+	downloads?: DownloadSettings | null,
+	storage?: StorageSettings | null,
+	library?: LibrarySettings | null,
+	region?: RegionSettings | null,
 };
 
 export type StorageSettings = {

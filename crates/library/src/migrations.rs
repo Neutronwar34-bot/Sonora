@@ -1,0 +1,16 @@
+use rusqlite_migration::{M, Migrations};
+
+/// All schema migrations, in order. Never edit a released migration; add a new one.
+pub fn migrations() -> Migrations<'static> {
+    Migrations::new(vec![M::up(include_str!("../migrations/001_initial.sql"))])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn migrations_are_valid() {
+        migrations().validate().unwrap();
+    }
+}

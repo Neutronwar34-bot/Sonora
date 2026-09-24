@@ -158,6 +158,10 @@ CREATE VIRTUAL TABLE tracks_fts USING fts5(
 -- triggers INSERT/UPDATE/DELETE para mantener tracks_fts sincronizado
 ```
 
+**Nota sobre FTS5:** `tracks_fts` es una tabla de contenido externo enlazada por `rowid`. Como `tracks` usa una clave `TEXT`, su `rowid` es implícito y `VACUUM` puede renumerarlo. Tras cualquier `VACUUM` hay que ejecutar `INSERT INTO tracks_fts(tracks_fts) VALUES('rebuild')` (o no usar `VACUUM` y confiar en `auto_vacuum`/`incremental_vacuum`).
+
+**Ajustes:** una fila por sección (`appearance`, `playback`, ...) con el JSON de la sección. Al cargar se fusiona sobre los valores por defecto (`Settings::from_sections`); una sección ilegible conserva sus valores por defecto.
+
 Las pistas se insertan en `tracks` cuando entran en la biblioteca de cualquier forma (me gusta, playlist, descarga, historial). Las pistas que solo aparecen en búsquedas no se guardan.
 
 ## Operaciones

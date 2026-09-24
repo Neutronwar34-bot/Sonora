@@ -7,7 +7,7 @@ mod state;
 use sonora_common::paths::AppPaths;
 use tauri::Manager;
 
-use crate::state::AppState;
+use crate::state::{AppState, DbState};
 
 /// Resolves app directories and starts logging. Failures are reported on
 /// stderr but never prevent the app from starting.
@@ -29,6 +29,37 @@ fn init_paths_and_logging() -> Option<(AppPaths, sonora_common::logging::Guard)>
     Some((paths, guard))
 }
 
+/// Opens the database and loads settings on a background thread, so startup
+/// never waits for disk I/O. Commands that need the DB wait for it.
+fn open_database(handle: tauri::AppHandle, path: Option<std::path::PathBuf>) {
+    std::thread::spawn(move || {
+        let state = handle.state::<AppState>();
+        let Some(path) = path else {
+            state.set_db(DbState::Failed("no app data directory".into()));
+            return;
+        };
+        let started = std::time::Instant::now();
+        let opened = sonora_library::Database::open(&path)
+            .and_then(|db| db.read(sonora_library::settings::load).map(|s| (db, s)));
+        match opened {
+            Ok((db, settings)) => {
+                if let Ok(mut current) = state.settings.lock() {
+                    *current = settings;
+                }
+                tracing::info!(
+                    elapsed_ms = started.elapsed().as_millis() as u64,
+                    "database ready"
+                );
+                state.set_db(DbState::Ready(std::sync::Arc::new(db)));
+            }
+            Err(e) => {
+                tracing::error!("cannot open database: {e}");
+                state.set_db(DbState::Failed(e.to_string()));
+            }
+        }
+    });
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let init = init_paths_and_logging();
@@ -44,19 +75,21 @@ pub fn run() {
         .invoke_handler(ipc.invoke_handler())
         .setup(move |app| {
             ipc.mount_events(app);
+            let db_path = init.as_ref().map(|(paths, _)| paths.database());
             if let Some((paths, guard)) = init {
                 app.manage(paths);
                 app.manage(guard);
             }
+            open_database(app.handle().clone(), db_path);
             // Safety net: if the UI never reports ready (e.g. a JS crash), show the window anyway.
             let handle = app.handle().clone();
             std::thread::spawn(move || {
                 std::thread::sleep(std::time::Duration::from_secs(5));
-                if let Some(w) = handle.get_webview_window("main") {
-                    if !w.is_visible().unwrap_or(true) {
-                        tracing::warn!("app_ready not received after 5 s; showing window");
-                        let _ = w.show();
-                    }
+                if let Some(w) = handle.get_webview_window("main")
+                    && !w.is_visible().unwrap_or(true)
+                {
+                    tracing::warn!("app_ready not received after 5 s; showing window");
+                    let _ = w.show();
                 }
             });
             Ok(())

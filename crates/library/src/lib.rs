@@ -1,10 +1,27 @@
-//! Sonora `library` crate. See `docs/specs/` for its specification.
+//! SQLite storage for the library, playlists, history and settings
+//! (see `docs/specs/library.md`).
+
+mod db;
+mod migrations;
+pub mod settings;
+
+pub use db::Database;
 
 /// Errors produced by this crate.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error(transparent)]
     Common(#[from] sonora_common::Error),
+    #[error("sqlite error: {0}")]
+    Sqlite(#[from] rusqlite::Error),
+    #[error("migration error: {0}")]
+    Migration(#[from] rusqlite_migration::Error),
+    #[error("json error: {0}")]
+    Json(#[from] serde_json::Error),
+    #[error("database is closed")]
+    Closed,
+    #[error("{0}")]
+    Other(String),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
