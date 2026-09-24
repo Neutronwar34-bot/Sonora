@@ -20,6 +20,14 @@
 - Todas las variantes se generan una vez, en un hilo de trabajo, y se guardan en disco como el resto de imágenes.
 - Límite de caché de imágenes: 500 MB, LRU.
 
+## Implementación F1 (T1.5)
+- **Audio:** se guardan archivos completos y **cabeceras** (`<id>.<ext>.part` con los primeros 256 KB, ~16 s a 128 kbps). No hay `.map` de bloques: solo se persisten prefijos y archivos completos (los huecos de un seek no se guardan). El índice es `index.json`, en memoria y volcado al salir. Ids limitados a `[A-Za-z0-9_-]` (sin rutas relativas).
+- La pista en curso se fija (`pin`) y no se expulsa. La bonificación de la puntuación está disponible (`set_bonus`), pero aún no se alimenta con "me gusta"/reproducciones (T1.8).
+- El motor recibe la caché mediante el trait `SourceCache`: siembra la cabecera en `HttpRangeSource` (arranque sin red) y guarda el archivo cuando la descarga termina. El reproductor usa directamente el archivo completo si existe y, al empezar una pista, resuelve y descarga la cabecera de las 2 siguientes.
+- **Importante:** symphonia se compila sin los lectores de etiquetas APE/ID3v1. Esas etiquetas están al final del archivo y el probe esperaba a descargar el último bloque (340 ms → 2 ms al quitarlos).
+- Medido (máquina de desarrollo): siguiente pista con cabecera precargada **16 ms** de "siguiente" a sonando; sin cabecera ~335 ms; primera pista ~250 ms (abre el dispositivo). `crates/audio/examples/next_latency.rs` repite la medición.
+- **Imágenes:** la ruta es `img/<base64url(url)>?s=<px>` (sin registro hash→URL); el archivo en disco se nombra con SHA-256 truncado. En Windows el WebView usa `http://sonora.localhost/...` (`src/lib/images.ts`). Variantes implementadas: `blur` y `palette` (con `accent` ajustado a L* 70–75 y dentro de la gama sRGB). `ascii`, `duotone` y `blob` se añadirán con los temas que las usan (Terminal, Punk, Aurora). LRU por fecha de modificación (se toca al servir).
+
 ## Caché de respuestas API y de URLs
 Ver `library.md` (`api_cache`, `stream_urls`). Limpieza de expirados al arrancar (en segundo plano) y cada 6 h.
 

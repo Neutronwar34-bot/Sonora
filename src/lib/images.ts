@@ -1,0 +1,49 @@
+// URLs for the `sonora://` image protocol (see docs/specs/cache.md). Images are
+// downloaded, resized and cached by Rust; the WebView only sees local URLs.
+
+const isWindows = typeof navigator !== "undefined" && /windows/i.test(navigator.userAgent);
+/** Custom protocols are exposed as http://<scheme>.localhost on Windows. */
+const BASE = isWindows ? "http://sonora.localhost/" : "sonora://localhost/";
+
+const SIZES = [64, 128, 256, 512, 1024] as const;
+
+/** base64url without padding, UTF-8 safe. */
+export function encodeUrl(url: string): string {
+  const bytes = new TextEncoder().encode(url);
+  let bin = "";
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+/** Rounds up to a cached size, accounting for high-DPI screens. */
+export function normalizedSize(cssPx: number, dpr = globalThis.devicePixelRatio ?? 1): number {
+  const px = Math.ceil(cssPx * Math.min(dpr, 2));
+  return SIZES.find((s) => s >= px) ?? 1024;
+}
+
+/** Local URL for a remote thumbnail at `cssPx` CSS pixels. */
+export function imgUrl(url: string | null | undefined, cssPx: number): string | undefined {
+  if (!url) return undefined;
+  return `${BASE}img/${encodeUrl(url)}?s=${normalizedSize(cssPx)}`;
+}
+
+/** Blurred 64 px background for color fields (never CSS blur on large areas). */
+export function blurUrl(url: string | null | undefined): string | undefined {
+  return url ? `${BASE}art/blur/${encodeUrl(url)}` : undefined;
+}
+
+export interface Palette {
+  colors: { hex: string; weight: number }[];
+  /** Readable on dark backgrounds (L* 70–75). */
+  accent: string;
+}
+
+/** Dominant colors of an artwork (computed and cached in Rust). */
+export async function fetchPalette(url: string): Promise<Palette | null> {
+  try {
+    const res = await fetch(`${BASE}art/palette/${encodeUrl(url)}`);
+    return res.ok ? ((await res.json()) as Palette) : null;
+  } catch {
+    return null;
+  }
+}

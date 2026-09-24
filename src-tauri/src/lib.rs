@@ -5,6 +5,7 @@ mod events;
 pub mod ipc;
 pub mod perf;
 mod player;
+mod protocols;
 mod state;
 
 use sonora_common::paths::AppPaths;
@@ -51,6 +52,7 @@ fn open_database(handle: tauri::AppHandle, path: Option<std::path::PathBuf>) {
         match opened {
             Ok((db, settings)) => {
                 state.apply_locale(&settings);
+                state.apply_storage(&settings);
                 if let Ok(mut current) = state.settings.lock() {
                     *current = settings;
                 }
@@ -98,6 +100,12 @@ pub fn run() {
     let result = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .manage(AppState::new(init.as_ref().map(|(paths, _)| paths)))
+        .register_asynchronous_uri_scheme_protocol("sonora", |ctx, request, responder| {
+            let images = ctx.app_handle().state::<AppState>().images.clone();
+            tauri::async_runtime::spawn(async move {
+                responder.respond(protocols::handle(images, request).await);
+            });
+        })
         .invoke_handler(ipc.invoke_handler())
         .setup(move |app| {
             perf::mark_window_created();
@@ -114,6 +122,7 @@ pub fn run() {
             match Player::new(
                 app.handle().clone(),
                 state.resolver.clone(),
+                state.audio_cache.clone(),
                 state.db_watch(),
             ) {
                 Ok(player) => {
@@ -140,10 +149,15 @@ pub fn run() {
         .build(tauri::generate_context!())
         .map(|app| {
             app.run(|handle, event| {
-                if let tauri::RunEvent::Exit = event
-                    && let Some(player) = handle.try_state::<Arc<Player>>()
-                {
-                    player.save_now();
+                if let tauri::RunEvent::Exit = event {
+                    if let Some(player) = handle.try_state::<Arc<Player>>() {
+                        player.save_now();
+                    }
+                    if let Some(cache) = &handle.state::<AppState>().audio_cache
+                        && let Err(e) = cache.flush()
+                    {
+                        tracing::warn!("cannot save audio cache index: {e}");
+                    }
                 }
             });
         });

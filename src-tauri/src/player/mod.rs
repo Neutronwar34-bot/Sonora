@@ -7,7 +7,10 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use sonora_audio::{AudioEngine, EngineConfig, EngineEvent, PlayableItem, PlaybackState, Source};
+use sonora_audio::{
+    AudioEngine, EngineConfig, EngineEvent, PlayableItem, PlaybackState, Source, SourceCache,
+};
+use sonora_cache::AudioCache;
 use sonora_common::Track;
 use sonora_common::cache::unix_now;
 use sonora_library::Database;
@@ -74,6 +77,21 @@ pub struct PlayerStateChanged(pub PlayerStateView);
 #[derive(Debug, Clone, Serialize, Type, tauri_specta::Event)]
 pub struct QueueChanged(pub QueueView);
 
+/// Lets the engine read cached heads and store completed streams.
+struct EngineCache(Arc<AudioCache>);
+
+impl SourceCache for EngineCache {
+    fn head(&self, id: &str) -> Option<Vec<u8>> {
+        self.0.head(id)
+    }
+
+    fn store_complete(&self, id: &str, ext: &str, bytes: Vec<u8>) {
+        if let Err(e) = self.0.store_complete(id, ext, &bytes) {
+            tracing::debug!(id, "cannot cache completed stream: {e}");
+        }
+    }
+}
+
 /// What is persisted and restored across restarts.
 #[derive(Serialize, Deserialize)]
 struct Snapshot {
@@ -105,9 +123,12 @@ pub struct Player {
     inner: Mutex<Inner>,
     engine: AudioEngine,
     resolver: Option<Arc<Resolver>>,
+    cache: Option<Arc<AudioCache>>,
     db: watch::Receiver<DbState>,
     app: AppHandle,
     position_channel: Mutex<Option<Channel<PositionUpdate>>>,
+    /// Id pinned in the audio cache (the current track).
+    pinned: Mutex<Option<String>>,
 }
 
 fn lock(m: &Mutex<Inner>) -> std::sync::MutexGuard<'_, Inner> {
@@ -119,9 +140,15 @@ impl Player {
     pub fn new(
         app: AppHandle,
         resolver: Option<Arc<Resolver>>,
+        cache: Option<Arc<AudioCache>>,
         db: watch::Receiver<DbState>,
     ) -> Result<Arc<Self>, sonora_audio::AudioError> {
-        let (engine, events) = AudioEngine::new(EngineConfig::default())?;
+        let (engine, events) = AudioEngine::new(EngineConfig {
+            cache: cache
+                .clone()
+                .map(|c| Arc::new(EngineCache(c)) as Arc<dyn SourceCache>),
+            ..EngineConfig::default()
+        })?;
         let player = Arc::new(Self {
             inner: Mutex::new(Inner {
                 queue: Queue::default(),
@@ -140,9 +167,11 @@ impl Player {
             }),
             engine,
             resolver,
+            cache,
             db,
             app,
             position_channel: Mutex::new(None),
+            pinned: Mutex::new(None),
         });
         player.engine.set_volume(0.8);
         let weak = Arc::downgrade(&player);
@@ -318,6 +347,7 @@ impl Player {
 
     /// Loads `entry` (local file if downloaded, otherwise a resolved stream).
     fn start(self: &Arc<Self>, entry: QueueEntry, start_ms: u64, autoplay: bool) {
+        self.pin(&entry.track.video_id);
         let token = {
             let mut i = lock(&self.inner);
             i.token += 1;
@@ -367,6 +397,18 @@ impl Player {
                 duration_hint,
             });
         }
+        if let Some(path) = self
+            .cache
+            .as_ref()
+            .and_then(|c| c.complete_path(&track.video_id))
+        {
+            return Ok(PlayableItem {
+                id: track.video_id.clone(),
+                source: Source::File(path),
+                gain_db: 0.0,
+                duration_hint,
+            });
+        }
         let resolver = self
             .resolver
             .as_ref()
@@ -388,10 +430,24 @@ impl Player {
         })
     }
 
+    fn pin(&self, id: &str) {
+        let Some(cache) = &self.cache else { return };
+        if let Ok(mut p) = self.pinned.lock() {
+            if let Some(old) = p.take() {
+                cache.unpin(&old);
+            }
+            cache.pin(id);
+            *p = Some(id.to_owned());
+        }
+    }
+
+    /// Resolves the next tracks and caches their first seconds, so pressing
+    /// "next" starts without waiting for the network.
     fn prefetch_next(&self) {
         let Some(resolver) = self.resolver.clone() else {
             return;
         };
+        let cache = self.cache.clone();
         let ids: Vec<String> = lock(&self.inner)
             .queue
             .peek_next(PREFETCH)
@@ -403,6 +459,21 @@ impl Player {
         }
         tauri::async_runtime::spawn(async move {
             resolver.prefetch(&ids, AudioPrefs::default()).await;
+            let Some(cache) = cache else { return };
+            let Ok(http) = sonora_common::http::shared() else {
+                return;
+            };
+            for id in ids {
+                if cache.has_head(&id) {
+                    continue;
+                }
+                let Ok(s) = resolver.resolve(&id, &AudioPrefs::default()).await else {
+                    continue;
+                };
+                if let Err(e) = prefetch_head(http, &cache, &id, &s).await {
+                    tracing::debug!(id, "head prefetch failed: {e}");
+                }
+            }
         });
     }
 
@@ -668,4 +739,32 @@ impl Player {
             }
         });
     }
+}
+
+/// Downloads the first bytes of a stream into the audio cache.
+async fn prefetch_head(
+    http: &reqwest::Client,
+    cache: &AudioCache,
+    id: &str,
+    s: &sonora_common::stream::ResolvedStream,
+) -> Result<(), String> {
+    let end = sonora_cache::audio::HEAD_BYTES - 1;
+    let mut req = http.get(&s.url).header("Range", format!("bytes=0-{end}"));
+    for (k, v) in &s.headers {
+        req = req.header(k, v);
+    }
+    let bytes = req
+        .send()
+        .await
+        .and_then(reqwest::Response::error_for_status)
+        .map_err(|e| e.to_string())?
+        .bytes()
+        .await
+        .map_err(|e| e.to_string())?;
+    let ext = if s.mime.contains("webm") {
+        "webm"
+    } else {
+        "m4a"
+    };
+    cache.store_head(id, ext, &bytes).map_err(|e| e.to_string())
 }

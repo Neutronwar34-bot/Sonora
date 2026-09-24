@@ -50,6 +50,9 @@ impl Buffer {
     }
 }
 
+/// Called once with the full content when the download completes.
+pub type OnComplete = Box<dyn FnOnce(Vec<u8>) + Send>;
+
 struct Shared {
     buf: Mutex<Buffer>,
     cond: Condvar,
@@ -86,7 +89,21 @@ impl HttpRangeSource {
         headers: &[(String, String)],
         len: Option<u64>,
     ) -> Result<Self> {
-        Self::open_with_range(client, url, headers, len, MAX_RANGE)
+        Self::open_full(client, url, headers, len, MAX_RANGE, None, None)
+    }
+
+    /// Opens with the first bytes already known (from the audio cache), so
+    /// playback can start without waiting for the network, and a hook that
+    /// receives the whole file once downloaded.
+    pub fn open_seeded(
+        client: reqwest::blocking::Client,
+        url: &str,
+        headers: &[(String, String)],
+        len: Option<u64>,
+        seed: Option<Vec<u8>>,
+        on_complete: Option<OnComplete>,
+    ) -> Result<Self> {
+        Self::open_full(client, url, headers, len, MAX_RANGE, seed, on_complete)
     }
 
     /// Like [`open`](Self::open) with a custom range size (tests).
@@ -96,6 +113,19 @@ impl HttpRangeSource {
         headers: &[(String, String)],
         len: Option<u64>,
         max_range: u64,
+    ) -> Result<Self> {
+        Self::open_full(client, url, headers, len, max_range, None, None)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn open_full(
+        client: reqwest::blocking::Client,
+        url: &str,
+        headers: &[(String, String)],
+        len: Option<u64>,
+        max_range: u64,
+        seed: Option<Vec<u8>>,
+        on_complete: Option<OnComplete>,
     ) -> Result<Self> {
         let request = |start: u64, end: u64| {
             let mut req = client
@@ -118,10 +148,21 @@ impl HttpRangeSource {
             }
         };
         let blocks = len.div_ceil(BLOCK) as usize;
+        let mut data = vec![0; len as usize];
+        let mut have = vec![false; blocks];
+        if let Some(seed) = seed {
+            let n = seed.len().min(len as usize);
+            data[..n].copy_from_slice(&seed[..n]);
+            // Only whole blocks count as present (the last one may be partial).
+            for (b, h) in have.iter_mut().enumerate() {
+                let end = ((b as u64 + 1) * BLOCK).min(len);
+                *h = end <= n as u64;
+            }
+        }
         let shared = Arc::new(Shared {
             buf: Mutex::new(Buffer {
-                data: vec![0; len as usize],
-                have: vec![false; blocks],
+                data,
+                have,
                 error: None,
             }),
             cond: Condvar::new(),
@@ -135,7 +176,17 @@ impl HttpRangeSource {
         let headers = headers.to_vec();
         std::thread::Builder::new()
             .name("sonora-http-source".into())
-            .spawn(move || download(thread_shared, client, url, headers, max_range))
+            .spawn(move || {
+                download(&thread_shared, &client, &url, &headers, max_range);
+                if let Some(hook) = on_complete
+                    && let Ok(buf) = thread_shared.buf.lock()
+                    && buf.complete()
+                {
+                    let bytes = buf.data.clone();
+                    drop(buf);
+                    hook(bytes);
+                }
+            })
             .map_err(|e| AudioError::Source(e.to_string()))?;
         Ok(Self { shared, pos: 0 })
     }
@@ -170,10 +221,10 @@ fn next_missing(buf: &Buffer, from: u64) -> Option<usize> {
 }
 
 fn download(
-    shared: Arc<Shared>,
-    client: reqwest::blocking::Client,
-    url: String,
-    headers: Vec<(String, String)>,
+    shared: &Shared,
+    client: &reqwest::blocking::Client,
+    url: &str,
+    headers: &[(String, String)],
     max_range: u64,
 ) {
     let mut failures = 0;
@@ -197,9 +248,9 @@ fn download(
 
         shared.requests.fetch_add(1, Ordering::Relaxed);
         let mut req = client
-            .get(&url)
+            .get(url)
             .header("Range", format!("bytes={start}-{end}"));
-        for (k, v) in &headers {
+        for (k, v) in headers {
             req = req.header(k, v);
         }
         let mut res = match req.send().and_then(|r| r.error_for_status()) {
@@ -419,6 +470,33 @@ mod tests {
         src.seek(SeekFrom::Start(100)).unwrap();
         src.read_exact(&mut out).unwrap();
         assert_eq!(out, data[100..10_100]);
+    }
+
+    #[test]
+    fn seeded_head_needs_no_request_and_completion_hook_fires() {
+        let data = body(400_000);
+        let (url, hits) = serve(data.clone());
+        let (tx, rx) = std::sync::mpsc::channel();
+        let client = reqwest::blocking::Client::new();
+        // Seed 200 KB: 3 full 64 KB blocks count as present.
+        let mut src = HttpRangeSource::open_seeded(
+            client,
+            &url,
+            &[],
+            Some(400_000),
+            Some(data[..200_000].to_vec()),
+            Some(Box::new(move |bytes| {
+                let _ = tx.send(bytes);
+            })),
+        )
+        .unwrap();
+        let mut head = vec![0u8; 150_000];
+        src.read_exact(&mut head).unwrap();
+        assert_eq!(head, data[..150_000]);
+        let full = rx.recv_timeout(std::time::Duration::from_secs(10)).unwrap();
+        assert_eq!(full, data);
+        // One range request for the part after the seed.
+        assert_eq!(hits.load(Ordering::SeqCst), 1);
     }
 
     #[test]

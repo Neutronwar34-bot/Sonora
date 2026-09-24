@@ -5,7 +5,7 @@ Leyenda: `[ ]` pendiente · `[~]` en curso · `[x]` hecha · `[!]` bloqueada (in
 Formato de nota: `[x] T0.1 — 2026-09-24 — qué se hizo / decisiones / deudas`
 
 ## Tarea actual
-T1.5
+T1.6
 
 ## Fase 0 — Fundaciones
 - [x] T0.1 — 2026-09-23 — Plantilla oficial solid-ts integrada; ventana oculta hasta `app_ready` (con respaldo a 5 s); Biome, rustfmt y clippy configurados; workspace Cargo en la raíz (edition 2024). Toolchain local en `../.toolchain` (MSVC portable, rustup, pnpm) con `env.sh`/`env.ps1`. La primera compilación tarda ~30 min en esta máquina.
@@ -23,7 +23,7 @@ T1.5
 - [x] T1.2 — 2026-09-24 — `sonora-resolver`: caché (memoria + `stream_urls` vía `StreamStore`, válida si quedan > 30 min), ruta rápida Innertube `player` con clientes del JSON (`visionos` → `android_vr` → `ios`) y visitor id por host, selección de itag (140→141; Opus 251→141→140), `loudnessDb`, caducidad desde `expire`; salud por cliente (5 fallos → 1 h, todos → 24 h) con reloj inyectable y latencias EMA; gestor de yt-dlp (release oficial + SHA-256, `-U` semanal, sin consola) y ruta de respaldo `-J`. Comandos `tools_status`, `tools_update`, `diagnostics`; mantenimiento de yt-dlp 10 s después del arranque. Aceptación verificada con red: 10 vídeos (5 canciones, 5 videoclips) por la ruta rápida en ~140 ms cada uno y descargables por rangos; respaldo con yt-dlp forzado OK. Fixtures `player_*` con IP anonimizada.
 - [x] T1.3 — 2026-09-24 — `sonora-audio`: symphonia 0.6 (AAC/M4A, MP3, FLAC, OGG, WAV), rubato 5 (sinc asíncrono, recorte exacto del último bloque), cpal 0.18 (f32/i16/i32/u16) tras un ring buffer `rtrb` de 200 ms; callback sin asignaciones ni locks con rampa de 10 ms, conteo de frames y vaciado por generación; `HttpRangeSource` (rangos ≤ 10 MB, mapa de bloques, sigue los seeks); `FileSource`; eventos de estado/posición a 4 Hz; reapertura del dispositivo tras error. 19 tests (rampa, render, seek ±200 ms, fuente HTTP con servidor local, remuestreo, motor con salida nula). Aceptación en dispositivo real con `examples/play_youtube.rs`: stream 343 ms clic→sonido, seek a 60 s, pausa/reanudación, archivo 22 ms.
 - [x] T1.4 — 2026-09-24 — Estado en Rust (`src-tauri/src/player`): cola pura con contexto + cola del usuario, historial, shuffle (Fisher-Yates conservando la actual; nueva permutación por vuelta), repeat off/all/one; orquestador con motor + resolutor + archivos locales, reintento con URL nueva (3), precarga de 2, registro de escuchas/saltos en `plays`, persistencia debounce 2 s + al salir y restauración en pausa sin abrir el dispositivo. 19 comandos `player_*`/`queue_*`, eventos `player-state-changed`/`queue-changed`, canal de posición 4 Hz; store `src/stores/player.ts` con interpolación. `library`: `upsert_tracks`, `record_play`, `app_state`. 21 tests de cola (todos los casos de next/previous con shuffle y repeat).
-- [ ] T1.5 Caché de audio e imágenes + precarga
+- [x] T1.5 — 2026-09-24 — `sonora-cache`: caché de audio (completos + cabeceras de 256 KB, índice JSON en memoria, LRU con bonificación y pin), caché de imágenes y protocolo `sonora://img` + `sonora://art/{blur,palette}` (base64url de la URL, tamaños 64–1024, `Cache-Control: immutable`). Motor: trait `SourceCache` (siembra de cabecera + guardado al completar); reproductor: archivo cacheado primero y precarga de cabecera de las 2 siguientes. symphonia sin APE/ID3v1 (el probe leía el final del stream: 340 → 2 ms). Aceptación: siguiente precargada **16 ms** clic→sonido (techo 100 ms) medido en dispositivo real; imágenes servidas desde disco en la segunda visita (test con servidor local). `src/lib/images.ts` para la interfaz.
 - [ ] T1.6 Interfaz base: shell, barra de reproducción, búsqueda
 - [ ] T1.7 Artista, álbum y playlist remota
 - [ ] T1.8 Biblioteca y playlists locales
@@ -83,6 +83,8 @@ T1.5
 - **Arranque por encima del techo de 800 ms en esta máquina (decisión del usuario).** La mediana es 2.8 s: 2.66 s los consume la creación de la ventana con WebView2 (lanzar Edge embebido) y solo 175 ms nuestra interfaz. El repo, el binario y el perfil de WebView2 están en D:, que es un **disco duro mecánico**; en una instalación normal irían en C: (SSD). Opciones: (a) permitir una medición temporal con binario y perfil en C: para tener la cifra realista, (b) aceptar el presupuesto de arranque solo para la parte controlable (interfaz ≤ 300 ms) en esta máquina, (c) medir en otra máquina de referencia. No bloquea el desarrollo de la fase 1.
 
 ## Deuda
+- Variantes de imagen `ascii`, `duotone` y `blob` pendientes (con los temas Terminal, Punk y Aurora).
+- La bonificación de la caché de audio aún no se alimenta con me gusta/reproducciones (hacerlo en T1.8).
 - Reapertura del dispositivo de audio tras desconectarlo: implementada pero no probada con hardware real.
 - `api_cache` guarda JSON sin comprimir (la spec sugiere zstd): medir tamaño real antes de añadir la dependencia.
 - `tracks_fts` depende del rowid implícito de `tracks`: si algún día se usa `VACUUM`, reconstruir el índice (`INSERT INTO tracks_fts(tracks_fts) VALUES('rebuild')`).

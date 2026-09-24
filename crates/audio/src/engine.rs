@@ -13,7 +13,7 @@ use crate::gain::db_to_linear;
 use crate::output::{Output, OutputTarget, Shared};
 use crate::resample::StreamResampler;
 use crate::source::{HttpRangeSource, open_file};
-use crate::{AudioError, EngineEvent, PlayableItem, PlaybackState, Result, Source};
+use crate::{AudioError, EngineEvent, PlayableItem, PlaybackState, Result, Source, SourceCache};
 
 pub(crate) enum Command {
     Load {
@@ -30,6 +30,15 @@ pub(crate) enum Command {
 }
 
 const POSITION_EVERY: Duration = Duration::from_millis(250);
+
+/// Cache file extension for a stream MIME type.
+fn ext_for_mime(mime: Option<&str>) -> &'static str {
+    match mime.map(|m| m.split(';').next().unwrap_or(m).trim()) {
+        Some("audio/webm") => "webm",
+        Some("audio/mpeg") => "mp3",
+        _ => "m4a",
+    }
+}
 
 struct Current {
     id: String,
@@ -56,6 +65,7 @@ pub(crate) struct Engine {
     state: PlaybackState,
     http: Option<reqwest::blocking::Client>,
     last_position: Instant,
+    cache: Option<Arc<dyn SourceCache>>,
 }
 
 impl Engine {
@@ -63,6 +73,7 @@ impl Engine {
         target: OutputTarget,
         shared: Arc<Shared>,
         events: Sender<EngineEvent>,
+        cache: Option<Arc<dyn SourceCache>>,
     ) -> Self {
         Self {
             target,
@@ -73,6 +84,7 @@ impl Engine {
             state: PlaybackState::Stopped,
             http: None,
             last_position: Instant::now(),
+            cache,
         }
     }
 
@@ -194,6 +206,7 @@ impl Engine {
 
     fn open_source(
         &mut self,
+        id: &str,
         source: &Source,
     ) -> Result<(
         Box<dyn symphonia::core::io::MediaSource>,
@@ -221,7 +234,20 @@ impl Engine {
                         c
                     }
                 };
-                let src = HttpRangeSource::open(client, url, headers, *content_length)?;
+                let seed = self.cache.as_ref().and_then(|c| c.head(id));
+                let hook = self.cache.clone().map(|cache| {
+                    let (id, ext) = (id.to_owned(), ext_for_mime(mime.as_deref()));
+                    Box::new(move |bytes: Vec<u8>| cache.store_complete(&id, ext, bytes))
+                        as crate::source::OnComplete
+                });
+                let src = HttpRangeSource::open_seeded(
+                    client,
+                    url,
+                    headers,
+                    *content_length,
+                    seed,
+                    hook,
+                )?;
                 Ok((Box::new(src), hint_for(mime.as_deref(), None)))
             }
         }
@@ -237,7 +263,7 @@ impl Engine {
         };
         self.current = None;
 
-        let (source, hint) = self.open_source(&item.source)?;
+        let (source, hint) = self.open_source(&item.id, &item.source)?;
         let mut decoder = Decoder::open(source, &hint)?;
         let base_pos = if start > Duration::ZERO {
             decoder.seek(start)?

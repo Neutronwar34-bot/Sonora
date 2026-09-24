@@ -39,6 +39,9 @@ pub async fn settings_set(
     if changed.contains(&"region") {
         state.apply_locale(&settings);
     }
+    if changed.contains(&"storage") {
+        state.apply_storage(&settings);
+    }
     let to_save = settings.clone();
     let sections = changed.clone();
     db.write(move |conn| sonora_library::settings::save(conn, &to_save, &sections))

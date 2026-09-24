@@ -15,12 +15,14 @@ rubato = { version = "5", default-features = false }
 serde.workspace = true
 sonora-common.workspace = true
 specta.workspace = true
-symphonia = { version = "0.6", features = ["aac", "isomp4", "mp3"] }
+# No ape/id3v1: trailing tags make the probe read the end of HTTP streams.
+symphonia = { version = "0.6", default-features = false, features = ["aac", "isomp4", "mp3", "flac", "mkv", "ogg", "pcm", "vorbis", "wav", "id3v2", "opt-simd"] }
 thiserror.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true
+sonora-cache.workspace = true
 sonora-resolver.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }

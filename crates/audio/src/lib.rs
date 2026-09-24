@@ -94,11 +94,19 @@ pub enum EngineEvent {
     },
 }
 
-#[derive(Debug, Clone)]
+/// Audio cache seen by the engine: cached heads start streams instantly and
+/// completed downloads are handed back to be stored.
+pub trait SourceCache: Send + Sync {
+    fn head(&self, id: &str) -> Option<Vec<u8>>;
+    fn store_complete(&self, id: &str, ext: &str, bytes: Vec<u8>);
+}
+
+#[derive(Clone)]
 pub struct EngineConfig {
     pub output: OutputTarget,
     /// Initial volume, 0–1 (perceptual curve applied internally).
     pub volume: f32,
+    pub cache: Option<Arc<dyn SourceCache>>,
 }
 
 impl Default for EngineConfig {
@@ -106,6 +114,7 @@ impl Default for EngineConfig {
         Self {
             output: OutputTarget::Device(None),
             volume: 0.8,
+            cache: None,
         }
     }
 }
@@ -129,7 +138,7 @@ impl AudioEngine {
         let (ev_tx, ev_rx) = unbounded();
         let shared = Arc::new(Shared::default());
         shared.volume.store(gain::volume_curve(config.volume));
-        let engine = Engine::new(config.output, shared.clone(), ev_tx);
+        let engine = Engine::new(config.output, shared.clone(), ev_tx, config.cache);
         std::thread::Builder::new()
             .name("sonora-audio-engine".into())
             .spawn(move || engine.run(cmd_rx))
@@ -224,6 +233,7 @@ mod tests {
                 channels: 2,
             },
             volume: 1.0,
+            cache: None,
         })
         .unwrap()
     }

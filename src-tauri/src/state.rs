@@ -1,5 +1,6 @@
 use std::sync::{Arc, Mutex};
 
+use sonora_cache::{AudioCache, ImageCache};
 use sonora_common::paths::AppPaths;
 use sonora_common::settings::Settings;
 use sonora_library::Database;
@@ -26,6 +27,8 @@ pub struct AppState {
     /// YouTube Music catalog; `None` only if its config couldn't be loaded.
     pub ytm: Option<Ytm>,
     pub resolver: Option<Arc<Resolver>>,
+    pub audio_cache: Option<Arc<AudioCache>>,
+    pub images: Option<Arc<ImageCache>>,
 }
 
 impl AppState {
@@ -37,11 +40,32 @@ impl AppState {
             db,
             ytm: catalog.ytm,
             resolver: catalog.resolver,
+            audio_cache: paths.and_then(|p| {
+                AudioCache::open(&p.audio_cache(), Some(sonora_cache::audio::DEFAULT_LIMIT))
+                    .inspect_err(|e| tracing::error!("audio cache unavailable: {e}"))
+                    .ok()
+                    .map(Arc::new)
+            }),
+            images: paths.and_then(|p| {
+                let http = sonora_common::http::shared().ok()?.clone();
+                ImageCache::open(&p.image_cache(), http, sonora_cache::images::DEFAULT_LIMIT)
+                    .inspect_err(|e| tracing::error!("image cache unavailable: {e}"))
+                    .ok()
+                    .map(Arc::new)
+            }),
         }
     }
 
     pub fn apply_locale(&self, settings: &Settings) {
         catalog::apply_locale(self.ytm.as_ref(), self.resolver.as_ref(), settings);
+    }
+
+    /// Applies storage limits from settings (0 = unlimited).
+    pub fn apply_storage(&self, settings: &Settings) {
+        if let Some(c) = &self.audio_cache {
+            let mb = u64::from(settings.storage.audio_cache_limit_mb);
+            c.set_limit((mb > 0).then_some(mb * 1024 * 1024));
+        }
     }
 
     /// A receiver that tracks the database lifecycle.
