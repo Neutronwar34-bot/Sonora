@@ -4048,6 +4048,7 @@ version = "0.1.0"
 dependencies = [
  "rusqlite",
  "rusqlite_migration",
+ "serde",
  "serde_json",
  "sonora-common",
  "tempfile",

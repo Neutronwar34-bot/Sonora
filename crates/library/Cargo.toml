@@ -8,6 +8,7 @@ rust-version.workspace = true
 [dependencies]
 rusqlite = { version = "0.40", features = ["bundled"] }
 rusqlite_migration = "2.6"
+serde.workspace = true
 serde_json.workspace = true
 sonora-common.workspace = true
 thiserror.workspace = true

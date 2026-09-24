@@ -6,6 +6,7 @@ import { type LanguagePref, setLanguage, storeLanguagePref, t } from "./i18n";
 import { ipc } from "./ipc";
 import { routes } from "./routes";
 import type { ShellProps } from "./shells/classic/ClassicShell";
+import { loadPlayer } from "./stores/player";
 import { loadSettings, settings } from "./stores/settings";
 import { activeTheme, applyTheme } from "./themes/registry";
 import type { ShellId } from "./themes/types";
@@ -34,6 +35,7 @@ function App() {
       requestAnimationFrame(() => {
         void ipc.appReady();
         void loadSettings();
+        void loadPlayer();
       }),
     );
   });

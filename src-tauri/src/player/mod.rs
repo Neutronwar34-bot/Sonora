@@ -1,0 +1,671 @@
+//! Player orchestration (see `docs/specs/player-queue.md`): the queue, the audio
+//! engine and the resolver. Rust owns the state; the UI mirrors it via events.
+
+pub mod queue;
+
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+use sonora_audio::{AudioEngine, EngineConfig, EngineEvent, PlayableItem, PlaybackState, Source};
+use sonora_common::Track;
+use sonora_common::cache::unix_now;
+use sonora_library::Database;
+use sonora_resolver::{AudioPrefs, Resolver};
+use specta::Type;
+use tauri::AppHandle;
+use tauri::ipc::Channel;
+use tauri_specta::Event;
+use tokio::sync::watch;
+
+use self::queue::{PlayContext, Queue, QueueEntry, RepeatMode, Step};
+use crate::state::DbState;
+
+/// A play counts after this much listening (or half the track).
+const COUNT_AS_PLAY_MS: u64 = 30_000;
+/// Consecutive source failures on one track before skipping it.
+const MAX_RETRIES: u32 = 3;
+const PREFETCH: usize = 2;
+const PERSIST_KEY: &str = "player";
+const PERSIST_EVERY: Duration = Duration::from_secs(2);
+/// Entries per list in a `QueueView` event.
+const QUEUE_VIEW_LIMIT: usize = 100;
+
+#[derive(Debug, Clone, Serialize, Type)]
+pub struct PlayerStateView {
+    pub current: Option<QueueEntry>,
+    pub status: PlaybackState,
+    pub position_ms: u64,
+    pub duration_ms: u64,
+    pub shuffle: bool,
+    pub repeat: RepeatMode,
+    pub volume: f32,
+    pub muted: bool,
+    pub has_next: bool,
+    pub has_previous: bool,
+    pub context: Option<PlayContext>,
+    /// Last playback error, cleared when a track starts.
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Type)]
+pub struct QueueView {
+    pub current: Option<QueueEntry>,
+    pub context: Option<PlayContext>,
+    /// "Next in queue" (user queue), up to 100.
+    pub next_up: Vec<QueueEntry>,
+    /// "Next from <context>", up to 100.
+    pub next_from_context: Vec<QueueEntry>,
+    pub total_next_up: u32,
+    pub total_from_context: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+pub struct PositionUpdate {
+    pub pos_ms: u64,
+    pub dur_ms: u64,
+}
+
+/// Emitted on every player state change (Rust → UI only).
+#[derive(Debug, Clone, Serialize, Type, tauri_specta::Event)]
+pub struct PlayerStateChanged(pub PlayerStateView);
+
+/// Emitted when the queue changes (Rust → UI only).
+#[derive(Debug, Clone, Serialize, Type, tauri_specta::Event)]
+pub struct QueueChanged(pub QueueView);
+
+/// What is persisted and restored across restarts.
+#[derive(Serialize, Deserialize)]
+struct Snapshot {
+    queue: Queue,
+    position_ms: u64,
+    volume: f32,
+    muted: bool,
+}
+
+struct Inner {
+    queue: Queue,
+    status: PlaybackState,
+    position_ms: u64,
+    duration_ms: u64,
+    volume: f32,
+    muted: bool,
+    /// The engine has the current entry loaded (false after a restore).
+    loaded: bool,
+    /// Bumped on every load so stale async resolutions are dropped.
+    token: u64,
+    retries: u32,
+    listened_ms: u64,
+    last_pos_ms: u64,
+    error: Option<String>,
+    dirty: bool,
+}
+
+pub struct Player {
+    inner: Mutex<Inner>,
+    engine: AudioEngine,
+    resolver: Option<Arc<Resolver>>,
+    db: watch::Receiver<DbState>,
+    app: AppHandle,
+    position_channel: Mutex<Option<Channel<PositionUpdate>>>,
+}
+
+fn lock(m: &Mutex<Inner>) -> std::sync::MutexGuard<'_, Inner> {
+    // A panic while holding the lock leaves plain data behind: keep going.
+    m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+impl Player {
+    pub fn new(
+        app: AppHandle,
+        resolver: Option<Arc<Resolver>>,
+        db: watch::Receiver<DbState>,
+    ) -> Result<Arc<Self>, sonora_audio::AudioError> {
+        let (engine, events) = AudioEngine::new(EngineConfig::default())?;
+        let player = Arc::new(Self {
+            inner: Mutex::new(Inner {
+                queue: Queue::default(),
+                status: PlaybackState::Stopped,
+                position_ms: 0,
+                duration_ms: 0,
+                volume: 0.8,
+                muted: false,
+                loaded: false,
+                token: 0,
+                retries: 0,
+                listened_ms: 0,
+                last_pos_ms: 0,
+                error: None,
+                dirty: false,
+            }),
+            engine,
+            resolver,
+            db,
+            app,
+            position_channel: Mutex::new(None),
+        });
+        player.engine.set_volume(0.8);
+        let weak = Arc::downgrade(&player);
+        std::thread::Builder::new()
+            .name("sonora-player-events".into())
+            .spawn(move || {
+                for ev in events {
+                    let Some(p) = weak.upgrade() else { break };
+                    p.on_engine_event(ev);
+                }
+            })
+            .map_err(|e| sonora_audio::AudioError::Output(e.to_string()))?;
+        Ok(player)
+    }
+
+    fn database(&self) -> Option<Arc<Database>> {
+        match &*self.db.borrow() {
+            DbState::Ready(db) => Some(db.clone()),
+            _ => None,
+        }
+    }
+
+    // ---------------------------------------------------------------- views & events
+
+    fn state_view(inner: &Inner) -> PlayerStateView {
+        PlayerStateView {
+            current: inner.queue.current().cloned(),
+            status: inner.status,
+            position_ms: inner.position_ms,
+            duration_ms: inner.duration_ms,
+            shuffle: inner.queue.shuffle,
+            repeat: inner.queue.repeat,
+            volume: inner.volume,
+            muted: inner.muted,
+            has_next: inner.queue.has_next(),
+            has_previous: inner.queue.has_previous(),
+            context: inner.queue.context.clone(),
+            error: inner.error.clone(),
+        }
+    }
+
+    fn queue_view(inner: &Inner, offset: usize, limit: usize) -> QueueView {
+        // Page over "user queue ++ upcoming context", then split at the boundary.
+        let user = inner.queue.user_queue();
+        let context: Vec<&QueueEntry> = inner.queue.upcoming_context().collect();
+        let end = offset.saturating_add(limit);
+        let user_page = user
+            .get(offset.min(user.len())..end.min(user.len()))
+            .unwrap_or(&[]);
+        let ctx_from = offset.saturating_sub(user.len()).min(context.len());
+        let ctx_to = end.saturating_sub(user.len()).min(context.len());
+        QueueView {
+            current: inner.queue.current().cloned(),
+            context: inner.queue.context.clone(),
+            next_up: user_page.to_vec(),
+            next_from_context: context[ctx_from..ctx_to]
+                .iter()
+                .map(|e| (*e).clone())
+                .collect(),
+            total_next_up: user.len() as u32,
+            total_from_context: context.len() as u32,
+        }
+    }
+
+    pub fn state(&self) -> PlayerStateView {
+        Self::state_view(&lock(&self.inner))
+    }
+
+    pub fn queue_page(&self, offset: usize, limit: usize) -> QueueView {
+        Self::queue_view(&lock(&self.inner), offset, limit.min(500))
+    }
+
+    fn emit_state(&self) {
+        let view = self.state();
+        if let Err(e) = PlayerStateChanged(view).emit(&self.app) {
+            tracing::debug!("cannot emit player state: {e}");
+        }
+    }
+
+    fn emit_queue(&self) {
+        let view = self.queue_page(0, QUEUE_VIEW_LIMIT);
+        if let Err(e) = QueueChanged(view).emit(&self.app) {
+            tracing::debug!("cannot emit queue: {e}");
+        }
+    }
+
+    pub fn subscribe_position(&self, channel: Channel<PositionUpdate>) {
+        if let Ok(mut c) = self.position_channel.lock() {
+            *c = Some(channel);
+        }
+    }
+
+    // ---------------------------------------------------------------- engine events
+
+    fn on_engine_event(self: &Arc<Self>, ev: EngineEvent) {
+        match ev {
+            EngineEvent::StateChanged(s) => {
+                lock(&self.inner).status = s;
+                self.emit_state();
+            }
+            EngineEvent::Position { pos_ms, dur_ms } => {
+                {
+                    let mut i = lock(&self.inner);
+                    let delta = pos_ms.saturating_sub(i.last_pos_ms);
+                    if i.status == PlaybackState::Playing && delta > 0 && delta < 2_000 {
+                        i.listened_ms += delta;
+                    }
+                    i.last_pos_ms = pos_ms;
+                    i.position_ms = pos_ms;
+                    if dur_ms > 0 {
+                        i.duration_ms = dur_ms;
+                    }
+                    i.dirty = true;
+                }
+                if let Ok(c) = self.position_channel.lock()
+                    && let Some(ch) = c.as_ref()
+                    && ch.send(PositionUpdate { pos_ms, dur_ms }).is_err()
+                {
+                    tracing::debug!("position channel closed");
+                }
+            }
+            EngineEvent::TrackStarted(_) => {
+                let mut i = lock(&self.inner);
+                i.loaded = true;
+                i.error = None;
+                drop(i);
+                self.emit_state();
+            }
+            EngineEvent::TrackEnded(_) => {
+                self.finish_current(false);
+                let step = lock(&self.inner).queue.next(true);
+                self.apply(step);
+            }
+            EngineEvent::Error {
+                message,
+                recoverable,
+                ..
+            } => self.on_error(message, recoverable),
+        }
+    }
+
+    fn on_error(self: &Arc<Self>, message: String, recoverable: bool) {
+        let (retry, entry, pos) = {
+            let mut i = lock(&self.inner);
+            i.error = Some(message.clone());
+            i.retries += 1;
+            (
+                recoverable && i.retries <= MAX_RETRIES,
+                i.queue.current().cloned(),
+                i.position_ms,
+            )
+        };
+        tracing::warn!(retry, "playback error: {message}");
+        match entry {
+            Some(e) if retry => {
+                // Expired URL or network hiccup: fetch a fresh URL, continue where we were.
+                if let Some(r) = &self.resolver {
+                    r.invalidate(&e.track.video_id);
+                }
+                self.start(e, pos, true);
+            }
+            Some(_) => {
+                // Give up on this track and move on.
+                lock(&self.inner).retries = 0;
+                let step = lock(&self.inner).queue.next(false);
+                self.apply(step);
+            }
+            None => self.emit_state(),
+        }
+    }
+
+    // ---------------------------------------------------------------- playback
+
+    /// Loads `entry` (local file if downloaded, otherwise a resolved stream).
+    fn start(self: &Arc<Self>, entry: QueueEntry, start_ms: u64, autoplay: bool) {
+        let token = {
+            let mut i = lock(&self.inner);
+            i.token += 1;
+            i.status = PlaybackState::Loading;
+            i.position_ms = start_ms;
+            i.last_pos_ms = start_ms;
+            i.duration_ms = entry.track.duration_ms.unwrap_or(0);
+            i.loaded = false;
+            i.dirty = true;
+            i.token
+        };
+        self.emit_state();
+        self.emit_queue();
+        let this = self.clone();
+        tauri::async_runtime::spawn(async move {
+            let item = match this.playable(&entry.track).await {
+                Ok(item) => item,
+                Err(msg) => {
+                    if lock(&this.inner).token == token {
+                        this.on_error(msg, false);
+                    }
+                    return;
+                }
+            };
+            if lock(&this.inner).token != token {
+                return; // the user moved on while we were resolving
+            }
+            this.engine
+                .load(item, Duration::from_millis(start_ms), autoplay);
+            this.prefetch_next();
+        });
+    }
+
+    async fn playable(&self, track: &Track) -> Result<PlayableItem, String> {
+        let local = self.database().and_then(|db| {
+            let id = track.video_id.clone();
+            db.read(move |c| sonora_library::tracks::local_file(c, &id))
+                .ok()
+                .flatten()
+        });
+        let duration_hint = track.duration_ms.map(Duration::from_millis);
+        if let Some(path) = local.filter(|p| std::path::Path::new(p).is_file()) {
+            return Ok(PlayableItem {
+                id: track.video_id.clone(),
+                source: Source::File(path.into()),
+                gain_db: 0.0,
+                duration_hint,
+            });
+        }
+        let resolver = self
+            .resolver
+            .as_ref()
+            .ok_or("stream resolver unavailable")?;
+        let s = resolver
+            .resolve(&track.video_id, &AudioPrefs::default())
+            .await
+            .map_err(|e| e.to_string())?;
+        Ok(PlayableItem {
+            id: track.video_id.clone(),
+            source: Source::Http {
+                url: s.url,
+                headers: s.headers,
+                content_length: s.content_length,
+                mime: Some(s.mime),
+            },
+            gain_db: 0.0,
+            duration_hint: s.duration_ms.map(Duration::from_millis).or(duration_hint),
+        })
+    }
+
+    fn prefetch_next(&self) {
+        let Some(resolver) = self.resolver.clone() else {
+            return;
+        };
+        let ids: Vec<String> = lock(&self.inner)
+            .queue
+            .peek_next(PREFETCH)
+            .iter()
+            .map(|e| e.track.video_id.clone())
+            .collect();
+        if ids.is_empty() {
+            return;
+        }
+        tauri::async_runtime::spawn(async move {
+            resolver.prefetch(&ids, AudioPrefs::default()).await;
+        });
+    }
+
+    fn apply(self: &Arc<Self>, step: Step) {
+        match step {
+            Step::Play(entry) => {
+                let mut i = lock(&self.inner);
+                i.listened_ms = 0;
+                i.retries = 0;
+                drop(i);
+                self.start(entry, 0, true);
+            }
+            Step::Restart => {
+                let (loaded, entry) = {
+                    let i = lock(&self.inner);
+                    (i.loaded, i.queue.current().cloned())
+                };
+                if loaded {
+                    self.engine.seek(Duration::ZERO);
+                    self.engine.play();
+                    let mut i = lock(&self.inner);
+                    i.last_pos_ms = 0;
+                } else if let Some(e) = entry {
+                    self.start(e, 0, true);
+                }
+            }
+            Step::Stop => {
+                self.engine.stop();
+                let mut i = lock(&self.inner);
+                i.status = PlaybackState::Stopped;
+                i.loaded = false;
+                i.position_ms = 0;
+                i.dirty = true;
+                drop(i);
+                self.emit_state();
+                self.emit_queue();
+            }
+        }
+    }
+
+    /// Records the current entry in history if it was listened to enough, or as
+    /// a skip when the user moved on early.
+    fn finish_current(&self, manual: bool) {
+        let (entry, listened, duration, context) = {
+            let mut i = lock(&self.inner);
+            let listened = std::mem::take(&mut i.listened_ms);
+            (
+                i.queue.current().cloned(),
+                listened,
+                i.duration_ms,
+                i.queue.context.clone(),
+            )
+        };
+        let Some(entry) = entry else { return };
+        let counts = listened >= COUNT_AS_PLAY_MS || (duration > 0 && listened * 2 >= duration);
+        let skipped = !counts && manual && listened > 0;
+        if !counts && !skipped {
+            return;
+        }
+        let Some(db) = self.database() else { return };
+        let play = sonora_library::tracks::Play {
+            track: entry.track,
+            played_ms: listened,
+            skipped,
+            context: context.and_then(|c| serde_json::to_string(&c).ok()),
+            played_at: unix_now(),
+        };
+        db.write_detached(move |c| sonora_library::tracks::record_play(c, &play));
+    }
+
+    // ---------------------------------------------------------------- commands
+
+    pub fn play(self: &Arc<Self>, context: PlayContext, tracks: Vec<Track>, start: usize) {
+        self.finish_current(true);
+        let step = lock(&self.inner).queue.play(context, tracks, start);
+        self.apply(step);
+    }
+
+    pub fn toggle(self: &Arc<Self>) {
+        let status = lock(&self.inner).status;
+        if status == PlaybackState::Playing {
+            self.pause();
+        } else {
+            self.resume();
+        }
+    }
+
+    pub fn pause(&self) {
+        self.engine.pause();
+    }
+
+    pub fn resume(self: &Arc<Self>) {
+        let (loaded, entry, pos) = {
+            let i = lock(&self.inner);
+            (i.loaded, i.queue.current().cloned(), i.position_ms)
+        };
+        match (loaded, entry) {
+            (true, _) => self.engine.play(),
+            // Restored from disk: load lazily, at the saved position.
+            (false, Some(e)) => self.start(e, pos, true),
+            (false, None) => {}
+        }
+    }
+
+    pub fn next(self: &Arc<Self>) {
+        self.finish_current(true);
+        let step = lock(&self.inner).queue.next(false);
+        self.apply(step);
+    }
+
+    pub fn previous(self: &Arc<Self>) {
+        let pos = lock(&self.inner).position_ms;
+        if pos <= queue::RESTART_THRESHOLD_MS {
+            self.finish_current(true);
+        }
+        let step = lock(&self.inner).queue.previous(pos);
+        self.apply(step);
+    }
+
+    pub fn seek(&self, ms: u64) {
+        {
+            let mut i = lock(&self.inner);
+            i.position_ms = ms;
+            i.last_pos_ms = ms;
+            i.dirty = true;
+        }
+        self.engine.seek(Duration::from_millis(ms));
+    }
+
+    fn apply_volume(&self) {
+        let (v, muted) = {
+            let i = lock(&self.inner);
+            (i.volume, i.muted)
+        };
+        self.engine.set_volume(if muted { 0.0 } else { v });
+        self.emit_state();
+    }
+
+    pub fn set_volume(&self, v: f32) {
+        {
+            let mut i = lock(&self.inner);
+            i.volume = v.clamp(0.0, 1.0);
+            i.muted = false;
+            i.dirty = true;
+        }
+        self.apply_volume();
+    }
+
+    pub fn set_muted(&self, muted: bool) {
+        {
+            let mut i = lock(&self.inner);
+            i.muted = muted;
+            i.dirty = true;
+        }
+        self.apply_volume();
+    }
+
+    pub fn set_shuffle(&self, on: bool) {
+        {
+            let mut i = lock(&self.inner);
+            i.queue.set_shuffle(on);
+            i.dirty = true;
+        }
+        self.emit_state();
+        self.emit_queue();
+        self.prefetch_next();
+    }
+
+    pub fn set_repeat(&self, mode: RepeatMode) {
+        {
+            let mut i = lock(&self.inner);
+            i.queue.set_repeat(mode);
+            i.dirty = true;
+        }
+        self.emit_state();
+    }
+
+    /// Runs a queue edit, then notifies and refreshes prefetching.
+    pub fn edit_queue(&self, f: impl FnOnce(&mut Queue)) {
+        {
+            let mut i = lock(&self.inner);
+            f(&mut i.queue);
+            i.dirty = true;
+        }
+        self.emit_queue();
+        self.emit_state();
+        self.prefetch_next();
+    }
+
+    // ---------------------------------------------------------------- persistence
+
+    /// Restores the saved queue (paused, at the saved position) without touching
+    /// the audio device or the network.
+    pub fn restore(&self, db: &Database) {
+        let Ok(Some(json)) = db.read(|c| sonora_library::app_state::get(c, PERSIST_KEY)) else {
+            return;
+        };
+        let Ok(snap) = serde_json::from_str::<Snapshot>(&json) else {
+            tracing::warn!("ignoring unreadable player snapshot");
+            return;
+        };
+        {
+            let mut i = lock(&self.inner);
+            i.queue = snap.queue;
+            i.position_ms = snap.position_ms;
+            i.last_pos_ms = snap.position_ms;
+            i.duration_ms = i
+                .queue
+                .current()
+                .and_then(|e| e.track.duration_ms)
+                .unwrap_or(0);
+            i.volume = snap.volume;
+            i.muted = snap.muted;
+            i.status = if i.queue.current().is_some() {
+                PlaybackState::Paused
+            } else {
+                PlaybackState::Stopped
+            };
+        }
+        self.apply_volume();
+        self.emit_queue();
+    }
+
+    fn snapshot(&self) -> Option<String> {
+        let mut i = lock(&self.inner);
+        i.dirty = false;
+        serde_json::to_string(&Snapshot {
+            queue: i.queue.clone(),
+            position_ms: i.position_ms,
+            volume: i.volume,
+            muted: i.muted,
+        })
+        .ok()
+    }
+
+    /// Saves the snapshot now (blocking); used on exit.
+    pub fn save_now(&self) {
+        let (Some(db), Some(json)) = (self.database(), self.snapshot()) else {
+            return;
+        };
+        if let Err(e) =
+            db.write_blocking(move |c| sonora_library::app_state::set(c, PERSIST_KEY, &json))
+        {
+            tracing::warn!("cannot save player state: {e}");
+        }
+    }
+
+    /// Saves changes every 2 s at most (debounce), off the hot paths.
+    pub fn spawn_persistence(self: &Arc<Self>) {
+        let weak = Arc::downgrade(self);
+        tauri::async_runtime::spawn(async move {
+            loop {
+                tokio::time::sleep(PERSIST_EVERY).await;
+                let Some(p) = weak.upgrade() else { break };
+                if !lock(&p.inner).dirty {
+                    continue;
+                }
+                if let (Some(db), Some(json)) = (p.database(), p.snapshot()) {
+                    db.write_detached(move |c| {
+                        sonora_library::app_state::set(c, PERSIST_KEY, &json)
+                    });
+                }
+            }
+        });
+    }
+}

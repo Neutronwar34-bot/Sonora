@@ -5,8 +5,9 @@ use std::path::Path;
 
 use tauri_specta::{Builder, collect_commands, collect_events};
 
-use crate::commands::{app, catalog, settings, tools};
+use crate::commands::{app, catalog, player, settings, tools};
 use crate::events::SettingsChanged;
+use crate::player::{PlayerStateChanged, QueueChanged};
 
 /// Bindings file, relative to the `src-tauri` crate root.
 pub const BINDINGS_PATH: &str = "../src/ipc/bindings.ts";
@@ -21,9 +22,32 @@ pub fn builder() -> Builder<tauri::Wry> {
             catalog::ytm_suggestions,
             tools::tools_status,
             tools::tools_update,
-            tools::diagnostics
+            tools::diagnostics,
+            player::player_play,
+            player::player_toggle,
+            player::player_pause,
+            player::player_resume,
+            player::player_next,
+            player::player_previous,
+            player::player_seek,
+            player::player_set_volume,
+            player::player_set_muted,
+            player::player_set_shuffle,
+            player::player_set_repeat,
+            player::player_state,
+            player::player_subscribe_position,
+            player::queue_get,
+            player::queue_play_next,
+            player::queue_add,
+            player::queue_remove,
+            player::queue_move,
+            player::queue_clear
         ])
-        .events(collect_events![SettingsChanged])
+        .events(collect_events![
+            SettingsChanged,
+            PlayerStateChanged,
+            QueueChanged
+        ])
         // Millisecond timestamps and durations fit in f64 without precision loss (< 2^53).
         .dangerously_cast_bigints_to_number()
 }

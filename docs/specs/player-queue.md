@@ -55,7 +55,13 @@ Igual que Spotify: la cola del usuario se reproduce antes de continuar con el co
 ## Persistencia
 - El estado de la cola (contexto, orden, cursor, posición) se guarda en SQLite con debounce de 2 s y al cerrar. Al abrir la app se restaura en pausa, en la misma posición.
 
+## Implementación F1 (T1.4)
+- `src-tauri/src/player/queue.rs`: lógica pura con RNG inyectable (xorshift) y 21 tests. Cada entrada lleva un `entry_id` único (permite duplicados). `previous` "des-reproduce" la actual: si venía de la cola del usuario vuelve a su principio; si venía del contexto, el cursor retrocede. Con repeat One, un "siguiente" automático repite y uno manual avanza (al final del contexto vuelve al principio). Con shuffle + repeat All cada vuelta es una permutación nueva que evita repetir la última pista. `queue_move` solo mueve dentro de la cola del usuario.
+- `player/mod.rs`: el motor se crea al arrancar pero el dispositivo se abre en la primera reproducción; la cola restaurada queda en pausa y se carga al pulsar play, en la posición guardada. Si hay archivo descargado/local se usa; si no, el resolutor. URL caducada o fallo de red → `invalidate` + nueva resolución desde la misma posición (hasta 3 veces; después se salta la pista). Se precargan (resuelven) las 2 siguientes.
+- Escuchas: se acumula el tiempo realmente escuchado (deltas de posición < 2 s mientras suena); cuenta como escucha con ≥ 30 s o ≥ 50 %; si el usuario pasa antes, se registra como saltada.
+- Persistencia en `app_state` clave `player` (cola completa, posición, volumen, silencio) cada 2 s si hubo cambios y al salir.
+
 ## Eventos
-- `player://state` con el `PlayerState` resumido (sin la cola completa) en cada cambio.
-- `player://queue` con la vista de la cola (siguientes 100 entradas + total) cuando cambia.
+- `player-state-changed` (`PlayerStateView`, sin la cola) en cada cambio.
+- `queue-changed` (`QueueView`: actual, siguientes 100 de la cola del usuario y del contexto, y totales) cuando cambia. `queue_get(offset, limit)` pagina el resto.
 - Posición por Channel a 4 Hz.

@@ -2,10 +2,12 @@
 //! (see `docs/specs/library.md`).
 
 pub mod api_cache;
+pub mod app_state;
 mod db;
 mod migrations;
 pub mod settings;
 pub mod stream_urls;
+pub mod tracks;
 
 pub use db::Database;
 

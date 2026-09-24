@@ -4,10 +4,15 @@ mod error;
 mod events;
 pub mod ipc;
 pub mod perf;
+mod player;
 mod state;
 
 use sonora_common::paths::AppPaths;
+use std::sync::Arc;
+
 use tauri::Manager;
+
+use crate::player::Player;
 
 use crate::state::{AppState, DbState};
 
@@ -65,7 +70,11 @@ fn open_database(handle: tauri::AppHandle, path: Option<std::path::PathBuf>) {
                     elapsed_ms = started.elapsed().as_millis() as u64,
                     "database ready"
                 );
-                state.set_db(DbState::Ready(std::sync::Arc::new(db)));
+                let db = Arc::new(db);
+                if let Some(player) = handle.try_state::<Arc<Player>>() {
+                    player.restore(&db);
+                }
+                state.set_db(DbState::Ready(db));
             }
             Err(e) => {
                 tracing::error!("cannot open database: {e}");
@@ -101,6 +110,18 @@ pub fn run() {
                 app.manage(paths);
                 app.manage(guard);
             }
+            let state = app.state::<AppState>();
+            match Player::new(
+                app.handle().clone(),
+                state.resolver.clone(),
+                state.db_watch(),
+            ) {
+                Ok(player) => {
+                    player.spawn_persistence();
+                    app.manage(player);
+                }
+                Err(e) => tracing::error!("audio engine unavailable: {e}"),
+            }
             open_database(app.handle().clone(), db_path);
             commands::tools::spawn_tool_maintenance(&app.state::<AppState>());
             // Safety net: if the UI never reports ready (e.g. a JS crash), show the window anyway.
@@ -116,7 +137,16 @@ pub fn run() {
             });
             Ok(())
         })
-        .run(tauri::generate_context!());
+        .build(tauri::generate_context!())
+        .map(|app| {
+            app.run(|handle, event| {
+                if let tauri::RunEvent::Exit = event
+                    && let Some(player) = handle.try_state::<Arc<Player>>()
+                {
+                    player.save_now();
+                }
+            });
+        });
     if let Err(e) = result {
         tracing::error!("error while running Sonora: {e}");
         eprintln!("error while running Sonora: {e}");

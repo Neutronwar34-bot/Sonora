@@ -44,6 +44,11 @@ impl AppState {
         catalog::apply_locale(self.ytm.as_ref(), self.resolver.as_ref(), settings);
     }
 
+    /// A receiver that tracks the database lifecycle.
+    pub fn db_watch(&self) -> watch::Receiver<DbState> {
+        self.db.subscribe()
+    }
+
     pub fn set_db(&self, state: DbState) {
         self.db.send_replace(state);
     }
