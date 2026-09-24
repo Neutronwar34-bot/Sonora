@@ -2,6 +2,7 @@ mod commands;
 mod error;
 mod events;
 pub mod ipc;
+pub mod perf;
 mod state;
 
 use sonora_common::paths::AppPaths;
@@ -62,7 +63,9 @@ fn open_database(handle: tauri::AppHandle, path: Option<std::path::PathBuf>) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    perf::mark_process_start();
     let init = init_paths_and_logging();
+    let probe = perf::probe_report_path();
     tracing::info!(version = env!("CARGO_PKG_VERSION"), "starting Sonora");
 
     let ipc = ipc::builder();
@@ -74,7 +77,11 @@ pub fn run() {
         .manage(AppState::default())
         .invoke_handler(ipc.invoke_handler())
         .setup(move |app| {
+            perf::mark_window_created();
             ipc.mount_events(app);
+            if let Some(report) = probe.clone() {
+                perf::start_probe(app.handle().clone(), report);
+            }
             let db_path = init.as_ref().map(|(paths, _)| paths.database());
             if let Some((paths, guard)) = init {
                 app.manage(paths);

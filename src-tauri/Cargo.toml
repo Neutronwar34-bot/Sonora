@@ -23,6 +23,7 @@ specta-typescript.workspace = true
 tauri-specta.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
+sysinfo = { version = "0.39", default-features = false, features = ["system"] }
 tracing.workspace = true
 sonora-common.workspace = true
 sonora-audio.workspace = true
@@ -33,6 +34,9 @@ sonora-cache.workspace = true
 sonora-downloads.workspace = true
 sonora-sync.workspace = true
 sonora-integrations.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_ProcessStatus", "Win32_System_Threading"] }
 
 [dev-dependencies]
 tempfile.workspace = true

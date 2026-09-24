@@ -7,7 +7,7 @@ Sonora existe porque Spotify es lento. Estos presupuestos son requisitos, no asp
 | Métrica | Objetivo | Techo (falla CI) | Cómo se mide |
 |---|---|---|---|
 | Arranque en frío hasta shell interactivo | 500 ms | 800 ms | marca `app_ready` emitida tras el primer paint del shell, medida desde el inicio del proceso |
-| RAM en reposo (suma de procesos, incluido WebView) | 120 MB | 200 MB en Windows, 150 MB en macOS/Linux | `sysinfo` 30 s después del arranque |
+| RAM en reposo (suma de memoria privada de los procesos, incluido WebView) | 120 MB | 200 MB en Windows, 150 MB en macOS/Linux | `--perf-probe` 30 s después del arranque (ver "Cómo se mide la RAM") |
 | RAM reproduciendo con biblioteca de 10 000 pistas | 160 MB | 250 MB | idem |
 | CPU reproduciendo, ventana en reposo | 1 % | 3 % | media de 60 s |
 | CPU con la app minimizada | ≈ 0 % extra | 1 % | la interfaz pausa animaciones y suscripciones |
@@ -50,9 +50,19 @@ Sonora existe porque Spotify es lento. Estos presupuestos son requisitos, no asp
 - Índices para cada consulta de la interfaz (ver `specs/library.md`).
 - Respuestas de YouTube Music cacheadas con stale-while-revalidate (se muestra la caché y se refresca detrás).
 
+## Cómo se mide la RAM
+
+La métrica es la **memoria privada** sumada sobre el proceso de Sonora y todos sus descendientes (los procesos del WebView): *working set* privado en Windows (lo que muestra el Administrador de tareas, contado con `QueryWorkingSet`) y PSS en Linux. En macOS, mientras no se implemente `phys_footprint`, se usa RSS.
+
+No se usa la suma de *working sets*/RSS: cada proceso del WebView mapea las mismas bibliotecas de Chromium/WebKit y esa suma las cuenta una vez por proceso. En la primera medición (Windows 10, 7 procesos) la suma de *working sets* era 313 MB y la memoria privada real 79 MB. El informe muestra ambas cifras; el presupuesto se aplica a la privada.
+
+## Máquina de referencia
+
+Los tiempos dependen mucho del hardware. El historial (`docs/perf-history.md`) indica siempre la máquina. El arranque tiene dos partes: la creación de la ventana con el WebView (coste de la plataforma, no controlable desde el código de la app más allá de no hacer trabajo antes) y la interfaz (desde que existe el WebView hasta `app_ready`). El informe las muestra por separado.
+
 ## Herramientas
 
-- `pnpm perf`: compila en release, arranca la app con `--perf-probe`, que registra las marcas, mide RAM/CPU, reproduce una pista de prueba desde caché y escribe `perf-report.json`. Luego un script compara contra esta tabla y falla si se supera un techo.
+- `pnpm perf`: compila en release, arranca la app con `--perf-probe` (un arranque de calentamiento si no existe `target/perf-data`, y luego 3 mediciones de las que se toma la mediana), que registra las marcas, mide RAM/CPU (a partir de la fase 1, también reproduce una pista de prueba desde caché) y escribe `perf-report.json`. Luego compara con esta tabla y falla si se supera un techo. `bundle-report.json` recoge los tamaños.
 - Benchmarks `criterion` en `crates/library` y `crates/cache`.
 - `rollup-plugin-visualizer` o equivalente para revisar el tamaño del bundle.
 - Resultados guardados en `docs/perf-history.md` (una línea por medición relevante) para detectar regresiones graduales.

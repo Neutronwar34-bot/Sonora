@@ -48,26 +48,32 @@ La API interna de YouTube cambia sin aviso. Si algo de búsqueda, navegación o 
 
 ## Entorno local (Windows del usuario)
 
-Todo el toolchain vive en `D:\Repositorios\Reproductor musica\.toolchain` (fuera del repo, nada en C:): Rust (rustup), MSVC + Windows SDK portables, pnpm y sus cachés. Antes de compilar, carga el entorno:
+Todo el toolchain vive en `D:\Repositorios\Reproductor musica\.toolchain` (fuera del repo, nada en C:): Rust (rustup), MSVC + Windows SDK portables, pnpm y sus cachés. Los datos de la app en desarrollo (BD, logs, cachés, perfil de WebView2) van a `.toolchain\appdata` mediante `SONORA_DATA_DIR` y `WEBVIEW2_USER_DATA_FOLDER`. Antes de compilar o ejecutar, carga el entorno:
 
 ```
 . "/d/Repositorios/Reproductor musica/.toolchain/env.sh"          # Git Bash
 . "D:\Repositorios\Reproductor musica\.toolchain\env.ps1"         # PowerShell
 ```
 
+La máquina es lenta (i5-4300M, 4 hilos): una compilación de Tauri desde cero tarda 20–35 min y el build release con LTO bastante más. Lanza compilaciones largas en segundo plano. `.toolchain\win.ps1` captura la ventana de la app y envía clics/teclas para verificar la interfaz.
+
 ## Comandos habituales
 
-Se definen en la fase 0; mantén esta sección actualizada.
+```
+pnpm install                     # dependencias del frontend
+pnpm tauri dev                   # desarrollo (regenera src/ipc/bindings.ts si cambió)
+pnpm tauri build                 # binario e instaladores de producción
+pnpm lint                        # Biome + tsc
+pnpm test                        # tests del frontend (vitest)
+cargo test --workspace           # tests de Rust
+cargo clippy --workspace --all-targets -- -D warnings
+cargo fmt --all
+SONORA_UPDATE_BINDINGS=1 cargo test -p sonora bindings   # regenerar bindings IPC
+pnpm perf                        # build release + probe + bundle; falla si se supera un techo
+pnpm perf --skip-build           # reutiliza el build release existente
+```
 
-```
-pnpm install          # dependencias del frontend
-pnpm tauri dev        # desarrollo
-pnpm tauri build      # binario de producción
-pnpm test             # tests del frontend
-cargo test --workspace
-cargo clippy --workspace -- -D warnings
-pnpm perf             # medición de presupuestos de rendimiento
-```
+Ejecutable con `--perf-probe [--perf-report <ruta>]`: arranca, mide arranque, RAM (suma con WebView) y CPU en reposo, escribe el JSON y sale.
 
 ## Idioma
 

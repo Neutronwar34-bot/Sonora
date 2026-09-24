@@ -11,7 +11,8 @@
     "tauri": "tauri",
     "lint": "biome check . && tsc --noEmit",
     "format": "biome check --write .",
-    "test": "vitest run"
+    "test": "vitest run",
+    "perf": "node scripts/perf.mjs"
   },
   "dependencies": {
     "@solidjs/router": "^1.0.0",

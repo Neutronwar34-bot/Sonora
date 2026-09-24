@@ -1,0 +1,24 @@
+{
+  "initial_js_gzip": 22395,
+  "initial_css_gzip": 368,
+  "initial_files": [
+    "assets/index-CoVH0mAU.js",
+    "assets/i18n-xoed5bDB.js",
+    "assets/routing-_789Ybv4.js",
+    "assets/settings-CnJf2jPa.js",
+    "assets/index-BSqqtLbh.css"
+  ],
+  "themes": {
+    "neo": {
+      "js_css_gzip": 709,
+      "fonts_bytes": 0,
+      "files": [
+        "assets/manifest-2N-ReuXd.js",
+        "assets/skin-D2uIa_Gl.js",
+        "assets/tokens-CUpU4sGJ.js"
+      ]
+    }
+  },
+  "binary_bytes": 7462912,
+  "installers": []
+}

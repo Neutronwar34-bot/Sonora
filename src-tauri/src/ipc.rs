@@ -53,6 +53,7 @@ pub fn export_if_changed(builder: &Builder<tauri::Wry>) {
     }
 }
 
+#[cfg(any(debug_assertions, test))]
 fn normalize(s: &str) -> String {
     s.replace("\r\n", "\n").trim_end().to_owned()
 }

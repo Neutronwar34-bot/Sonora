@@ -23,6 +23,8 @@ export default defineConfig(() => ({
   },
   build: {
     target: "es2022",
+    // Read by scripts/perf.mjs to compute initial and per-theme bundle sizes.
+    manifest: true,
   },
   test: {
     environment: "jsdom",

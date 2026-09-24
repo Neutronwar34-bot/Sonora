@@ -5,6 +5,9 @@ use crate::error::AppResult;
 #[tauri::command]
 #[specta::specta]
 pub fn app_ready(window: tauri::WebviewWindow) -> AppResult<()> {
+    if let Some(elapsed) = crate::perf::mark_app_ready() {
+        tracing::info!(startup_ms = elapsed.as_millis() as u64, "app_ready");
+    }
     window.show()?;
     window.set_focus()?;
     Ok(())

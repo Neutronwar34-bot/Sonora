@@ -5,7 +5,7 @@ Leyenda: `[ ]` pendiente · `[~]` en curso · `[x]` hecha · `[!]` bloqueada (in
 Formato de nota: `[x] T0.1 — 2026-09-24 — qué se hizo / decisiones / deudas`
 
 ## Tarea actual
-T0.7
+T0.8
 
 ## Fase 0 — Fundaciones
 - [x] T0.1 — 2026-09-23 — Plantilla oficial solid-ts integrada; ventana oculta hasta `app_ready` (con respaldo a 5 s); Biome, rustfmt y clippy configurados; workspace Cargo en la raíz (edition 2024). Toolchain local en `../.toolchain` (MSVC portable, rustup, pnpm) con `env.sh`/`env.ps1`. La primera compilación tarda ~30 min en esta máquina.
@@ -14,7 +14,7 @@ T0.7
 - [x] T0.4 — 2026-09-24 — `sonora-library`: rusqlite 0.40 (bundled, FTS5 verificado) + rusqlite_migration con la migración 001 completa y triggers FTS; hilo de escritura con cola de closures (`write`/`write_blocking`), pool de 3 lecturas `query_only`. Ajustes persistidos por sección con fusión sobre valores por defecto; test de reinicio. La app abre la BD en un hilo aparte y `settings_get/set` esperan a que esté lista. `rust-version` subido a 1.95. Nota en la spec sobre `VACUUM` y rowid de FTS.
 - [x] T0.5 — 2026-09-24 — `src/themes/`: `ThemeManifest`, contratos de los 35 slots, `registry.ts` con `import()` de manifiesto y CSS (`?inline`, un único `<style data-theme-css>` activo; View Transitions si no hay movimiento reducido), script en línea en `index.html` que pone `data-theme` antes del primer paint, shell `classic` con sus regiones, Neo solo con tokens y `_template`. Test de temas: tokens obligatorios, manifiesto, slots conocidos y tamaño CSS gzip. `base.css` tiene valores de reserva, así que un `data-theme` desconocido no rompe la interfaz. Commit conjunto con T0.6 (comparten `App.tsx`).
 - [x] T0.6 — 2026-09-24 — `src/i18n` (es por defecto, en bajo demanda) con `t()` tipado por claves, detección del idioma del sistema y sobrescrituras de voz por tema; `@solidjs/router` con las 15 rutas de la spec como vistas vacías lazy; ajustes con selector de idioma. Verificado en la app: navegación y cambio de idioma que sobrevive al reinicio (leído de SQLite). Nuevo `SONORA_DATA_DIR` (en `env.sh`/`env.ps1`) para que los datos de desarrollo vivan en D:.
-- [ ] T0.7 Medición de rendimiento
+- [x] T0.7 — 2026-09-24 — Marcas (inicio de `main`, ventana creada, `app_ready`), modo `--perf-probe` (CPU en reposo de 15 a 30 s, RAM a los 30 s sobre el árbol de procesos), `pnpm perf` (build release, calentamiento + mediana de 3 arranques, análisis del bundle con el manifiesto de Vite, compara con techos). Spec corregida: la RAM se mide como memoria privada (WS privado en Windows vía `QueryWorkingSet`, PSS en Linux); la suma de WS contaba las DLL de Chromium 7 veces (304 MB frente a 76 MB reales). Primera medición en `docs/perf-history.md`: todo en verde salvo el arranque (2.8 s, ver Bloqueos).
 - [ ] T0.8 CI
 - [ ] T0.9 Cierre de fase
 
@@ -80,6 +80,7 @@ T0.7
 - [ ] T3.16 Cierre final
 
 ## Bloqueos
+- **Arranque por encima del techo de 800 ms en esta máquina (decisión del usuario).** La mediana es 2.8 s: 2.66 s los consume la creación de la ventana con WebView2 (lanzar Edge embebido) y solo 175 ms nuestra interfaz. El repo, el binario y el perfil de WebView2 están en D:, que es un **disco duro mecánico**; en una instalación normal irían en C: (SSD). Opciones: (a) permitir una medición temporal con binario y perfil en C: para tener la cifra realista, (b) aceptar el presupuesto de arranque solo para la parte controlable (interfaz ≤ 300 ms) en esta máquina, (c) medir en otra máquina de referencia. No bloquea el desarrollo de la fase 1.
 
 ## Deuda
 - `tracks_fts` depende del rowid implícito de `tracks`: si algún día se usa `VACUUM`, reconstruir el índice (`INSERT INTO tracks_fts(tracks_fts) VALUES('rebuild')`).
