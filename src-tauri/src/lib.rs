@@ -1,5 +1,6 @@
 mod catalog;
 mod commands;
+mod downloads;
 mod error;
 mod events;
 pub mod ipc;
@@ -133,6 +134,9 @@ pub fn run() {
                 Err(e) => tracing::error!("audio engine unavailable: {e}"),
             }
             open_database(app.handle().clone(), db_path);
+            let downloader = downloads::Downloader::new(app.handle().clone());
+            downloader.start();
+            app.manage(downloader);
             commands::tools::spawn_tool_maintenance(&app.state::<AppState>());
             if let Some(w) = app.get_webview_window("main") {
                 fit_to_monitor(&w);

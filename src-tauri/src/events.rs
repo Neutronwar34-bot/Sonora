@@ -20,6 +20,8 @@ pub enum LibraryScope {
     PlaylistItems,
     Albums,
     Artists,
+    /// Downloaded files (badges, "downloaded only" filters).
+    Downloads,
 }
 
 /// Emitted after every library write so every view refreshes instantly.
@@ -27,4 +29,25 @@ pub enum LibraryScope {
 pub struct LibraryChanged {
     pub scope: LibraryScope,
     pub playlist_id: Option<String>,
+}
+
+/// Bytes downloaded so far for one job.
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+pub struct DownloadProgress {
+    pub id: i64,
+    pub bytes_done: u64,
+    pub bytes_total: Option<u64>,
+}
+
+/// Progress of running downloads, batched every 500 ms.
+#[derive(Debug, Clone, Serialize, Deserialize, Type, tauri_specta::Event)]
+pub struct DownloadsProgress {
+    pub items: Vec<DownloadProgress>,
+}
+
+/// A download changed state (queued, started, finished, failed, removed).
+/// `finished` carries the track id when a file was just completed.
+#[derive(Debug, Clone, Serialize, Deserialize, Type, tauri_specta::Event)]
+pub struct DownloadsChanged {
+    pub finished: Option<String>,
 }

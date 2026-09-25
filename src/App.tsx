@@ -9,6 +9,7 @@ import { type LanguagePref, setLanguage, storeLanguagePref } from "./i18n";
 import { ipc } from "./ipc";
 import { routes } from "./routes";
 import type { ShellProps } from "./shells/classic/ClassicShell";
+import { loadDownloads } from "./stores/downloads";
 import { loadLibrary } from "./stores/library";
 import { loadPlayer } from "./stores/player";
 import { loadSettings, settings } from "./stores/settings";
@@ -47,6 +48,7 @@ function App() {
         void loadSettings();
         void loadPlayer();
         void loadLibrary();
+        void loadDownloads();
       }),
     );
   });

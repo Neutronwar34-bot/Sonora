@@ -252,6 +252,20 @@ export default function LocalPlaylist(p: { id: string }) {
               >
                 {t("page.shuffle")}
               </Dynamic>
+              <label data-ui="check" title={t("playlist.keepDownloadedHint")}>
+                <input
+                  type="checkbox"
+                  checked={i().keep_downloaded}
+                  onChange={(e) =>
+                    void ipc
+                      .libPlaylistSetKeepDownloaded(p.id, e.currentTarget.checked)
+                      .then((n) => {
+                        if (n > 0) showToast(t("downloads.queued", { count: n }), "success");
+                      })
+                  }
+                />
+                {t("page.download")}
+              </label>
               <Dynamic component={slot("Button")} onClick={() => setParams({ edit: "1" })}>
                 {t("playlist.edit")}
               </Dynamic>

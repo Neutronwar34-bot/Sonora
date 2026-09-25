@@ -9,6 +9,7 @@ import { playInOrder, playShuffled, startRadio } from "../hooks/trackActions";
 import { t } from "../i18n";
 import { ipc, type PlayContext, type Playlist, type Track } from "../ipc";
 import { formatLongDuration } from "../lib/format";
+import { downloadTracks } from "../stores/downloads";
 import { isLocalPlaylistId } from "../stores/library";
 import { showToast } from "../stores/ui";
 import { slot } from "../themes/registry";
@@ -125,6 +126,16 @@ function PlaylistPage(p: { playlist: Playlist }) {
           }
         >
           {t("page.radio")}
+        </Dynamic>
+        <Dynamic
+          component={slot("Button")}
+          disabled={list.tracks.length === 0}
+          onClick={async () => {
+            await loadAll();
+            await downloadTracks(list.tracks, `playlist:${pl().id}`);
+          }}
+        >
+          {t("page.download")}
         </Dynamic>
         <Show
           when={savedId()}

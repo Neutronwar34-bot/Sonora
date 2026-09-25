@@ -7,6 +7,7 @@ import { playInOrder, playShuffled, startRadio } from "../hooks/trackActions";
 import { t } from "../i18n";
 import { type Album, ipc, type PlayContext } from "../ipc";
 import { albumKindLabel, formatLongDuration } from "../lib/format";
+import { download, downloadedIds } from "../stores/downloads";
 import { showToast } from "../stores/ui";
 import { slot } from "../themes/registry";
 import { LoadError, LoadingPage } from "./LoadError";
@@ -50,6 +51,9 @@ function AlbumPage(p: { album: Album }) {
       mutate(!next);
     }
   };
+
+  const allDownloaded = () =>
+    a().tracks.length > 0 && a().tracks.every((x) => downloadedIds().has(x.video_id));
 
   const radioSeed = () => {
     const pl = a().playlist_id;
@@ -108,6 +112,22 @@ function AlbumPage(p: { album: Album }) {
         </Show>
         <Dynamic component={slot("Button")} onClick={() => void toggleSave()}>
           {t(saved() ? "page.saved" : "page.save")}
+        </Dynamic>
+        <Dynamic
+          component={slot("Button")}
+          disabled={allDownloaded()}
+          onClick={() =>
+            void download(
+              a().tracks.map((track, i) => ({
+                track,
+                track_no: i + 1,
+                album_artist: a().artists[0]?.name ?? null,
+                collection: `album:${a().id}`,
+              })),
+            )
+          }
+        >
+          {t(allDownloaded() ? "page.downloaded" : "page.download")}
         </Dynamic>
       </Dynamic>
 

@@ -2,6 +2,7 @@
 
 pub mod app;
 pub mod catalog;
+pub mod downloads;
 pub mod library;
 pub mod player;
 pub mod settings;

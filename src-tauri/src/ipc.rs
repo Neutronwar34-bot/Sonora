@@ -5,8 +5,8 @@ use std::path::Path;
 
 use tauri_specta::{Builder, collect_commands, collect_events};
 
-use crate::commands::{app, catalog, library, player, settings, tools};
-use crate::events::{LibraryChanged, SettingsChanged};
+use crate::commands::{app, catalog, downloads, library, player, settings, tools};
+use crate::events::{DownloadsChanged, DownloadsProgress, LibraryChanged, SettingsChanged};
 use crate::player::{PlayerStateChanged, QueueChanged};
 
 /// Bindings file, relative to the `src-tauri` crate root.
@@ -74,13 +74,25 @@ pub fn builder() -> Builder<tauri::Wry> {
             library::lib_playlist_remove,
             library::lib_playlist_move_item,
             library::lib_playlist_import_remote,
-            library::lib_playlist_find_remote
+            library::lib_playlist_find_remote,
+            downloads::dl_enqueue,
+            downloads::dl_list,
+            downloads::dl_pause,
+            downloads::dl_resume,
+            downloads::dl_cancel,
+            downloads::dl_clear_finished,
+            downloads::dl_remove,
+            downloads::dl_downloaded_ids,
+            downloads::dl_folder,
+            downloads::lib_playlist_set_keep_downloaded
         ])
         .events(collect_events![
             SettingsChanged,
             PlayerStateChanged,
             QueueChanged,
-            LibraryChanged
+            LibraryChanged,
+            DownloadsChanged,
+            DownloadsProgress
         ])
         // Millisecond timestamps and durations fit in f64 without precision loss (< 2^53).
         .dangerously_cast_bigints_to_number()

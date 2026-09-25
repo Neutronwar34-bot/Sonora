@@ -1,0 +1,199 @@
+//! Download commands (see `docs/specs/downloads.md`).
+
+use std::sync::Arc;
+
+use sonora_common::Track;
+use sonora_library::downloads::{self as queue, DownloadJob, NewDownload};
+use sonora_library::playlists;
+use tauri::{AppHandle, State};
+use tauri_specta::Event;
+
+use crate::downloads::{Downloader, download_root};
+use crate::error::{AppError, AppResult};
+use crate::events::{DownloadsChanged, LibraryChanged, LibraryScope};
+use crate::state::AppState;
+
+/// Only M4A is available until ffmpeg arrives (phase 2).
+const FORMAT: &str = "m4a";
+
+fn changed(app: &AppHandle) {
+    let _ = DownloadsChanged { finished: None }.emit(app);
+}
+
+/// Queues tracks not downloaded or queued yet; returns how many were added.
+pub async fn enqueue(
+    app: &AppHandle,
+    state: &AppState,
+    downloader: &Downloader,
+    items: Vec<NewDownload>,
+) -> AppResult<u32> {
+    let db = state.db().await?;
+    let n = db.write(move |c| queue::enqueue(c, &items, FORMAT)).await?;
+    if n > 0 {
+        downloader.wake();
+        changed(app);
+    }
+    Ok(n)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn dl_enqueue(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    downloader: State<'_, Arc<Downloader>>,
+    items: Vec<NewDownload>,
+) -> AppResult<u32> {
+    enqueue(&app, &state, &downloader, items).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn dl_list(state: State<'_, AppState>, limit: u32) -> AppResult<Vec<DownloadJob>> {
+    let db = state.db().await?;
+    Ok(
+        tauri::async_runtime::spawn_blocking(move || db.read(|c| queue::list(c, limit)))
+            .await
+            .map_err(|e| AppError::internal(e.to_string()))??,
+    )
+}
+
+/// Pauses the given jobs, or all of them with `None`.
+#[tauri::command]
+#[specta::specta]
+pub async fn dl_pause(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    downloader: State<'_, Arc<Downloader>>,
+    ids: Option<Vec<i64>>,
+) -> AppResult<()> {
+    let db = state.db().await?;
+    let paused = db.write(move |c| queue::pause(c, ids.as_deref())).await?;
+    downloader.stop(&paused);
+    changed(&app);
+    Ok(())
+}
+
+/// Resumes paused jobs and retries failed ones (all with `None`).
+#[tauri::command]
+#[specta::specta]
+pub async fn dl_resume(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    downloader: State<'_, Arc<Downloader>>,
+    ids: Option<Vec<i64>>,
+) -> AppResult<()> {
+    let db = state.db().await?;
+    db.write(move |c| queue::resume(c, ids.as_deref())).await?;
+    downloader.wake();
+    changed(&app);
+    Ok(())
+}
+
+/// Cancels unfinished jobs and deletes their partial files.
+#[tauri::command]
+#[specta::specta]
+pub async fn dl_cancel(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    downloader: State<'_, Arc<Downloader>>,
+    ids: Vec<i64>,
+) -> AppResult<()> {
+    let db = state.db().await?;
+    let targets = ids.clone();
+    db.write(move |c| queue::cancel(c, &targets)).await?;
+    downloader.stop(&ids);
+    for id in ids {
+        downloader.discard_partial(id);
+    }
+    changed(&app);
+    Ok(())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn dl_clear_finished(app: AppHandle, state: State<'_, AppState>) -> AppResult<()> {
+    let db = state.db().await?;
+    db.write(|c| queue::clear_finished(c)).await?;
+    changed(&app);
+    Ok(())
+}
+
+/// Deletes a downloaded file and forgets it.
+#[tauri::command]
+#[specta::specta]
+pub async fn dl_remove(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    track_id: String,
+) -> AppResult<()> {
+    let db = state.db().await?;
+    let path = db
+        .write(move |c| queue::remove_download(c, &track_id))
+        .await?;
+    if let Some(p) = path {
+        let _ = std::fs::remove_file(p);
+    }
+    changed(&app);
+    let _ = LibraryChanged {
+        scope: LibraryScope::Downloads,
+        playlist_id: None,
+    }
+    .emit(&app);
+    Ok(())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn dl_downloaded_ids(state: State<'_, AppState>) -> AppResult<Vec<String>> {
+    let db = state.db().await?;
+    Ok(db.read(queue::downloaded_ids)?)
+}
+
+/// Folder where downloads are saved.
+#[tauri::command]
+#[specta::specta]
+pub fn dl_folder(state: State<'_, AppState>) -> Option<String> {
+    let settings = state.settings.lock().ok()?.clone();
+    download_root(&settings).map(|p| p.to_string_lossy().into_owned())
+}
+
+/// Downloads a whole local playlist and (with `keep`) every track added later.
+#[tauri::command]
+#[specta::specta]
+pub async fn lib_playlist_set_keep_downloaded(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    downloader: State<'_, Arc<Downloader>>,
+    id: String,
+    keep: bool,
+) -> AppResult<u32> {
+    let db = state.db().await?;
+    let pid = id.clone();
+    let tracks: Vec<Track> = db
+        .write(move |c| {
+            playlists::set_keep_downloaded(c, &pid, keep)?;
+            if keep {
+                playlists::all_tracks(c, &pid)
+            } else {
+                Ok(Vec::new())
+            }
+        })
+        .await?;
+    let _ = LibraryChanged {
+        scope: LibraryScope::Playlists,
+        playlist_id: Some(id.clone()),
+    }
+    .emit(&app);
+    let collection = format!("playlist:{id}");
+    let items = tracks
+        .into_iter()
+        .map(|track| NewDownload {
+            track,
+            track_no: None,
+            album_artist: None,
+            collection: Some(collection.clone()),
+        })
+        .collect();
+    enqueue(&app, &state, &downloader, items).await
+}

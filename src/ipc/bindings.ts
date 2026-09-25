@@ -94,6 +94,8 @@ export const commands = {
 	track_count: number,
 	duration_ms: number,
 	remote_ytm_id: string | null,
+	/**  New items are downloaded automatically. */
+	keep_downloaded: boolean,
 	created_at: number,
 	updated_at: number,
 } | null, AppError>(__TAURI_INVOKE("lib_playlist_get", { id })),
@@ -113,7 +115,10 @@ export const commands = {
 	/**  Reorders the sidebar: puts `id` between `prev` and `next`. */
 	libPlaylistMove: (id: string, prev: string | null, next: string | null) => typedError<null, AppError>(__TAURI_INVOKE("lib_playlist_move", { id, prev, next })),
 	libPlaylistItems: (id: string, offset: number, limit: number) => typedError<PlaylistItem[], AppError>(__TAURI_INVOKE("lib_playlist_items", { id, offset, limit })),
-	/**  Adds tracks at display `index` (or at the end); returns how many. */
+	/**
+	 *  Adds tracks at display `index` (or at the end); returns how many. Playlists
+	 *  kept downloaded queue the new tracks too.
+	 */
 	libPlaylistAdd: (id: string, tracks: Track[], index: number | null) => typedError<number, AppError>(__TAURI_INVOKE("lib_playlist_add", { id, tracks, index })),
 	libPlaylistRemove: (id: string, itemIds: number[]) => typedError<null, AppError>(__TAURI_INVOKE("lib_playlist_remove", { id, itemIds })),
 	/**  Moves an item between `prev` and `next` (item ids; `None` = start/end). */
@@ -121,10 +126,28 @@ export const commands = {
 	/**  Saves a remote playlist as a local copy (idempotent); returns its local id. */
 	libPlaylistImportRemote: (remoteId: string, name: string, description: string | null, tracks: Track[]) => typedError<string, AppError>(__TAURI_INVOKE("lib_playlist_import_remote", { remoteId, name, description, tracks })),
 	libPlaylistFindRemote: (remoteId: string) => typedError<string | null, AppError>(__TAURI_INVOKE("lib_playlist_find_remote", { remoteId })),
+	dlEnqueue: (items: NewDownload[]) => typedError<number, AppError>(__TAURI_INVOKE("dl_enqueue", { items })),
+	dlList: (limit: number) => typedError<DownloadJob[], AppError>(__TAURI_INVOKE("dl_list", { limit })),
+	/**  Pauses the given jobs, or all of them with `None`. */
+	dlPause: (ids: number[] | null) => typedError<null, AppError>(__TAURI_INVOKE("dl_pause", { ids })),
+	/**  Resumes paused jobs and retries failed ones (all with `None`). */
+	dlResume: (ids: number[] | null) => typedError<null, AppError>(__TAURI_INVOKE("dl_resume", { ids })),
+	/**  Cancels unfinished jobs and deletes their partial files. */
+	dlCancel: (ids: number[]) => typedError<null, AppError>(__TAURI_INVOKE("dl_cancel", { ids })),
+	dlClearFinished: () => typedError<null, AppError>(__TAURI_INVOKE("dl_clear_finished")),
+	/**  Deletes a downloaded file and forgets it. */
+	dlRemove: (trackId: string) => typedError<null, AppError>(__TAURI_INVOKE("dl_remove", { trackId })),
+	dlDownloadedIds: () => typedError<string[], AppError>(__TAURI_INVOKE("dl_downloaded_ids")),
+	/**  Folder where downloads are saved. */
+	dlFolder: () => __TAURI_INVOKE<string | null>("dl_folder"),
+	/**  Downloads a whole local playlist and (with `keep`) every track added later. */
+	libPlaylistSetKeepDownloaded: (id: string, keep: boolean) => typedError<number, AppError>(__TAURI_INVOKE("lib_playlist_set_keep_downloaded", { id, keep })),
 };
 
 /** Events */
 export const events = {
+	downloadsChanged: makeEvent<DownloadsChanged>("downloads-changed"),
+	downloadsProgress: makeEvent<DownloadsProgress>("downloads-progress"),
 	libraryChanged: makeEvent<LibraryChanged>("library-changed"),
 	playerStateChanged: makeEvent<PlayerStateChanged>("player-state-changed"),
 	queueChanged: makeEvent<QueueChanged>("queue-changed"),
@@ -231,6 +254,29 @@ export type Diagnostics = {
 
 export type DownloadFormat = "m4a" | "opus" | "mp3";
 
+export type DownloadJob = {
+	id: number,
+	track: Track,
+	status: DownloadStatus,
+	format: string,
+	bytes_done: number,
+	bytes_total: number | null,
+	error: string | null,
+	track_no: number | null,
+	album_artist: string | null,
+	collection: string | null,
+	/**  Final file, once done. */
+	path: string | null,
+	updated_at: number,
+};
+
+/**  Bytes downloaded so far for one job. */
+export type DownloadProgress = {
+	id: number,
+	bytes_done: number,
+	bytes_total: number | null,
+};
+
 export type DownloadSettings = {
 	/**  Destination folder; `None` means the platform music folder. */
 	folder: string | null,
@@ -242,6 +288,21 @@ export type DownloadSettings = {
 	save_lrc: boolean,
 	filename_template: string,
 	keep_playlists_synced: boolean,
+};
+
+export type DownloadStatus = "queued" | "running" | "paused" | "failed" | "done";
+
+/**
+ *  A download changed state (queued, started, finished, failed, removed).
+ *  `finished` carries the track id when a file was just completed.
+ */
+export type DownloadsChanged = {
+	finished: string | null,
+};
+
+/**  Progress of running downloads, batched every 500 ms. */
+export type DownloadsProgress = {
+	items: DownloadProgress[],
 };
 
 /**
@@ -265,10 +326,21 @@ export type LibraryScope = "likes" |
 /**  Playlist list or metadata (sidebar). */
 "playlists" | 
 /**  Items of `playlist_id`. */
-"playlist_items" | "albums" | "artists";
+"playlist_items" | "albums" | "artists" | 
+/**  Downloaded files (badges, "downloaded only" filters). */
+"downloads";
 
 export type LibrarySettings = {
 	local_folders: string[],
+};
+
+/**  A track to download, with what the album page tells about it. */
+export type NewDownload = {
+	track: Track,
+	track_no: number | null,
+	album_artist: string | null,
+	/**  `album:<id>` or `playlist:<id>` when queued as part of a collection. */
+	collection: string | null,
 };
 
 export type Normalization = "off" | "track" | "album";
@@ -345,6 +417,8 @@ export type PlaylistInfo = {
 	track_count: number,
 	duration_ms: number,
 	remote_ytm_id: string | null,
+	/**  New items are downloaded automatically. */
+	keep_downloaded: boolean,
 	created_at: number,
 	updated_at: number,
 };

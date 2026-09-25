@@ -1,0 +1,353 @@
+//! Download orchestrator (see `docs/specs/downloads.md`): claims jobs from the
+//! persistent queue up to the configured concurrency, downloads each one
+//! (from the audio cache when complete, else by ranges with resume), tags it
+//! and moves it into the library folder. Progress is batched every 500 ms.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use sonora_common::paths::AppPaths;
+use sonora_common::settings::Settings;
+use sonora_common::stream::Codec;
+use sonora_downloads::paths::{Placement, destination, unique};
+use sonora_downloads::tag::{TagInfo, write_tags};
+use sonora_downloads::{Error as DlError, fetch};
+use sonora_library::Database;
+use sonora_library::downloads::{self as queue, DownloadJob};
+use sonora_resolver::AudioPrefs;
+use tauri::{AppHandle, Manager};
+use tauri_specta::Event;
+use tokio::sync::Notify;
+
+use crate::events::{
+    DownloadProgress, DownloadsChanged, DownloadsProgress, LibraryChanged, LibraryScope,
+};
+use crate::state::AppState;
+
+const PROGRESS_EVERY: Duration = Duration::from_millis(500);
+/// Progress is written to the database every this many progress ticks.
+const PERSIST_EVERY_TICKS: u32 = 4;
+const MAX_ATTEMPTS: u32 = 3;
+const PARTIAL_DIR: &str = ".sonora-partial";
+
+pub struct Downloader {
+    app: AppHandle,
+    http: reqwest::Client,
+    /// Running jobs and their cancel flags.
+    active: Mutex<HashMap<i64, Arc<AtomicBool>>>,
+    progress: Mutex<HashMap<i64, (u64, Option<u64>)>>,
+    dirty: AtomicBool,
+    wake: Notify,
+}
+
+fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Destination root from settings (or the platform default).
+pub fn download_root(settings: &Settings) -> Option<PathBuf> {
+    settings
+        .downloads
+        .folder
+        .as_deref()
+        .filter(|f| !f.trim().is_empty())
+        .map(PathBuf::from)
+        .or_else(|| AppPaths::default_downloads().ok())
+}
+
+fn move_file(from: &Path, to: &Path) -> std::io::Result<()> {
+    if let Some(parent) = to.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    // Renames fail across volumes: copy and delete instead.
+    std::fs::rename(from, to).or_else(|_| {
+        std::fs::copy(from, to)?;
+        std::fs::remove_file(from)
+    })
+}
+
+impl Downloader {
+    pub fn new(app: AppHandle) -> Arc<Self> {
+        // Longer timeouts than the shared client: a 10 MB range can take a while.
+        let http = reqwest::Client::builder()
+            .connect_timeout(Duration::from_secs(10))
+            .read_timeout(Duration::from_secs(30))
+            .build()
+            .unwrap_or_default();
+        Arc::new(Self {
+            app,
+            http,
+            active: Mutex::default(),
+            progress: Mutex::default(),
+            dirty: AtomicBool::new(false),
+            wake: Notify::new(),
+        })
+    }
+
+    fn state(&self) -> tauri::State<'_, AppState> {
+        self.app.state::<AppState>()
+    }
+
+    fn settings(&self) -> Settings {
+        lock(&self.state().settings).clone()
+    }
+
+    /// Starts the scheduler and the progress emitter.
+    pub fn start(self: &Arc<Self>) {
+        let this = self.clone();
+        tauri::async_runtime::spawn(async move { this.schedule().await });
+        let this = self.clone();
+        tauri::async_runtime::spawn(async move { this.emit_progress().await });
+    }
+
+    /// Re-checks the queue now (after enqueue/resume or a finished job).
+    pub fn wake(&self) {
+        self.wake.notify_one();
+    }
+
+    /// Stops running jobs (their rows were already paused or deleted).
+    pub fn stop(&self, ids: &[i64]) {
+        let active = lock(&self.active);
+        for id in ids {
+            if let Some(flag) = active.get(id) {
+                flag.store(true, Ordering::Relaxed);
+            }
+        }
+    }
+
+    /// Deletes the partial file of a cancelled job.
+    pub fn discard_partial(&self, id: i64) {
+        if let Some(root) = download_root(&self.settings()) {
+            let _ = std::fs::remove_file(root.join(PARTIAL_DIR).join(format!("{id}.m4a.part")));
+        }
+    }
+
+    fn changed(&self, finished: Option<String>) {
+        let has_file = finished.is_some();
+        if let Err(e) = (DownloadsChanged { finished }).emit(&self.app) {
+            tracing::warn!("cannot emit downloads-changed: {e}");
+        }
+        if has_file {
+            // "Downloaded only" filters and badges live in library views.
+            let _ = LibraryChanged {
+                scope: LibraryScope::Downloads,
+                playlist_id: None,
+            }
+            .emit(&self.app);
+        }
+    }
+
+    async fn schedule(self: Arc<Self>) {
+        let Ok(db) = self.state().db().await else {
+            return;
+        };
+        match db.write(|c| queue::reset_running(c)).await {
+            Ok(n) if n > 0 => tracing::info!(n, "resuming interrupted downloads"),
+            Ok(_) => {}
+            Err(e) => tracing::warn!("cannot reset downloads: {e}"),
+        }
+        loop {
+            let settings = self.settings();
+            let limit = usize::from(settings.downloads.concurrent.clamp(1, 6));
+            let free = limit.saturating_sub(lock(&self.active).len());
+            if free > 0 && !settings.storage.offline_mode {
+                match db.write(move |c| queue::claim(c, free as u32)).await {
+                    Ok(jobs) if !jobs.is_empty() => {
+                        for job in jobs {
+                            self.spawn_job(db.clone(), job);
+                        }
+                        self.changed(None);
+                    }
+                    Ok(_) => {}
+                    Err(e) => tracing::warn!("cannot claim downloads: {e}"),
+                }
+            }
+            tokio::select! {
+                () = self.wake.notified() => {}
+                () = tokio::time::sleep(Duration::from_secs(5)) => {}
+            }
+        }
+    }
+
+    fn spawn_job(self: &Arc<Self>, db: Arc<Database>, job: DownloadJob) {
+        let cancel = Arc::new(AtomicBool::new(false));
+        lock(&self.active).insert(job.id, cancel.clone());
+        let this = self.clone();
+        tauri::async_runtime::spawn(async move {
+            let id = job.id;
+            let track_id = job.track.video_id.clone();
+            let result = this.process(&job, &cancel).await;
+            lock(&this.active).remove(&id);
+            lock(&this.progress).remove(&id);
+            let finished = match result {
+                Ok(path) => {
+                    let path = path.to_string_lossy().into_owned();
+                    let tid = track_id.clone();
+                    if let Err(e) = db.write(move |c| queue::complete(c, id, &tid, &path)).await {
+                        tracing::warn!(id, "cannot record finished download: {e}");
+                    }
+                    Some(track_id)
+                }
+                // Paused or cancelled: the row already says so (requeue covers shutdown races).
+                Err(DlError::Cancelled) => {
+                    let _ = db.write(move |c| queue::requeue(c, id)).await;
+                    None
+                }
+                Err(e) => {
+                    tracing::warn!(id, track = %track_id, "download failed: {e}");
+                    let msg = e.to_string();
+                    let _ = db.write(move |c| queue::fail(c, id, &msg)).await;
+                    None
+                }
+            };
+            this.changed(finished);
+            this.wake();
+        });
+    }
+
+    fn report(self: &Arc<Self>, id: i64) -> impl FnMut(u64, Option<u64>) + Send + use<> {
+        let this = self.clone();
+        move |done, total| {
+            lock(&this.progress).insert(id, (done, total));
+            this.dirty.store(true, Ordering::Relaxed);
+        }
+    }
+
+    async fn process(
+        self: &Arc<Self>,
+        job: &DownloadJob,
+        cancel: &AtomicBool,
+    ) -> Result<PathBuf, DlError> {
+        let settings = self.settings();
+        let root = download_root(&settings)
+            .ok_or_else(|| DlError::Io(std::io::Error::other("no download folder")))?;
+        let partial = root.join(PARTIAL_DIR);
+        std::fs::create_dir_all(&partial)?;
+        let part = partial.join(format!("{}.m4a.part", job.id));
+        let id = &job.track.video_id;
+        let state = self.state();
+        let mut report = self.report(job.id);
+
+        // 1. Complete in the audio cache (AAC/M4A)? Copy instead of downloading.
+        let cached = state
+            .audio_cache
+            .as_ref()
+            .and_then(|c| c.complete_path(id))
+            .filter(|p| p.extension().is_some_and(|e| e == "m4a"));
+        if let Some(src) = cached {
+            std::fs::copy(&src, &part)?;
+            let len = std::fs::metadata(&part)?.len();
+            report(len, Some(len));
+        } else {
+            // 2. Resolve and download by ranges; expired URLs are re-resolved.
+            let resolver = state
+                .resolver
+                .clone()
+                .ok_or_else(|| DlError::Io(std::io::Error::other("resolver unavailable")))?;
+            let mut attempt = 0;
+            loop {
+                attempt += 1;
+                let stream = resolver
+                    .resolve(id, &AudioPrefs::default())
+                    .await
+                    .map_err(|e| DlError::Io(std::io::Error::other(e.to_string())))?;
+                if stream.codec != Codec::Aac {
+                    return Err(DlError::Io(std::io::Error::other(
+                        "only AAC/M4A downloads are supported for now",
+                    )));
+                }
+                match fetch::download(&self.http, &stream, &part, cancel, &mut report).await {
+                    Ok(_) => break,
+                    Err(e) if e.is_transient() && attempt < MAX_ATTEMPTS => {
+                        tracing::debug!(id, attempt, "download retry: {e}");
+                        resolver.invalidate(id);
+                    }
+                    Err(e) => return Err(e),
+                }
+            }
+        }
+        if cancel.load(Ordering::Relaxed) {
+            return Err(DlError::Cancelled);
+        }
+
+        // 3. Tags and cover (a tagging failure keeps the untagged file).
+        let track = &job.track;
+        let cover = match (&track.thumbnail, &state.images) {
+            (Some(t), Some(images)) if settings.downloads.embed_cover => {
+                images.get(&t.url, 1024).await.ok().map(|(bytes, _)| bytes)
+            }
+            _ => None,
+        };
+        let info = TagInfo {
+            title: track.title.clone(),
+            artists: track.artists.iter().map(|a| a.name.clone()).collect(),
+            album_artist: job.album_artist.clone(),
+            album: track.album.as_ref().map(|a| a.title.clone()),
+            track_no: job.track_no,
+            year: track.year,
+            cover,
+        };
+        let tag_path = part.clone();
+        match tauri::async_runtime::spawn_blocking(move || write_tags(&tag_path, &info)).await {
+            Ok(Ok(())) => {}
+            Ok(Err(e)) => tracing::warn!(id, "cannot tag download: {e}"),
+            Err(e) => tracing::warn!(id, "tagging task failed: {e}"),
+        }
+
+        // 4. Move into place.
+        let artist = job
+            .album_artist
+            .clone()
+            .or_else(|| track.artists.first().map(|a| a.name.clone()))
+            .unwrap_or_default();
+        let album = track.album.as_ref().map(|a| a.title.as_str());
+        let dest = unique(destination(
+            &root,
+            &Placement {
+                title: &track.title,
+                artist: &artist,
+                album,
+                track_no: job.track_no,
+                ext: "m4a",
+            },
+        ));
+        move_file(&part, &dest)?;
+        Ok(dest)
+    }
+
+    async fn emit_progress(self: Arc<Self>) {
+        let mut ticks = 0u32;
+        loop {
+            tokio::time::sleep(PROGRESS_EVERY).await;
+            if !self.dirty.swap(false, Ordering::Relaxed) {
+                continue;
+            }
+            let items: Vec<DownloadProgress> = lock(&self.progress)
+                .iter()
+                .map(|(&id, &(bytes_done, bytes_total))| DownloadProgress {
+                    id,
+                    bytes_done,
+                    bytes_total,
+                })
+                .collect();
+            ticks += 1;
+            if ticks.is_multiple_of(PERSIST_EVERY_TICKS)
+                && let Ok(db) = self.state().db().await
+            {
+                let rows = items.clone();
+                db.write_detached(move |c| {
+                    for p in &rows {
+                        queue::set_progress(c, p.id, p.bytes_done, p.bytes_total)?;
+                    }
+                    Ok(())
+                });
+            }
+            if let Err(e) = (DownloadsProgress { items }).emit(&self.app) {
+                tracing::debug!("cannot emit download progress: {e}");
+            }
+        }
+    }
+}

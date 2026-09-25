@@ -230,6 +230,11 @@ function TrackRow(p: SlotProps["TrackRow"]) {
             </span>
           )}
         </Show>
+        <Show when={p.track.downloaded}>
+          <span data-ui="downloaded-badge" title={t("list.downloaded")}>
+            <Icon name="download" size={14} title={t("list.downloaded")} />
+          </span>
+        </Show>
         <span>{formatDuration(p.track.durationMs)}</span>
       </span>
     </div>

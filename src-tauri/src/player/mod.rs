@@ -16,8 +16,8 @@ use sonora_common::cache::unix_now;
 use sonora_library::Database;
 use sonora_resolver::{AudioPrefs, Resolver};
 use specta::Type;
-use tauri::AppHandle;
 use tauri::ipc::Channel;
+use tauri::{AppHandle, Manager};
 use tauri_specta::Event;
 use tokio::sync::watch;
 
@@ -409,6 +409,9 @@ impl Player {
                 duration_hint,
             });
         }
+        if self.offline() {
+            return Err("offline mode: this track is not downloaded".into());
+        }
         let resolver = self
             .resolver
             .as_ref()
@@ -443,7 +446,19 @@ impl Player {
 
     /// Resolves the next tracks and caches their first seconds, so pressing
     /// "next" starts without waiting for the network.
+    /// Offline mode: never touch the network (downloads and cache only).
+    fn offline(&self) -> bool {
+        self.app
+            .state::<crate::state::AppState>()
+            .settings
+            .lock()
+            .is_ok_and(|s| s.storage.offline_mode)
+    }
+
     fn prefetch_next(&self) {
+        if self.offline() {
+            return;
+        }
         let Some(resolver) = self.resolver.clone() else {
             return;
         };

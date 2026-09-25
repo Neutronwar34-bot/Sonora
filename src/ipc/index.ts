@@ -11,8 +11,12 @@ export type {
   Artist,
   ArtistSummary,
   BrowseLink,
+  DownloadJob,
+  DownloadProgress,
+  DownloadStatus,
   LibraryChanged,
   LibraryScope,
+  NewDownload,
   PlaybackState,
   PlayContext,
   PlayEntry,
@@ -128,6 +132,18 @@ export const ipc = {
   libPlaylistImportRemote: (...a: Args<typeof commands.libPlaylistImportRemote>) =>
     call(commands.libPlaylistImportRemote(...a)),
   libPlaylistFindRemote: (remoteId: string) => call(commands.libPlaylistFindRemote(remoteId)),
+  libPlaylistSetKeepDownloaded: (id: string, keep: boolean) =>
+    call(commands.libPlaylistSetKeepDownloaded(id, keep)),
+
+  dlEnqueue: (...a: Args<typeof commands.dlEnqueue>) => call(commands.dlEnqueue(...a)),
+  dlList: (limit: number) => call(commands.dlList(limit)),
+  dlPause: (ids: number[] | null = null) => call(commands.dlPause(ids)),
+  dlResume: (ids: number[] | null = null) => call(commands.dlResume(ids)),
+  dlCancel: (ids: number[]) => call(commands.dlCancel(ids)),
+  dlClearFinished: () => call(commands.dlClearFinished()),
+  dlRemove: (trackId: string) => call(commands.dlRemove(trackId)),
+  dlDownloadedIds: () => call(commands.dlDownloadedIds()),
+  dlFolder: () => commands.dlFolder(),
 
   playerPlay: (...a: Args<typeof commands.playerPlay>) => call(commands.playerPlay(...a)),
   playerToggle: () => commands.playerToggle(),

@@ -1,6 +1,7 @@
 // Headless track actions shared by every view and theme (play, queue, menus).
 import { t } from "../i18n";
 import { ipc, type PlayContext, type Track, type WatchSeed } from "../ipc";
+import { downloadTracks, isDownloaded, removeDownloads } from "../stores/downloads";
 import { addToPlaylist, createPlaylist, isLiked, library, setLiked } from "../stores/library";
 import { type MenuItem, openContextMenu, showToast } from "../stores/ui";
 
@@ -145,6 +146,13 @@ export function openTrackMenu(e: MouseEvent, tracks: Track[], ctx: MenuContext) 
         for (const x of tracks) void setLiked(x, !allLiked);
       },
     },
+    tracks.every((x) => isDownloaded(x.video_id))
+      ? {
+          id: "remove-download",
+          label: t("menu.removeDownload"),
+          run: () => void removeDownloads(tracks),
+        }
+      : { id: "download", label: t("menu.download"), run: () => void downloadTracks(tracks) },
     {
       id: "start-radio",
       label: t("menu.startRadio"),

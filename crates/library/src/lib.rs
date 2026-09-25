@@ -5,6 +5,7 @@ pub mod api_cache;
 pub mod app_state;
 pub mod collection;
 mod db;
+pub mod downloads;
 pub mod likes;
 mod migrations;
 pub mod playlists;

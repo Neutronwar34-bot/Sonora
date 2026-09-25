@@ -17,6 +17,7 @@ import { openTrackMenu, playTracks, readDraggedTracks, TRACKS_MIME } from "../ho
 import { t } from "../i18n";
 import type { PlayContext, Track } from "../ipc";
 import { toTrackView } from "../lib/format";
+import { downloadedIds } from "../stores/downloads";
 import { likedIds, toggleLiked } from "../stores/library";
 import { player } from "../stores/player";
 import type { MenuItem } from "../stores/ui";
@@ -268,7 +269,10 @@ export default function TrackList(props: TrackListProps) {
                   >
                     <Dynamic
                       component={slot("TrackRow")}
-                      track={toTrackView(tr(), { liked: likedIds().has(tr().video_id) })}
+                      track={toTrackView(tr(), {
+                        liked: likedIds().has(tr().video_id),
+                        downloaded: downloadedIds().has(tr().video_id),
+                      })}
                       index={item.index}
                       playing={playingId() === tr().video_id}
                       selected={sel().selected.has(item.index)}

@@ -405,23 +405,40 @@ pub async fn lib_playlist_items(
     .await
 }
 
-/// Adds tracks at display `index` (or at the end); returns how many.
+/// Adds tracks at display `index` (or at the end); returns how many. Playlists
+/// kept downloaded queue the new tracks too.
 #[tauri::command]
 #[specta::specta]
 pub async fn lib_playlist_add(
     app: AppHandle,
     state: State<'_, AppState>,
+    downloader: State<'_, std::sync::Arc<crate::downloads::Downloader>>,
     id: String,
     tracks: Vec<Track>,
     index: Option<u32>,
 ) -> AppResult<u32> {
     check_tracks(&tracks)?;
     let pid = id.clone();
-    let n = write(&state, move |c| {
-        playlists::add_items(c, &id, &tracks, index)
+    let added = tracks.clone();
+    let (n, keep) = write(&state, move |c| {
+        let n = playlists::add_items(c, &id, &tracks, index)?;
+        Ok((n, playlists::keeps_downloaded(c, &id)?))
     })
     .await?;
     changed(&app, LibraryScope::PlaylistItems, Some(&pid));
+    if keep {
+        let collection = format!("playlist:{pid}");
+        let items = added
+            .into_iter()
+            .map(|track| sonora_library::downloads::NewDownload {
+                track,
+                track_no: None,
+                album_artist: None,
+                collection: Some(collection.clone()),
+            })
+            .collect();
+        super::downloads::enqueue(&app, &state, &downloader, items).await?;
+    }
     Ok(n)
 }
 

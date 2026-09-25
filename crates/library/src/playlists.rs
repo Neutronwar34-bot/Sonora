@@ -31,6 +31,8 @@ pub struct PlaylistInfo {
     pub track_count: u32,
     pub duration_ms: u64,
     pub remote_ytm_id: Option<String>,
+    /// New items are downloaded automatically.
+    pub keep_downloaded: bool,
     pub created_at: i64,
     pub updated_at: i64,
 }
@@ -76,7 +78,7 @@ const INFO_SQL: &str = "SELECT p.id, p.name, p.description, p.cover_path,
        (SELECT count(*) FROM playlist_items i WHERE i.playlist_id = p.id),
        (SELECT coalesce(sum(t.duration_ms), 0) FROM playlist_items i
           JOIN tracks t ON t.id = i.track_id WHERE i.playlist_id = p.id),
-       p.remote_ytm_id, p.created_at, p.updated_at
+       p.remote_ytm_id, p.created_at, p.updated_at, p.keep_downloaded
   FROM playlists p";
 
 fn info_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<PlaylistInfo> {
@@ -92,6 +94,7 @@ fn info_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<PlaylistInfo> {
         remote_ytm_id: r.get(8)?,
         created_at: r.get(9)?,
         updated_at: r.get(10)?,
+        keep_downloaded: r.get(11)?,
     })
 }
 
@@ -168,6 +171,32 @@ pub fn set_pinned(conn: &Connection, id: &str, pinned: bool) -> Result<()> {
     conn.prepare_cached("UPDATE playlists SET pinned = ?2 WHERE id = ?1")?
         .execute((id, pinned))?;
     Ok(())
+}
+
+pub fn set_keep_downloaded(conn: &Connection, id: &str, keep: bool) -> Result<()> {
+    exists(conn, id)?;
+    conn.prepare_cached("UPDATE playlists SET keep_downloaded = ?2 WHERE id = ?1")?
+        .execute((id, keep))?;
+    Ok(())
+}
+
+pub fn keeps_downloaded(conn: &Connection, id: &str) -> Result<bool> {
+    Ok(conn
+        .prepare_cached("SELECT keep_downloaded FROM playlists WHERE id = ?1")?
+        .query_row([id], |r| r.get(0))
+        .optional()?
+        .unwrap_or(false))
+}
+
+/// Every track of the playlist, in order.
+pub fn all_tracks(conn: &Connection, id: &str) -> Result<Vec<Track>> {
+    let sql = format!(
+        "SELECT {TRACK_COLUMNS} FROM playlist_items i JOIN tracks t ON t.id = i.track_id
+         WHERE i.playlist_id = ?1 ORDER BY i.position"
+    );
+    let mut stmt = conn.prepare_cached(&sql)?;
+    let rows = stmt.query_map([id], track_from_row)?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
 }
 
 pub fn delete(conn: &Connection, id: &str) -> Result<()> {

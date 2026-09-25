@@ -27,6 +27,18 @@ impl AppPaths {
         Ok(Self::from_roots(&data, &cache))
     }
 
+    /// Default download folder: `<Music>/Sonora`, or `<SONORA_DATA_DIR>/downloads`
+    /// for development setups that keep everything in one place.
+    pub fn default_downloads() -> Result<PathBuf> {
+        if let Some(root) = std::env::var_os("SONORA_DATA_DIR").filter(|v| !v.is_empty()) {
+            return Ok(PathBuf::from(root).join("downloads"));
+        }
+        let music = dirs::audio_dir()
+            .or_else(|| dirs::home_dir().map(|h| h.join("Music")))
+            .ok_or(Error::NoDirectory("music"))?;
+        Ok(music.join("Sonora"))
+    }
+
     /// Builds paths under explicit roots (used by tests and portable setups).
     pub fn from_roots(data_root: &Path, cache_root: &Path) -> Self {
         Self {
