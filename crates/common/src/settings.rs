@@ -15,6 +15,7 @@ pub struct Settings {
     pub storage: StorageSettings,
     pub library: LibrarySettings,
     pub region: RegionSettings,
+    pub shortcuts: ShortcutSettings,
 }
 
 /// Partial update: each present section replaces the stored one.
@@ -28,6 +29,7 @@ pub struct SettingsPatch {
     pub storage: Option<StorageSettings>,
     pub library: Option<LibrarySettings>,
     pub region: Option<RegionSettings>,
+    pub shortcuts: Option<ShortcutSettings>,
 }
 
 impl Settings {
@@ -45,7 +47,7 @@ impl Settings {
             )*};
         }
         merge!(
-            appearance, playback, segments, downloads, storage, library, region
+            appearance, playback, segments, downloads, storage, library, region, shortcuts
         );
         changed
     }
@@ -251,6 +253,16 @@ impl Default for DownloadSettings {
             keep_playlists_synced: true,
         }
     }
+}
+
+/// Keyboard shortcuts: the default table lives in the UI; this stores the
+/// user's changes (action id → accelerator such as `"Ctrl+Shift+Q"`, or `""`
+/// to disable it) and whether system-wide shortcuts are on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type, Default)]
+pub struct ShortcutSettings {
+    pub overrides: std::collections::BTreeMap<String, String>,
+    /// Global (system-wide) shortcuts; media keys work regardless.
+    pub global_enabled: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]

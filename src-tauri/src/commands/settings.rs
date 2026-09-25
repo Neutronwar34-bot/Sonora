@@ -42,6 +42,9 @@ pub async fn settings_set(
     if changed.contains(&"storage") {
         state.apply_storage(&settings);
     }
+    if changed.contains(&"shortcuts") {
+        crate::shortcuts::apply(&app, &settings.shortcuts);
+    }
     let to_save = settings.clone();
     let sections = changed.clone();
     db.write(move |conn| sonora_library::settings::save(conn, &to_save, &sections))

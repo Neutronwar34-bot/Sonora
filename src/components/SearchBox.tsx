@@ -3,6 +3,7 @@ import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { t } from "../i18n";
 import { ipc } from "../ipc";
 import { Icon } from "./Icon";
+import { FOCUS_SEARCH_EVENT } from "./Shortcuts";
 
 const DEBOUNCE_MS = 150;
 
@@ -22,6 +23,12 @@ export default function SearchBox(props: {
   // The `autofocus` attribute only applies on page load, not after client-side navigation.
   onMount(() => {
     if (props.autofocus) input?.focus();
+    const focus = () => {
+      input?.focus();
+      input?.select();
+    };
+    window.addEventListener(FOCUS_SEARCH_EVENT, focus);
+    onCleanup(() => window.removeEventListener(FOCUS_SEARCH_EVENT, focus));
   });
 
   const fetchSuggestions = (q: string) => {

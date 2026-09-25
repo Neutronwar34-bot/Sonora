@@ -511,6 +511,7 @@ export type Settings = {
 	storage: StorageSettings,
 	library: LibrarySettings,
 	region: RegionSettings,
+	shortcuts: ShortcutSettings,
 };
 
 /**  Emitted after settings change, with the names of the changed sections. */
@@ -528,9 +529,21 @@ export type SettingsPatch = {
 	storage?: StorageSettings | null,
 	library?: LibrarySettings | null,
 	region?: RegionSettings | null,
+	shortcuts?: ShortcutSettings | null,
 };
 
 export type ShelfItem = { type: "track"; item: Track } | { type: "album"; item: AlbumSummary } | { type: "artist"; item: ArtistSummary } | { type: "playlist"; item: PlaylistSummary };
+
+/**
+ *  Keyboard shortcuts: the default table lives in the UI; this stores the
+ *  user's changes (action id → accelerator such as `"Ctrl+Shift+Q"`, or `""`
+ *  to disable it) and whether system-wide shortcuts are on.
+ */
+export type ShortcutSettings = {
+	overrides: { [key in string]: string },
+	/**  Global (system-wide) shortcuts; media keys work regardless. */
+	global_enabled: boolean,
+};
 
 export type StorageSettings = {
 	audio_cache_limit_mb: number,

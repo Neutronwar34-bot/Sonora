@@ -197,6 +197,16 @@ impl ImageCache {
         Ok(res.bytes().await?.to_vec())
     }
 
+    /// Disk path of `url` at `px`, downloading it first if needed (for the OS
+    /// media widget, which wants a `file://` cover).
+    pub async fn file(&self, url: &str, px: u32) -> Result<PathBuf> {
+        self.get(url, px).await?;
+        let stem = format!("{}_{}", key(url), normalize_size(px));
+        self.find(&stem)
+            .map(|(p, _)| p)
+            .ok_or_else(|| Error::Io(std::io::Error::other("image vanished from the cache")))
+    }
+
     /// The image at `url` resized to `px` (normalized). Served from disk when cached.
     pub async fn get(&self, url: &str, px: u32) -> Result<(Vec<u8>, &'static str)> {
         let px = normalize_size(px);

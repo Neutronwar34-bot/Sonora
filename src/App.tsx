@@ -5,6 +5,7 @@ import MainNav from "./components/MainNav";
 import { ContextMenuHost, Toasts } from "./components/Overlays";
 import PlayerBar from "./components/PlayerBar";
 import QueuePanel from "./components/QueuePanel";
+import Shortcuts from "./components/Shortcuts";
 import { type LanguagePref, setLanguage, storeLanguagePref } from "./i18n";
 import { ipc } from "./ipc";
 import { routes } from "./routes";
@@ -35,6 +36,7 @@ function Layout(props: RouteSectionProps) {
         {props.children}
       </Dynamic>
       <ContextMenuHost />
+      <Shortcuts />
     </>
   );
 }

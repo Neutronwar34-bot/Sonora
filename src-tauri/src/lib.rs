@@ -4,9 +4,11 @@ mod downloads;
 mod error;
 mod events;
 pub mod ipc;
+mod media;
 pub mod perf;
 mod player;
 mod protocols;
+mod shortcuts;
 mod state;
 
 use sonora_common::paths::AppPaths;
@@ -54,6 +56,7 @@ fn open_database(handle: tauri::AppHandle, path: Option<std::path::PathBuf>) {
             Ok((db, settings)) => {
                 state.apply_locale(&settings);
                 state.apply_storage(&settings);
+                shortcuts::apply(&handle, &settings.shortcuts);
                 if let Ok(mut current) = state.settings.lock() {
                     *current = settings;
                 }
@@ -100,6 +103,7 @@ pub fn run() {
 
     let result = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .manage(AppState::new(init.as_ref().map(|(paths, _)| paths)))
         .register_asynchronous_uri_scheme_protocol("sonora", |ctx, request, responder| {
             let state = ctx.app_handle().state::<AppState>();
@@ -134,6 +138,7 @@ pub fn run() {
                 Err(e) => tracing::error!("audio engine unavailable: {e}"),
             }
             open_database(app.handle().clone(), db_path);
+            media::start(app.handle());
             let downloader = downloads::Downloader::new(app.handle().clone());
             downloader.start();
             app.manage(downloader);

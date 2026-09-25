@@ -129,7 +129,11 @@ pub struct Player {
     position_channel: Mutex<Option<Channel<PositionUpdate>>>,
     /// Id pinned in the audio cache (the current track).
     pinned: Mutex<Option<String>>,
+    /// In-process observers of state changes (OS media session).
+    observers: Mutex<Vec<StateObserver>>,
 }
+
+type StateObserver = Box<dyn Fn(&PlayerStateView) + Send + Sync>;
 
 fn lock(m: &Mutex<Inner>) -> std::sync::MutexGuard<'_, Inner> {
     // A panic while holding the lock leaves plain data behind: keep going.
@@ -172,6 +176,7 @@ impl Player {
             app,
             position_channel: Mutex::new(None),
             pinned: Mutex::new(None),
+            observers: Mutex::default(),
         });
         player.engine.set_volume(0.8);
         let weak = Arc::downgrade(&player);
@@ -244,8 +249,24 @@ impl Player {
         Self::queue_view(&lock(&self.inner), offset, limit.min(500))
     }
 
-    fn emit_state(&self) {
+    /// Calls `f` with every new state (from the thread that changed it: keep it quick).
+    pub fn observe(&self, f: impl Fn(&PlayerStateView) + Send + Sync + 'static) {
+        self.observers
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(Box::new(f));
+    }
+
+    pub(crate) fn emit_state(&self) {
         let view = self.state();
+        for f in self
+            .observers
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .iter()
+        {
+            f(&view);
+        }
         if let Err(e) = PlayerStateChanged(view).emit(&self.app) {
             tracing::debug!("cannot emit player state: {e}");
         }

@@ -1,10 +1,16 @@
-//! Sonora `integrations` crate. See `docs/specs/` for its specification.
+//! Integrations (see `docs/specs/integrations.md`). Phase 1: the operating
+//! system's media session (SMTC on Windows, MPRIS on Linux, Now Playing on
+//! macOS) through `souvlaki`.
+
+pub mod media;
 
 /// Errors produced by this crate.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error(transparent)]
     Common(#[from] sonora_common::Error),
+    #[error("media controls: {0}")]
+    Media(String),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
