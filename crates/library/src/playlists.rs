@@ -1,0 +1,597 @@
+//! Local playlists. Item order uses a fractional index: moving an item is one
+//! `UPDATE` to the midpoint of its new neighbours; when gaps get too small
+//! (< 1e-9) the playlist is renumbered.
+
+use std::collections::hash_map::RandomState;
+use std::hash::{BuildHasher, Hasher};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use rusqlite::{Connection, OptionalExtension, Transaction};
+use serde::{Deserialize, Serialize};
+use sonora_common::Track;
+use sonora_common::cache::unix_now;
+use specta::Type;
+
+use crate::search::{TRACK_COLUMNS, track_from_row};
+use crate::tracks::upsert_tracks;
+use crate::{Error, Result};
+
+const MIN_GAP: f64 = 1e-9;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+pub struct PlaylistInfo {
+    pub id: String,
+    pub name: String,
+    pub description: Option<String>,
+    /// Custom cover file (absolute path), if any.
+    pub cover_path: Option<String>,
+    /// Thumbnail of the first track, used when there is no custom cover.
+    pub thumb_url: Option<String>,
+    pub pinned: bool,
+    pub track_count: u32,
+    pub duration_ms: u64,
+    pub remote_ytm_id: Option<String>,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+pub struct PlaylistItem {
+    pub item_id: i64,
+    pub track: Track,
+    pub added_at: i64,
+}
+
+/// Random UUID v4 string (no external crate: `RandomState` is seeded by the OS).
+pub fn new_id() -> String {
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos() as u64);
+    let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+    let half = |salt: u64| {
+        let mut h = RandomState::new().build_hasher();
+        h.write_u64(nanos);
+        h.write_u64(n);
+        h.write_u64(salt);
+        h.finish()
+    };
+    let (a, b) = (half(1), half(2));
+    let b = (b & 0x3fff_ffff_ffff_ffff) | 0x8000_0000_0000_0000; // variant 10xx
+    let a = (a & 0xffff_ffff_ffff_0fff) | 0x0000_0000_0000_4000; // version 4
+    format!(
+        "{:08x}-{:04x}-{:04x}-{:04x}-{:012x}",
+        a >> 32,
+        (a >> 16) & 0xffff,
+        a & 0xffff,
+        b >> 48,
+        b & 0xffff_ffff_ffff
+    )
+}
+
+const INFO_SQL: &str = "SELECT p.id, p.name, p.description, p.cover_path,
+       (SELECT t.thumb_url FROM playlist_items i JOIN tracks t ON t.id = i.track_id
+         WHERE i.playlist_id = p.id AND t.thumb_url IS NOT NULL ORDER BY i.position LIMIT 1),
+       p.pinned,
+       (SELECT count(*) FROM playlist_items i WHERE i.playlist_id = p.id),
+       (SELECT coalesce(sum(t.duration_ms), 0) FROM playlist_items i
+          JOIN tracks t ON t.id = i.track_id WHERE i.playlist_id = p.id),
+       p.remote_ytm_id, p.created_at, p.updated_at
+  FROM playlists p";
+
+fn info_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<PlaylistInfo> {
+    Ok(PlaylistInfo {
+        id: r.get(0)?,
+        name: r.get(1)?,
+        description: r.get(2)?,
+        cover_path: r.get(3)?,
+        thumb_url: r.get(4)?,
+        pinned: r.get(5)?,
+        track_count: r.get(6)?,
+        duration_ms: r.get::<_, i64>(7)? as u64,
+        remote_ytm_id: r.get(8)?,
+        created_at: r.get(9)?,
+        updated_at: r.get(10)?,
+    })
+}
+
+/// All playlists in sidebar order (pinned first).
+pub fn list(conn: &Connection) -> Result<Vec<PlaylistInfo>> {
+    let sql = format!("{INFO_SQL} ORDER BY p.pinned DESC, p.position");
+    let mut stmt = conn.prepare_cached(&sql)?;
+    let rows = stmt.query_map([], info_from_row)?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
+pub fn get(conn: &Connection, id: &str) -> Result<Option<PlaylistInfo>> {
+    let sql = format!("{INFO_SQL} WHERE p.id = ?1");
+    Ok(conn
+        .prepare_cached(&sql)?
+        .query_row([id], info_from_row)
+        .optional()?)
+}
+
+fn exists(tx: &Connection, id: &str) -> Result<()> {
+    let found = tx
+        .prepare_cached("SELECT 1 FROM playlists WHERE id = ?1")?
+        .query_row([id], |_| Ok(()))
+        .optional()?;
+    found.ok_or_else(|| Error::Other(format!("playlist {id} not found")))
+}
+
+fn touch(tx: &Connection, id: &str) -> Result<()> {
+    tx.prepare_cached("UPDATE playlists SET updated_at = ?2 WHERE id = ?1")?
+        .execute((id, unix_now()))?;
+    Ok(())
+}
+
+/// Creates an empty playlist at the end of the sidebar and returns its id.
+pub fn create(conn: &Connection, name: &str, description: Option<&str>) -> Result<String> {
+    let id = new_id();
+    let now = unix_now();
+    conn.prepare_cached(
+        "INSERT INTO playlists (id, name, description, position, created_at, updated_at)
+         VALUES (?1, ?2, ?3, (SELECT coalesce(max(position), 0) + 1 FROM playlists), ?4, ?4)",
+    )?
+    .execute((&id, name.trim(), description, now))?;
+    Ok(id)
+}
+
+/// Changes name and/or description. An empty description clears it.
+pub fn update(
+    conn: &Connection,
+    id: &str,
+    name: Option<&str>,
+    description: Option<&str>,
+) -> Result<()> {
+    exists(conn, id)?;
+    if let Some(n) = name.map(str::trim).filter(|n| !n.is_empty()) {
+        conn.prepare_cached("UPDATE playlists SET name = ?2 WHERE id = ?1")?
+            .execute((id, n))?;
+    }
+    if let Some(d) = description {
+        let d = Some(d.trim()).filter(|d| !d.is_empty());
+        conn.prepare_cached("UPDATE playlists SET description = ?2 WHERE id = ?1")?
+            .execute((id, d))?;
+    }
+    touch(conn, id)
+}
+
+pub fn set_cover(conn: &Connection, id: &str, path: Option<&str>) -> Result<()> {
+    exists(conn, id)?;
+    conn.prepare_cached("UPDATE playlists SET cover_path = ?2 WHERE id = ?1")?
+        .execute((id, path))?;
+    touch(conn, id)
+}
+
+pub fn set_pinned(conn: &Connection, id: &str, pinned: bool) -> Result<()> {
+    conn.prepare_cached("UPDATE playlists SET pinned = ?2 WHERE id = ?1")?
+        .execute((id, pinned))?;
+    Ok(())
+}
+
+pub fn delete(conn: &Connection, id: &str) -> Result<()> {
+    conn.prepare_cached("DELETE FROM playlists WHERE id = ?1")?
+        .execute([id])?;
+    Ok(())
+}
+
+/// Copies a playlist (items included) right after the original.
+pub fn duplicate(conn: &mut Connection, id: &str, name: &str) -> Result<String> {
+    let tx = conn.transaction()?;
+    exists(&tx, id)?;
+    let new = new_id();
+    let now = unix_now();
+    tx.execute(
+        "INSERT INTO playlists (id, name, description, cover_path, position, created_at, updated_at)
+         SELECT ?2, ?3, description, cover_path,
+                position + (coalesce((SELECT min(q.position) FROM playlists q
+                                       WHERE q.position > p.position), position + 1)
+                            - position) / 2,
+                ?4, ?4
+           FROM playlists p WHERE id = ?1",
+        (id, &new, name, now),
+    )?;
+    tx.execute(
+        "INSERT INTO playlist_items (playlist_id, track_id, position, added_at)
+         SELECT ?2, track_id, position, ?3 FROM playlist_items WHERE playlist_id = ?1",
+        (id, &new, now),
+    )?;
+    tx.commit()?;
+    Ok(new)
+}
+
+/// Moves a playlist in the sidebar between `prev` and `next` (either may be `None`).
+pub fn move_playlist(
+    conn: &mut Connection,
+    id: &str,
+    prev: Option<&str>,
+    next: Option<&str>,
+) -> Result<()> {
+    let tx = conn.transaction()?;
+    let pos = |pid: Option<&str>| -> Result<Option<f64>> {
+        let Some(pid) = pid else { return Ok(None) };
+        Ok(tx
+            .prepare_cached("SELECT position FROM playlists WHERE id = ?1")?
+            .query_row([pid], |r| r.get(0))
+            .optional()?)
+    };
+    let (mut lo, mut hi) = (pos(prev)?, pos(next)?);
+    if gap_too_small(lo, hi) {
+        renumber(
+            &tx,
+            "SELECT rowid FROM playlists ORDER BY position, rowid",
+            (),
+            "UPDATE playlists SET position = ?2 WHERE rowid = ?1",
+        )?;
+        (lo, hi) = (pos(prev)?, pos(next)?);
+    }
+    tx.prepare_cached("UPDATE playlists SET position = ?2 WHERE id = ?1")?
+        .execute((id, between(lo, hi, 1, 0)))?;
+    tx.commit()?;
+    Ok(())
+}
+
+fn gap_too_small(lo: Option<f64>, hi: Option<f64>) -> bool {
+    matches!((lo, hi), (Some(a), Some(b)) if (b - a) < MIN_GAP * 2.0)
+}
+
+/// Position `j` (0-based) of `n` evenly spaced values strictly between `lo` and `hi`.
+fn between(lo: Option<f64>, hi: Option<f64>, n: usize, j: usize) -> f64 {
+    let step = |a: f64, b: f64| (b - a) / (n as f64 + 1.0);
+    match (lo, hi) {
+        (Some(a), Some(b)) => a + step(a, b) * (j as f64 + 1.0),
+        (Some(a), None) => a + j as f64 + 1.0,
+        (None, Some(b)) => b - (n - j) as f64,
+        (None, None) => j as f64 + 1.0,
+    }
+}
+
+/// Rewrites positions as 1, 2, 3… in the current order (read first, then
+/// update: an `UPDATE` with a correlated subquery would see its own writes).
+fn renumber<P: rusqlite::Params>(
+    tx: &Connection,
+    select: &str,
+    params: P,
+    update: &str,
+) -> Result<()> {
+    let ids: Vec<i64> = tx
+        .prepare(select)?
+        .query_map(params, |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut stmt = tx.prepare_cached(update)?;
+    for (i, id) in ids.iter().enumerate() {
+        stmt.execute((id, i as f64 + 1.0))?;
+    }
+    Ok(())
+}
+
+fn renumber_items(tx: &Transaction<'_>, playlist: &str) -> Result<()> {
+    renumber(
+        tx,
+        "SELECT id FROM playlist_items WHERE playlist_id = ?1 ORDER BY position, id",
+        [playlist],
+        "UPDATE playlist_items SET position = ?2 WHERE id = ?1",
+    )
+}
+
+fn item_position(tx: &Transaction<'_>, playlist: &str, item: Option<i64>) -> Result<Option<f64>> {
+    let Some(item) = item else { return Ok(None) };
+    Ok(tx
+        .prepare_cached("SELECT position FROM playlist_items WHERE playlist_id = ?1 AND id = ?2")?
+        .query_row((playlist, item), |r| r.get(0))
+        .optional()?)
+}
+
+/// Neighbour positions around display index `index` (insert before it).
+fn neighbours_at(
+    tx: &Transaction<'_>,
+    playlist: &str,
+    index: u32,
+) -> Result<(Option<f64>, Option<f64>)> {
+    let mut stmt = tx.prepare_cached(
+        "SELECT position FROM playlist_items WHERE playlist_id = ?1
+         ORDER BY position LIMIT 2 OFFSET ?2",
+    )?;
+    let offset = i64::from(index) - 1;
+    if offset < 0 {
+        let first: Option<f64> = stmt.query_row((playlist, 0), |r| r.get(0)).optional()?;
+        return Ok((None, first));
+    }
+    let rows: Vec<f64> = stmt
+        .query_map((playlist, offset), |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok((rows.first().copied(), rows.get(1).copied()))
+}
+
+/// Adds `tracks` at display `index` (or at the end) and returns how many were added.
+pub fn add_items(
+    conn: &mut Connection,
+    playlist: &str,
+    tracks: &[Track],
+    index: Option<u32>,
+) -> Result<u32> {
+    if tracks.is_empty() {
+        return Ok(0);
+    }
+    upsert_tracks(conn, tracks)?;
+    let tx = conn.transaction()?;
+    exists(&tx, playlist)?;
+    let bounds = |tx: &Transaction<'_>| -> Result<(Option<f64>, Option<f64>)> {
+        match index {
+            Some(i) => neighbours_at(tx, playlist, i),
+            None => Ok((
+                tx.prepare_cached(
+                    "SELECT max(position) FROM playlist_items WHERE playlist_id = ?1",
+                )?
+                .query_row([playlist], |r| r.get(0))?,
+                None,
+            )),
+        }
+    };
+    let (mut lo, mut hi) = bounds(&tx)?;
+    if let (Some(a), Some(b)) = (lo, hi)
+        && (b - a) / (tracks.len() as f64 + 1.0) < MIN_GAP
+    {
+        renumber_items(&tx, playlist)?;
+        (lo, hi) = bounds(&tx)?;
+    }
+    let now = unix_now();
+    {
+        let mut insert = tx.prepare_cached(
+            "INSERT INTO playlist_items (playlist_id, track_id, position, added_at)
+             VALUES (?1, ?2, ?3, ?4)",
+        )?;
+        for (j, t) in tracks.iter().enumerate() {
+            insert.execute((playlist, &t.video_id, between(lo, hi, tracks.len(), j), now))?;
+        }
+    }
+    touch(&tx, playlist)?;
+    tx.commit()?;
+    Ok(tracks.len() as u32)
+}
+
+pub fn remove_items(conn: &mut Connection, playlist: &str, item_ids: &[i64]) -> Result<()> {
+    let tx = conn.transaction()?;
+    {
+        let mut del =
+            tx.prepare_cached("DELETE FROM playlist_items WHERE playlist_id = ?1 AND id = ?2")?;
+        for id in item_ids {
+            del.execute((playlist, id))?;
+        }
+    }
+    touch(&tx, playlist)?;
+    tx.commit()?;
+    Ok(())
+}
+
+/// Moves `item` between the items `prev` and `next` (either may be `None`
+/// for the start/end). One `UPDATE`, unless the playlist needs renumbering.
+pub fn move_item(
+    conn: &mut Connection,
+    playlist: &str,
+    item: i64,
+    prev: Option<i64>,
+    next: Option<i64>,
+) -> Result<()> {
+    let tx = conn.transaction()?;
+    let (mut lo, mut hi) = (
+        item_position(&tx, playlist, prev)?,
+        item_position(&tx, playlist, next)?,
+    );
+    if gap_too_small(lo, hi) {
+        renumber_items(&tx, playlist)?;
+        (lo, hi) = (
+            item_position(&tx, playlist, prev)?,
+            item_position(&tx, playlist, next)?,
+        );
+    }
+    tx.prepare_cached(
+        "UPDATE playlist_items SET position = ?3 WHERE playlist_id = ?1 AND id = ?2",
+    )?
+    .execute((playlist, item, between(lo, hi, 1, 0)))?;
+    touch(&tx, playlist)?;
+    tx.commit()?;
+    Ok(())
+}
+
+pub fn items_range(
+    conn: &Connection,
+    playlist: &str,
+    offset: u32,
+    limit: u32,
+) -> Result<Vec<PlaylistItem>> {
+    let sql = format!(
+        "SELECT {TRACK_COLUMNS}, i.id, i.added_at FROM playlist_items i
+         JOIN tracks t ON t.id = i.track_id
+         WHERE i.playlist_id = ?1
+         ORDER BY i.position
+         LIMIT ?2 OFFSET ?3"
+    );
+    let mut stmt = conn.prepare_cached(&sql)?;
+    let rows = stmt.query_map((playlist, limit.min(1000), offset), |r| {
+        Ok(PlaylistItem {
+            track: track_from_row(r)?,
+            item_id: r.get(11)?,
+            added_at: r.get(12)?,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
+/// The local copy of a remote playlist, if it was saved before.
+pub fn find_by_remote(conn: &Connection, remote_ytm_id: &str) -> Result<Option<String>> {
+    Ok(conn
+        .prepare_cached("SELECT id FROM playlists WHERE remote_ytm_id = ?1")?
+        .query_row([remote_ytm_id], |r| r.get(0))
+        .optional()?)
+}
+
+/// Saves a remote playlist as a local one linked by `remote_ytm_id`.
+pub fn import_remote(
+    conn: &mut Connection,
+    remote_ytm_id: &str,
+    name: &str,
+    description: Option<&str>,
+    tracks: &[Track],
+) -> Result<String> {
+    if let Some(id) = find_by_remote(conn, remote_ytm_id)? {
+        return Ok(id);
+    }
+    let id = create(conn, name, description)?;
+    conn.prepare_cached("UPDATE playlists SET remote_ytm_id = ?2 WHERE id = ?1")?
+        .execute((&id, remote_ytm_id))?;
+    add_items(conn, &id, tracks, None)?;
+    Ok(id)
+}
+
+#[cfg(test)]
+mod tests {
+    use sonora_common::{ArtistRef, TrackKind};
+
+    use super::*;
+    use crate::Database;
+
+    fn track(id: &str) -> Track {
+        Track {
+            video_id: id.into(),
+            title: id.to_uppercase(),
+            artists: vec![ArtistRef {
+                id: None,
+                name: "A".into(),
+            }],
+            album: None,
+            duration_ms: Some(1000),
+            thumbnail: None,
+            explicit: false,
+            kind: TrackKind::Song,
+            year: None,
+        }
+    }
+
+    fn order(c: &Connection, pl: &str) -> Vec<String> {
+        items_range(c, pl, 0, 100)
+            .unwrap()
+            .into_iter()
+            .map(|i| i.track.video_id)
+            .collect()
+    }
+
+    fn open() -> (tempfile::TempDir, Database) {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Database::open(&dir.path().join("sonora.db")).unwrap();
+        (dir, db)
+    }
+
+    #[test]
+    fn ids_look_like_uuids_and_differ() {
+        let a = new_id();
+        assert_eq!(a.len(), 36);
+        assert_eq!(&a[14..15], "4");
+        assert_ne!(a, new_id());
+    }
+
+    #[test]
+    fn add_insert_move_remove() {
+        let (_d, db) = open();
+        db.write_blocking(|c| {
+            let pl = create(c, " Mix ", None)?;
+            add_items(c, &pl, &[track("a"), track("b"), track("c")], None)?;
+            add_items(c, &pl, &[track("x"), track("y")], Some(1))?;
+            assert_eq!(order(c, &pl), ["a", "x", "y", "b", "c"]);
+            add_items(c, &pl, &[track("z")], Some(0))?;
+            assert_eq!(order(c, &pl), ["z", "a", "x", "y", "b", "c"]);
+
+            let items = items_range(c, &pl, 0, 100)?;
+            let id = |v: &str| {
+                items
+                    .iter()
+                    .find(|i| i.track.video_id == v)
+                    .unwrap()
+                    .item_id
+            };
+            // Move "c" between "z" and "a", then "z" to the end.
+            move_item(c, &pl, id("c"), Some(id("z")), Some(id("a")))?;
+            move_item(c, &pl, id("z"), Some(id("b")), None)?;
+            assert_eq!(order(c, &pl), ["c", "a", "x", "y", "b", "z"]);
+
+            remove_items(c, &pl, &[id("x"), id("y")])?;
+            assert_eq!(order(c, &pl), ["c", "a", "b", "z"]);
+            let info = get(c, &pl)?.unwrap();
+            assert_eq!(
+                (info.name.as_str(), info.track_count, info.duration_ms),
+                ("Mix", 4, 4000)
+            );
+            Ok(())
+        })
+        .unwrap();
+    }
+
+    #[test]
+    fn repeated_moves_renumber_when_gaps_vanish() {
+        let (_d, db) = open();
+        db.write_blocking(|c| {
+            let pl = create(c, "P", None)?;
+            add_items(c, &pl, &[track("a"), track("b"), track("c")], None)?;
+            let items = items_range(c, &pl, 0, 10)?;
+            let (a, b, cc) = (items[0].item_id, items[1].item_id, items[2].item_id);
+            // Halving the gap 100 times would underflow without renumbering.
+            for i in 0..100 {
+                if i % 2 == 0 {
+                    move_item(c, &pl, cc, Some(a), Some(b))?;
+                } else {
+                    move_item(c, &pl, b, Some(a), Some(cc))?;
+                }
+            }
+            let got = order(c, &pl);
+            assert_eq!(got.len(), 3);
+            assert_eq!(got[0], "a");
+            assert_eq!(got, ["a", "b", "c"]);
+            Ok(())
+        })
+        .unwrap();
+    }
+
+    #[test]
+    fn rename_describe_duplicate_delete_and_sidebar_order() {
+        let (_d, db) = open();
+        db.write_blocking(|c| {
+            let one = create(c, "One", None)?;
+            let two = create(c, "Two", None)?;
+            add_items(c, &one, &[track("a")], None)?;
+            update(c, &one, Some("Uno"), Some("desc"))?;
+            let copy = duplicate(c, &one, "Uno (copia)")?;
+            let names: Vec<String> = list(c)?.into_iter().map(|p| p.name).collect();
+            assert_eq!(names, ["Uno", "Uno (copia)", "Two"]);
+            assert_eq!(get(c, &copy)?.unwrap().track_count, 1);
+            assert_eq!(get(c, &copy)?.unwrap().description.as_deref(), Some("desc"));
+            update(c, &one, None, Some(""))?;
+            assert_eq!(get(c, &one)?.unwrap().description, None);
+
+            move_playlist(c, &two, None, Some(&one))?;
+            let names: Vec<String> = list(c)?.into_iter().map(|p| p.name).collect();
+            assert_eq!(names, ["Two", "Uno", "Uno (copia)"]);
+
+            set_pinned(c, &copy, true)?;
+            assert_eq!(list(c)?[0].id, copy);
+            delete(c, &one)?;
+            assert!(get(c, &one)?.is_none());
+            assert_eq!(list(c)?.len(), 2);
+            Ok(())
+        })
+        .unwrap();
+    }
+
+    #[test]
+    fn importing_a_remote_playlist_is_idempotent() {
+        let (_d, db) = open();
+        db.write_blocking(|c| {
+            let id = import_remote(c, "PL1", "Remote", None, &[track("a"), track("b")])?;
+            assert_eq!(import_remote(c, "PL1", "Remote", None, &[])?, id);
+            assert_eq!(get(c, &id)?.unwrap().remote_ytm_id.as_deref(), Some("PL1"));
+            assert_eq!(order(c, &id), ["a", "b"]);
+            Ok(())
+        })
+        .unwrap();
+    }
+}

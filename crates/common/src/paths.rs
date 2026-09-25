@@ -51,6 +51,11 @@ impl AppPaths {
         self.cache.join("img")
     }
 
+    /// Custom playlist covers chosen by the user.
+    pub fn covers(&self) -> PathBuf {
+        self.data.join("covers")
+    }
+
     pub fn tools(&self) -> PathBuf {
         self.data.join("tools")
     }
@@ -63,6 +68,7 @@ impl AppPaths {
             &self.logs(),
             &self.audio_cache(),
             &self.image_cache(),
+            &self.covers(),
         ] {
             std::fs::create_dir_all(dir)?;
         }

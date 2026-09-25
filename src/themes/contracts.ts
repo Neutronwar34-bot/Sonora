@@ -75,6 +75,8 @@ export interface SlotProps {
     onPlay: () => void;
     onSelect: (e: MouseEvent) => void;
     onContextMenu: (e: MouseEvent) => void;
+    /** Toggles "liked" (the heart shows `track.liked`). */
+    onLike?: () => void;
   };
   TrackListHeader: { columns: string[] };
   CoverArt: { url: string | null; size: number; alt: string };

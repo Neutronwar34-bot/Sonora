@@ -24,7 +24,14 @@ export function normalizedSize(cssPx: number, dpr = globalThis.devicePixelRatio 
 /** Local URL for a remote thumbnail at `cssPx` CSS pixels. */
 export function imgUrl(url: string | null | undefined, cssPx: number): string | undefined {
   if (!url) return undefined;
+  // Already local (e.g. a custom playlist cover): serve as is.
+  if (url.startsWith(BASE)) return url;
   return `${BASE}img/${encodeUrl(url)}?s=${normalizedSize(cssPx)}`;
+}
+
+/** Custom playlist cover stored by Sonora (`cover_path` file name). */
+export function coverUrl(name: string | null | undefined): string | null {
+  return name ? `${BASE}cover/${encodeURIComponent(name)}` : null;
 }
 
 /** Blurred 64 px background for color fields (never CSS blur on large areas). */

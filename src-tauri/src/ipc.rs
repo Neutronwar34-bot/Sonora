@@ -6,7 +6,7 @@ use std::path::Path;
 use tauri_specta::{Builder, collect_commands, collect_events};
 
 use crate::commands::{app, catalog, library, player, settings, tools};
-use crate::events::SettingsChanged;
+use crate::events::{LibraryChanged, SettingsChanged};
 use crate::player::{PlayerStateChanged, QueueChanged};
 
 /// Bindings file, relative to the `src-tauri` crate root.
@@ -49,15 +49,38 @@ pub fn builder() -> Builder<tauri::Wry> {
             player::queue_move,
             player::queue_clear,
             library::lib_search,
+            library::lib_liked_ids,
+            library::lib_set_liked,
+            library::lib_tracks_count,
+            library::lib_tracks_range,
+            library::lib_recent_plays,
             library::lib_album_set_saved,
             library::lib_album_is_saved,
+            library::lib_saved_albums,
             library::lib_artist_set_followed,
-            library::lib_artist_is_followed
+            library::lib_artist_is_followed,
+            library::lib_followed_artists,
+            library::lib_playlists,
+            library::lib_playlist_get,
+            library::lib_playlist_create,
+            library::lib_playlist_update,
+            library::lib_playlist_set_cover,
+            library::lib_playlist_set_pinned,
+            library::lib_playlist_delete,
+            library::lib_playlist_duplicate,
+            library::lib_playlist_move,
+            library::lib_playlist_items,
+            library::lib_playlist_add,
+            library::lib_playlist_remove,
+            library::lib_playlist_move_item,
+            library::lib_playlist_import_remote,
+            library::lib_playlist_find_remote
         ])
         .events(collect_events![
             SettingsChanged,
             PlayerStateChanged,
-            QueueChanged
+            QueueChanged,
+            LibraryChanged
         ])
         // Millisecond timestamps and durations fit in f64 without precision loss (< 2^53).
         .dangerously_cast_bigints_to_number()

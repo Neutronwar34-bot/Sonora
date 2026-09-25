@@ -1,7 +1,7 @@
-// Remote playlist page: header with play/shuffle/radio and a paginated list.
-// (Local playlists arrive with the library in T1.8.)
-import { useParams } from "@solidjs/router";
-import { createResource, createSignal, Show } from "solid-js";
+// Playlist page: local playlists (UUID ids) or remote YouTube Music ones, which
+// can be saved to the library as a local copy.
+import { useNavigate, useParams } from "@solidjs/router";
+import { createResource, createSignal, Match, Show, Switch } from "solid-js";
 import { createStore } from "solid-js/store";
 import { Dynamic } from "solid-js/web";
 import TrackList from "../components/TrackList";
@@ -9,8 +9,11 @@ import { playInOrder, playShuffled, startRadio } from "../hooks/trackActions";
 import { t } from "../i18n";
 import { ipc, type PlayContext, type Playlist, type Track } from "../ipc";
 import { formatLongDuration } from "../lib/format";
+import { isLocalPlaylistId } from "../stores/library";
+import { showToast } from "../stores/ui";
 import { slot } from "../themes/registry";
 import { LoadError, LoadingPage } from "./LoadError";
+import LocalPlaylist from "./LocalPlaylist";
 
 /** Upper bound when loading every page before playing. */
 const MAX_TRACKS = 5000;
@@ -48,6 +51,31 @@ function PlaylistPage(p: { playlist: Playlist }) {
   const loadAll = async () => {
     while (list.continuation && list.tracks.length < MAX_TRACKS && (await loadMore())) {
       // keep going
+    }
+  };
+
+  const navigate = useNavigate();
+  const [savedId, { mutate: setSavedId }] = createResource(
+    () => pl().id,
+    (id) => ipc.libPlaylistFindRemote(id).catch(() => null),
+  );
+  const [saving, setSaving] = createSignal(false);
+  const save = async () => {
+    setSaving(true);
+    try {
+      await loadAll();
+      const id = await ipc.libPlaylistImportRemote(
+        pl().id,
+        pl().title,
+        pl().description,
+        list.tracks,
+      );
+      setSavedId(id);
+      showToast(t("playlist.savedCopy", { name: pl().title }), "success");
+    } catch {
+      showToast(t("errors.saveFailed"), "error");
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -98,6 +126,20 @@ function PlaylistPage(p: { playlist: Playlist }) {
         >
           {t("page.radio")}
         </Dynamic>
+        <Show
+          when={savedId()}
+          fallback={
+            <Dynamic component={slot("Button")} disabled={saving()} onClick={() => void save()}>
+              {t("page.save")}
+            </Dynamic>
+          }
+        >
+          {(id) => (
+            <Dynamic component={slot("Button")} onClick={() => navigate(`/playlist/${id()}`)}>
+              {t("page.saved")}
+            </Dynamic>
+          )}
+        </Show>
       </Dynamic>
 
       <Show when={pl().description}>
@@ -121,19 +163,32 @@ function PlaylistPage(p: { playlist: Playlist }) {
   );
 }
 
+function RemotePlaylist(p: { id: string }) {
+  const [playlist, { refetch }] = createResource(() => p.id, ipc.ytmPlaylist);
+  return (
+    <Show
+      when={!playlist.error}
+      fallback={<LoadError title={t("view.playlist")} onRetry={() => void refetch()} />}
+    >
+      <Show when={playlist()} keyed fallback={<LoadingPage title={t("view.playlist")} />}>
+        {(pl) => <PlaylistPage playlist={pl} />}
+      </Show>
+    </Show>
+  );
+}
+
 export default function PlaylistView() {
   const params = useParams<{ id: string }>();
-  const [playlist, { refetch }] = createResource(() => params.id, ipc.ytmPlaylist);
   return (
     <section data-ui="view" data-view="playlist">
-      <Show
-        when={!playlist.error}
-        fallback={<LoadError title={t("view.playlist")} onRetry={() => void refetch()} />}
-      >
-        <Show when={playlist()} keyed fallback={<LoadingPage title={t("view.playlist")} />}>
-          {(pl) => <PlaylistPage playlist={pl} />}
-        </Show>
-      </Show>
+      <Switch>
+        <Match when={isLocalPlaylistId(params.id) && params.id} keyed>
+          {(id) => <LocalPlaylist id={id} />}
+        </Match>
+        <Match when={params.id} keyed>
+          {(id) => <RemotePlaylist id={id} />}
+        </Match>
+      </Switch>
     </section>
   );
 }

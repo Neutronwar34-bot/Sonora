@@ -1,6 +1,7 @@
 // Headless track actions shared by every view and theme (play, queue, menus).
 import { t } from "../i18n";
 import { ipc, type PlayContext, type Track, type WatchSeed } from "../ipc";
+import { addToPlaylist, createPlaylist, isLiked, library, setLiked } from "../stores/library";
 import { type MenuItem, openContextMenu, showToast } from "../stores/ui";
 
 /** Tracks per IPC call (the backend rejects more than 500). */
@@ -91,15 +92,59 @@ export interface MenuContext {
   extra?: MenuItem[];
 }
 
+/** Second-level menu: pick a playlist (or create one) for `tracks`. */
+export function openPlaylistPicker(at: { clientX: number; clientY: number }, tracks: Track[]) {
+  const items: MenuItem[] = [
+    {
+      id: "new-playlist",
+      label: t("playlist.new"),
+      run: async () => {
+        const info = await createPlaylist(defaultPlaylistName(), tracks);
+        showToast(t("playlist.added", { count: tracks.length, name: info.name }), "success");
+      },
+    },
+    ...library.playlists.map((p) => ({
+      id: `pl-${p.id}`,
+      label: p.name,
+      run: () => void addToPlaylist(p, tracks),
+    })),
+  ];
+  openContextMenu(new MouseEvent("contextmenu", at), items);
+}
+
+/** "Mi playlist n.º 3": the first number not taken yet. */
+export function defaultPlaylistName(): string {
+  const taken = new Set(library.playlists.map((p) => p.name));
+  for (let n = library.playlists.length + 1; ; n++) {
+    const name = t("playlist.defaultName", { n });
+    if (!taken.has(name)) return name;
+  }
+}
+
 /** Context menu for one or more tracks (selection-aware). */
 export function openTrackMenu(e: MouseEvent, tracks: Track[], ctx: MenuContext) {
   const first = tracks[0];
   if (!first) return;
   const single = tracks.length === 1;
   const artist = first.artists.find((a) => a.id);
+  const allLiked = tracks.every((x) => isLiked(x.video_id));
+  const at = { clientX: e.clientX, clientY: e.clientY };
   const items: MenuItem[] = [
     { id: "play-next", label: t("menu.playNext"), run: () => void playNext(tracks) },
     { id: "add-queue", label: t("menu.addToQueue"), run: () => void addToQueue(tracks) },
+    {
+      id: "add-playlist",
+      label: t("menu.addToPlaylist"),
+      // After this menu closes, open the picker where it was.
+      run: () => queueMicrotask(() => openPlaylistPicker(at, tracks)),
+    },
+    {
+      id: "like",
+      label: t(allLiked ? "menu.unlike" : "menu.like"),
+      run: () => {
+        for (const x of tracks) void setLiked(x, !allLiked);
+      },
+    },
     {
       id: "start-radio",
       label: t("menu.startRadio"),
@@ -144,4 +189,25 @@ export function readDraggedTracks(e: DragEvent): Track[] | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * Plays a list loaded by ranges starting at `index`: fetches a window of up to
+ * 500 rows around it (the queue takes at most that per call). `mode`: "row"
+ * keeps the shuffle setting (double-click), "ordered" is the Play button and
+ * "shuffle" the Shuffle button.
+ */
+export async function playFromSlice(
+  context: PlayContext,
+  slice: (from: number, to: number) => Promise<Track[]>,
+  count: number,
+  index: number,
+  mode: "row" | "ordered" | "shuffle" = "row",
+) {
+  const from = mode === "row" ? Math.max(0, index - 100) : 0;
+  const tracks = await slice(from, Math.min(count, from + CHUNK));
+  if (tracks.length === 0) return;
+  if (mode === "shuffle") return playShuffled(context, tracks);
+  if (mode === "ordered") return playInOrder(context, tracks);
+  await playTracks(context, tracks, Math.min(index - from, tracks.length - 1));
 }

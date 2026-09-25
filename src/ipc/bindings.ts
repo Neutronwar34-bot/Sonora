@@ -67,16 +67,65 @@ export const commands = {
 	queueClear: () => __TAURI_INVOKE<void>("queue_clear"),
 	/**  Instant local search (FTS5) over the library, best matches first. */
 	libSearch: (query: string, limit: number) => typedError<Track[], AppError>(__TAURI_INVOKE("lib_search", { query, limit })),
+	libLikedIds: () => typedError<string[], AppError>(__TAURI_INVOKE("lib_liked_ids")),
+	libSetLiked: (track: Track, liked: boolean) => typedError<null, AppError>(__TAURI_INVOKE("lib_set_liked", { track, liked })),
+	libTracksCount: (filter: TrackFilter) => typedError<number, AppError>(__TAURI_INVOKE("lib_tracks_count", { filter })),
+	/**  Rows `offset..offset + limit` of the filtered library (for virtualized lists). */
+	libTracksRange: (filter: TrackFilter, sort: TrackSort, offset: number, limit: number) => typedError<Track[], AppError>(__TAURI_INVOKE("lib_tracks_range", { filter, sort, offset, limit })),
+	libRecentPlays: (offset: number, limit: number) => typedError<PlayEntry[], AppError>(__TAURI_INVOKE("lib_recent_plays", { offset, limit })),
 	/**  Saves or un-saves an album in the library. */
 	libAlbumSetSaved: (album: AlbumSummary, playlistId: string | null, saved: boolean) => typedError<null, AppError>(__TAURI_INVOKE("lib_album_set_saved", { album, playlistId, saved })),
 	libAlbumIsSaved: (id: string) => typedError<boolean, AppError>(__TAURI_INVOKE("lib_album_is_saved", { id })),
+	libSavedAlbums: () => typedError<AlbumSummary[], AppError>(__TAURI_INVOKE("lib_saved_albums")),
 	/**  Follows or unfollows an artist. */
 	libArtistSetFollowed: (artist: ArtistSummary, followed: boolean) => typedError<null, AppError>(__TAURI_INVOKE("lib_artist_set_followed", { artist, followed })),
 	libArtistIsFollowed: (id: string) => typedError<boolean, AppError>(__TAURI_INVOKE("lib_artist_is_followed", { id })),
+	libFollowedArtists: () => typedError<ArtistSummary[], AppError>(__TAURI_INVOKE("lib_followed_artists")),
+	libPlaylists: () => typedError<PlaylistInfo[], AppError>(__TAURI_INVOKE("lib_playlists")),
+	libPlaylistGet: (id: string) => typedError<{
+	id: string,
+	name: string,
+	description: string | null,
+	/**  Custom cover file (absolute path), if any. */
+	cover_path: string | null,
+	/**  Thumbnail of the first track, used when there is no custom cover. */
+	thumb_url: string | null,
+	pinned: boolean,
+	track_count: number,
+	duration_ms: number,
+	remote_ytm_id: string | null,
+	created_at: number,
+	updated_at: number,
+} | null, AppError>(__TAURI_INVOKE("lib_playlist_get", { id })),
+	/**  Creates a playlist, optionally with initial tracks, and returns it. */
+	libPlaylistCreate: (name: string, description: string | null, tracks: Track[]) => typedError<PlaylistInfo, AppError>(__TAURI_INVOKE("lib_playlist_create", { name, description, tracks })),
+	/**  Renames and/or changes the description (empty description clears it). */
+	libPlaylistUpdate: (id: string, name: string | null, description: string | null) => typedError<null, AppError>(__TAURI_INVOKE("lib_playlist_update", { id, name, description })),
+	/**
+	 *  Sets a custom cover from image bytes (JPEG/PNG/WebP), or removes it with
+	 *  `None`. Returns the new cover file name, served at `sonora://…/cover/<name>`.
+	 */
+	libPlaylistSetCover: (id: string, image: number[] | null) => typedError<string | null, AppError>(__TAURI_INVOKE("lib_playlist_set_cover", { id, image })),
+	libPlaylistSetPinned: (id: string, pinned: boolean) => typedError<null, AppError>(__TAURI_INVOKE("lib_playlist_set_pinned", { id, pinned })),
+	libPlaylistDelete: (id: string) => typedError<null, AppError>(__TAURI_INVOKE("lib_playlist_delete", { id })),
+	/**  Copies a playlist with its items; `name` comes localized from the UI. */
+	libPlaylistDuplicate: (id: string, name: string) => typedError<PlaylistInfo, AppError>(__TAURI_INVOKE("lib_playlist_duplicate", { id, name })),
+	/**  Reorders the sidebar: puts `id` between `prev` and `next`. */
+	libPlaylistMove: (id: string, prev: string | null, next: string | null) => typedError<null, AppError>(__TAURI_INVOKE("lib_playlist_move", { id, prev, next })),
+	libPlaylistItems: (id: string, offset: number, limit: number) => typedError<PlaylistItem[], AppError>(__TAURI_INVOKE("lib_playlist_items", { id, offset, limit })),
+	/**  Adds tracks at display `index` (or at the end); returns how many. */
+	libPlaylistAdd: (id: string, tracks: Track[], index: number | null) => typedError<number, AppError>(__TAURI_INVOKE("lib_playlist_add", { id, tracks, index })),
+	libPlaylistRemove: (id: string, itemIds: number[]) => typedError<null, AppError>(__TAURI_INVOKE("lib_playlist_remove", { id, itemIds })),
+	/**  Moves an item between `prev` and `next` (item ids; `None` = start/end). */
+	libPlaylistMoveItem: (id: string, itemId: number, prev: number | null, next: number | null) => typedError<null, AppError>(__TAURI_INVOKE("lib_playlist_move_item", { id, itemId, prev, next })),
+	/**  Saves a remote playlist as a local copy (idempotent); returns its local id. */
+	libPlaylistImportRemote: (remoteId: string, name: string, description: string | null, tracks: Track[]) => typedError<string, AppError>(__TAURI_INVOKE("lib_playlist_import_remote", { remoteId, name, description, tracks })),
+	libPlaylistFindRemote: (remoteId: string) => typedError<string | null, AppError>(__TAURI_INVOKE("lib_playlist_find_remote", { remoteId })),
 };
 
 /** Events */
 export const events = {
+	libraryChanged: makeEvent<LibraryChanged>("library-changed"),
 	playerStateChanged: makeEvent<PlayerStateChanged>("player-state-changed"),
 	queueChanged: makeEvent<QueueChanged>("queue-changed"),
 	settingsChanged: makeEvent<SettingsChanged>("settings-changed"),
@@ -205,6 +254,19 @@ export type Language =
 /**  Follow the operating system language. */
 "system" | "es" | "en";
 
+/**  Emitted after every library write so every view refreshes instantly. */
+export type LibraryChanged = {
+	scope: LibraryScope,
+	playlist_id: string | null,
+};
+
+/**  What part of the library changed. */
+export type LibraryScope = "likes" | 
+/**  Playlist list or metadata (sidebar). */
+"playlists" | 
+/**  Items of `playlist_id`. */
+"playlist_items" | "albums" | "artists";
+
 export type LibrarySettings = {
 	local_folders: string[],
 };
@@ -215,6 +277,12 @@ export type Normalization = "off" | "track" | "album";
 export type PlayContext = { kind: "playlist"; id: string; name: string } | { kind: "album"; id: string; title: string } | { kind: "artist"; id: string; name: string } | { kind: "search"; query: string } | { kind: "radio"; seed: string } | { kind: "liked" } | { kind: "local" } | 
 /**  Ad-hoc list of tracks with no container. */
 { kind: "tracks" };
+
+export type PlayEntry = {
+	track: Track,
+	/**  Unix seconds. */
+	played_at: number,
+};
 
 export type PlaybackSettings = {
 	/**  Crossfade length in seconds (0–12). */
@@ -263,6 +331,28 @@ export type Playlist = {
 	total: number | null,
 	/**  Token to fetch the next page, if any. */
 	continuation: string | null,
+};
+
+export type PlaylistInfo = {
+	id: string,
+	name: string,
+	description: string | null,
+	/**  Custom cover file (absolute path), if any. */
+	cover_path: string | null,
+	/**  Thumbnail of the first track, used when there is no custom cover. */
+	thumb_url: string | null,
+	pinned: boolean,
+	track_count: number,
+	duration_ms: number,
+	remote_ytm_id: string | null,
+	created_at: number,
+	updated_at: number,
+};
+
+export type PlaylistItem = {
+	item_id: number,
+	track: Track,
+	added_at: number,
 };
 
 /**  A page of playlist tracks after the first one. */
@@ -413,6 +503,16 @@ export type Track = {
 	year: number | null,
 };
 
+export type TrackFilter = {
+	liked?: boolean,
+	downloaded?: boolean,
+	local?: boolean,
+	artist_id: string | null,
+	album_id: string | null,
+	/**  Free text, matched with FTS5 prefixes. */
+	text: string | null,
+};
+
 /**  Where a track comes from. Derived from `musicVideoType` for YouTube Music items. */
 export type TrackKind = 
 /**  Official audio track (`MUSIC_VIDEO_TYPE_ATV`). */
@@ -421,6 +521,15 @@ export type TrackKind =
 "video" | 
 /**  File imported from the user's disk. */
 "local";
+
+export type TrackSort = {
+	key: TrackSortKey,
+	descending?: boolean,
+};
+
+export type TrackSortKey = 
+/**  Date added (for the liked filter: date liked). */
+"added" | "title" | "artist" | "album" | "duration" | "plays";
 
 export type WatchPlaylist = {
 	tracks: Track[],

@@ -17,22 +17,15 @@ pub fn fts_query(input: &str) -> Option<String> {
     (!terms.is_empty()).then(|| terms.join(" "))
 }
 
-/// Maps a `tracks` row (id, title, artist_names, album_id, album_title,
-/// duration_ms, thumb_url, kind, explicit, year) to a `Track`.
+/// Maps a `tracks` row selected with [`TRACK_COLUMNS`] to a `Track`.
 pub fn track_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Track> {
     let artist_names: String = r.get(2)?;
+    let linked: Option<String> = r.get(10)?;
     let album_title: Option<String> = r.get(4)?;
     Ok(Track {
         video_id: r.get(0)?,
         title: r.get(1)?,
-        artists: artist_names
-            .split(", ")
-            .filter(|n| !n.is_empty())
-            .map(|n| ArtistRef {
-                id: None,
-                name: n.to_owned(),
-            })
-            .collect(),
+        artists: artists(&artist_names, linked.as_deref()),
         album: album_title.map(|title| AlbumRef {
             id: r.get(3).ok().flatten(),
             title,
@@ -49,7 +42,33 @@ pub fn track_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Track> {
     })
 }
 
-pub const TRACK_COLUMNS: &str = "t.id, t.title, t.artist_names, t.album_id, t.album_title, t.duration_ms, t.thumb_url, t.kind, t.explicit, t.year";
+/// Rebuilds the artist list from the denormalized names plus the linked
+/// artists (`id U+001F name` pairs joined by U+001E), keeping the name order.
+fn artists(names: &str, linked: Option<&str>) -> Vec<ArtistRef> {
+    let ids: Vec<(&str, &str)> = linked
+        .unwrap_or("")
+        .split('\u{1e}')
+        .filter_map(|pair| pair.split_once('\u{1f}'))
+        .collect();
+    names
+        .split(", ")
+        .filter(|n| !n.is_empty())
+        .map(|n| ArtistRef {
+            id: ids
+                .iter()
+                .find(|(_, name)| *name == n)
+                .map(|(id, _)| (*id).to_owned()),
+            name: n.to_owned(),
+        })
+        .collect()
+}
+
+/// Columns for [`track_from_row`]; the query must alias `tracks` as `t`.
+pub const TRACK_COLUMNS: &str = "t.id, t.title, t.artist_names, t.album_id, t.album_title, \
+    t.duration_ms, t.thumb_url, t.kind, t.explicit, t.year, \
+    (SELECT group_concat(a.id || char(31) || a.name, char(30)) \
+       FROM track_artists ta JOIN artists a ON a.id = ta.artist_id \
+      WHERE ta.track_id = t.id)";
 
 /// Searches local tracks, best matches first (title 3, artist 2, album 1, then plays).
 pub fn search_local(conn: &Connection, input: &str, limit: u32) -> Result<Vec<Track>> {

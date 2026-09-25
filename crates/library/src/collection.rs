@@ -2,7 +2,7 @@
 
 use rusqlite::{Connection, OptionalExtension};
 use sonora_common::cache::unix_now;
-use sonora_common::{AlbumKind, AlbumSummary, ArtistSummary};
+use sonora_common::{AlbumKind, AlbumSummary, ArtistRef, ArtistSummary, Thumb};
 
 use crate::Result;
 
@@ -95,10 +95,69 @@ pub fn is_artist_followed(conn: &Connection, id: &str) -> Result<bool> {
         .unwrap_or(false))
 }
 
+fn thumb(url: Option<String>) -> Option<Thumb> {
+    url.map(|url| Thumb {
+        url,
+        width: None,
+        height: None,
+    })
+}
+
+fn kind_from(s: Option<String>) -> Option<AlbumKind> {
+    match s.as_deref() {
+        Some("album") => Some(AlbumKind::Album),
+        Some("ep") => Some(AlbumKind::Ep),
+        Some("single") => Some(AlbumKind::Single),
+        _ => None,
+    }
+}
+
+/// Saved albums, most recently saved first.
+pub fn saved_albums(conn: &Connection) -> Result<Vec<AlbumSummary>> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT id, title, artist_names, year, kind, thumb_url FROM albums
+         WHERE saved_at IS NOT NULL ORDER BY saved_at DESC",
+    )?;
+    let rows = stmt.query_map([], |r| {
+        let names: String = r.get(2)?;
+        Ok(AlbumSummary {
+            id: r.get(0)?,
+            title: r.get(1)?,
+            artists: names
+                .split(", ")
+                .filter(|n| !n.is_empty())
+                .map(|n| ArtistRef {
+                    id: None,
+                    name: n.to_owned(),
+                })
+                .collect(),
+            year: r.get(3)?,
+            kind: kind_from(r.get(4)?),
+            thumbnail: thumb(r.get(5)?),
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
+/// Followed artists, alphabetically.
+pub fn followed_artists(conn: &Connection) -> Result<Vec<ArtistSummary>> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT id, name, thumb_url FROM artists
+         WHERE followed_at IS NOT NULL ORDER BY name COLLATE NOCASE",
+    )?;
+    let rows = stmt.query_map([], |r| {
+        Ok(ArtistSummary {
+            id: r.get(0)?,
+            name: r.get(1)?,
+            subscribers: None,
+            thumbnail: thumb(r.get(2)?),
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
 #[cfg(test)]
 mod tests {
-    use sonora_common::ArtistRef;
-
     use super::*;
     use crate::Database;
 
@@ -129,6 +188,8 @@ mod tests {
             set_artist_followed(c, &artist, true)?;
             assert!(is_album_saved(c, "MPREb_x")?);
             assert!(is_artist_followed(c, "UC1")?);
+            assert_eq!(saved_albums(c)?[0].kind, Some(AlbumKind::Ep));
+            assert_eq!(followed_artists(c)?[0].name, "A");
             set_album_saved(c, &album, None, false)?;
             set_artist_followed(c, &artist, false)
         })

@@ -1,5 +1,6 @@
 // Virtualized track list (see docs/specs/ui-shell-and-views.md, "Lista de pistas").
 // Fixed row height from the theme manifest; the page's content region scrolls.
+// Lists can be sparse (rows loaded by ranges): holes render as empty rows.
 import { useNavigate } from "@solidjs/router";
 import { createVirtualizer } from "@tanstack/solid-virtual";
 import { createEffect, createMemo, createSignal, For, onMount, Show } from "solid-js";
@@ -12,23 +13,36 @@ import {
   selectAll,
   selectedIndices,
 } from "../hooks/selection";
-import { openTrackMenu, playTracks, TRACKS_MIME } from "../hooks/trackActions";
+import { openTrackMenu, playTracks, readDraggedTracks, TRACKS_MIME } from "../hooks/trackActions";
 import { t } from "../i18n";
 import type { PlayContext, Track } from "../ipc";
 import { toTrackView } from "../lib/format";
+import { likedIds, toggleLiked } from "../stores/library";
 import { player } from "../stores/player";
 import type { MenuItem } from "../stores/ui";
 import { activeTheme, slot } from "../themes/registry";
 
+/** Drag payload for reordering inside the same list: `{ list, indices }`. */
+const ROWS_MIME = "application/x-sonora-rows";
+
 export interface TrackListProps {
-  tracks: Track[];
+  /** Rows; `undefined` entries are not loaded yet (see `onRangeChange`). */
+  tracks: (Track | undefined)[];
   context: PlayContext;
   label: string;
   /** Extra context-menu items for the selection (e.g. "remove from playlist"). */
-  menuExtra?: (tracks: Track[]) => MenuItem[];
+  menuExtra?: (tracks: Track[], indices: number[]) => MenuItem[];
   header?: boolean;
   /** Called when the list is scrolled near its end (pagination). */
   onEndReached?: () => void;
+  /** Called with the visible index range (inclusive) for lists loaded by ranges. */
+  onRangeChange?: (start: number, end: number) => void;
+  /** Overrides playing from a row (e.g. to load the rows around it first). */
+  onPlayIndex?: (index: number) => void;
+  /** Enables drag-reordering: move rows `from` so they land before `to`. */
+  onReorder?: (from: number[], to: number) => void;
+  /** Accepts tracks dropped from elsewhere, inserted before `index`. */
+  onDropTracks?: (tracks: Track[], index: number) => void;
 }
 
 let listSeq = 0;
@@ -37,6 +51,7 @@ export default function TrackList(props: TrackListProps) {
   const listId = `tracklist-${++listSeq}`;
   const navigate = useNavigate();
   const [sel, setSel] = createSignal<SelectionState>(emptySelection);
+  const [dropAt, setDropAt] = createSignal<number | null>(null);
   const rowHeight = () => activeTheme()?.manifest.rowHeight ?? 56;
   let ref: HTMLDivElement | undefined;
   const [scrollEl, setScrollEl] = createSignal<HTMLElement | null>(null);
@@ -68,12 +83,21 @@ export default function TrackList(props: TrackListProps) {
       .map((i) => props.tracks[i])
       .filter((x): x is Track => !!x);
 
-  const play = (index: number) => void playTracks(props.context, props.tracks, index);
+  const play = (index: number) => {
+    if (props.onPlayIndex) return props.onPlayIndex(index);
+    const loaded = props.tracks.filter((x): x is Track => !!x);
+    const target = props.tracks[index];
+    if (!target) return;
+    void playTracks(props.context, loaded, loaded.indexOf(target));
+  };
 
   const menu = (e: MouseEvent, index: number) => {
     if (!sel().selected.has(index)) setSel(clickRow(sel(), index));
     const tracks = selectedTracks();
-    openTrackMenu(e, tracks, { navigate, extra: props.menuExtra?.(tracks) });
+    openTrackMenu(e, tracks, {
+      navigate,
+      extra: props.menuExtra?.(tracks, selectedIndices(sel())),
+    });
   };
 
   const onKeyDown = (e: KeyboardEvent) => {
@@ -108,13 +132,65 @@ export default function TrackList(props: TrackListProps) {
     const tracks = selectedTracks();
     e.dataTransfer?.setData(TRACKS_MIME, JSON.stringify(tracks));
     e.dataTransfer?.setData("text/plain", tracks.map((x) => x.title).join("\n"));
-    if (e.dataTransfer) e.dataTransfer.effectAllowed = "copy";
+    if (props.onReorder) {
+      e.dataTransfer?.setData(
+        ROWS_MIME,
+        JSON.stringify({ list: listId, indices: selectedIndices(sel()) }),
+      );
+    }
+    if (e.dataTransfer) e.dataTransfer.effectAllowed = props.onReorder ? "copyMove" : "copy";
   };
 
-  // Near the end: ask for the next page.
+  const accepts = (e: DragEvent) => {
+    const types = e.dataTransfer?.types ?? [];
+    return (
+      (!!props.onReorder && types.includes(ROWS_MIME)) ||
+      (!!props.onDropTracks && types.includes(TRACKS_MIME))
+    );
+  };
+
+  /** Row the drop lands before: the hovered row, or the next one past its middle. */
+  const dropIndex = (e: DragEvent, index: number) => {
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    return e.clientY > r.top + r.height / 2 ? index + 1 : index;
+  };
+
+  const onDragOver = (e: DragEvent, index: number) => {
+    if (!accepts(e)) return;
+    e.preventDefault();
+    const internal = e.dataTransfer?.types.includes(ROWS_MIME);
+    if (e.dataTransfer) e.dataTransfer.dropEffect = internal ? "move" : "copy";
+    setDropAt(dropIndex(e, index));
+  };
+
+  const onDrop = (e: DragEvent, index: number) => {
+    if (!accepts(e)) return;
+    e.preventDefault();
+    const to = dropIndex(e, index);
+    setDropAt(null);
+    const rows = e.dataTransfer?.getData(ROWS_MIME);
+    if (rows && props.onReorder) {
+      try {
+        const payload = JSON.parse(rows) as { list: string; indices: number[] };
+        if (payload.list === listId) {
+          props.onReorder(payload.indices, to);
+          setSel(emptySelection);
+          return;
+        }
+      } catch {
+        // Fall through to a plain track drop.
+      }
+    }
+    const tracks = readDraggedTracks(e) ?? [];
+    if (tracks.length > 0) props.onDropTracks?.(tracks, to);
+  };
+
+  // Near the end: ask for the next page. Also report the visible range.
   createEffect(() => {
     const items = virtualizer.getVirtualItems();
+    const first = items[0];
     const last = items[items.length - 1];
+    if (first && last) props.onRangeChange?.(first.index, last.index);
     if (last && last.index >= props.tracks.length - 10) props.onEndReached?.();
   });
 
@@ -129,6 +205,9 @@ export default function TrackList(props: TrackListProps) {
       aria-activedescendant={sel().focus != null ? rowId(sel().focus as number) : undefined}
       tabIndex={0}
       onKeyDown={onKeyDown}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropAt(null);
+      }}
     >
       <Show when={props.header !== false}>
         <Dynamic
@@ -140,8 +219,19 @@ export default function TrackList(props: TrackListProps) {
         <For each={virtualizer.getVirtualItems()}>
           {(item) => {
             const track = () => props.tracks[item.index];
+            const style = () => ({
+              position: "absolute" as const,
+              top: "0",
+              left: "0",
+              width: "100%",
+              height: `${rowHeight()}px`,
+              transform: `translateY(${item.start - margin()}px)`,
+            });
             return (
-              <Show when={track()}>
+              <Show
+                when={track()}
+                fallback={<div data-ui="row-placeholder" aria-hidden="true" style={style()} />}
+              >
                 {(tr) => (
                   // biome-ignore lint/a11y/useKeyWithClickEvents: keyboard is handled by the listbox via aria-activedescendant
                   <div
@@ -153,8 +243,17 @@ export default function TrackList(props: TrackListProps) {
                     aria-setsize={props.tracks.length}
                     data-index={item.index}
                     data-focus={sel().focus === item.index}
+                    data-drop-before={dropAt() === item.index || undefined}
+                    data-drop-after={
+                      (dropAt() === props.tracks.length &&
+                        item.index === props.tracks.length - 1) ||
+                      undefined
+                    }
                     draggable="true"
                     onDragStart={(e) => onDragStart(e, item.index)}
+                    onDragOver={(e) => onDragOver(e, item.index)}
+                    onDrop={(e) => onDrop(e, item.index)}
+                    onDragEnd={() => setDropAt(null)}
                     onClick={(e) =>
                       setSel(
                         clickRow(sel(), item.index, {
@@ -165,18 +264,11 @@ export default function TrackList(props: TrackListProps) {
                     }
                     onDblClick={() => play(item.index)}
                     onContextMenu={(e) => menu(e, item.index)}
-                    style={{
-                      position: "absolute",
-                      top: 0,
-                      left: 0,
-                      width: "100%",
-                      height: `${rowHeight()}px`,
-                      transform: `translateY(${item.start - margin()}px)`,
-                    }}
+                    style={style()}
                   >
                     <Dynamic
                       component={slot("TrackRow")}
-                      track={toTrackView(tr())}
+                      track={toTrackView(tr(), { liked: likedIds().has(tr().video_id) })}
                       index={item.index}
                       playing={playingId() === tr().video_id}
                       selected={sel().selected.has(item.index)}
@@ -190,6 +282,7 @@ export default function TrackList(props: TrackListProps) {
                         )
                       }
                       onContextMenu={(e: MouseEvent) => menu(e, item.index)}
+                      onLike={() => void toggleLiked(tr())}
                     />
                   </div>
                 )}

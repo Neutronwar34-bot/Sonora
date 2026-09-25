@@ -171,12 +171,50 @@ mod tests {
     }
 
     #[test]
+    fn migrates_a_database_with_data() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("sonora.db");
+        {
+            // A database left by the first release (schema 001 only).
+            let mut c = rusqlite::Connection::open(&path).unwrap();
+            rusqlite_migration::Migrations::new(vec![rusqlite_migration::M::up(include_str!(
+                "../migrations/001_initial.sql"
+            ))])
+            .to_latest(&mut c)
+            .unwrap();
+            c.execute(
+                "INSERT INTO tracks (id, title, artist_names, kind, added_at, updated_at)
+                 VALUES ('v1', 'Luna', 'A', 'song', 1, 1)",
+                [],
+            )
+            .unwrap();
+        }
+        let db = Database::open(&path).unwrap();
+        let (version, title): (i64, String) = db
+            .read(|c| {
+                Ok((
+                    c.query_row("PRAGMA user_version", [], |r| r.get(0))?,
+                    c.query_row("SELECT title FROM tracks WHERE id = 'v1'", [], |r| r.get(0))?,
+                ))
+            })
+            .unwrap();
+        assert_eq!((version, title.as_str()), (2, "Luna"));
+        // FTS still finds the old row after migrating.
+        assert_eq!(
+            db.read(|c| crate::search::search_local(c, "lun", 5))
+                .unwrap()
+                .len(),
+            1
+        );
+    }
+
+    #[test]
     fn migrates_empty_database_to_latest() {
         let (_dir, db) = open_temp();
         let version: i64 = db
             .read(|c| Ok(c.query_row("PRAGMA user_version", [], |r| r.get(0))?))
             .unwrap();
-        assert_eq!(version, 1);
+        assert_eq!(version, 2);
         let tables: i64 = db
             .read(|c| {
                 Ok(c.query_row(

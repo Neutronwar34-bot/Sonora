@@ -1,11 +1,61 @@
-//! Library commands (see `docs/specs/library.md`).
+//! Library commands (see `docs/specs/library.md`). Every write emits
+//! `LibraryChanged` so all views refresh at once.
 
 use sonora_common::{AlbumSummary, ArtistSummary, Track};
-use sonora_library::collection;
-use tauri::State;
+use sonora_library::likes::PlayEntry;
+use sonora_library::playlists::{self, PlaylistInfo, PlaylistItem};
+use sonora_library::query::{self, TrackFilter, TrackSort};
+use sonora_library::{Connection, collection, likes};
+use tauri::{AppHandle, State};
+use tauri_specta::Event;
 
-use crate::error::{AppError, AppResult};
+use crate::error::{AppError, AppResult, ErrorCode};
+use crate::events::{LibraryChanged, LibraryScope};
 use crate::state::AppState;
+
+/// Liked tracks stay in the audio cache much longer than the rest.
+const LIKED_CACHE_BONUS_S: i64 = 30 * 24 * 3600;
+/// Custom covers larger than this are rejected (the UI resizes them first).
+const MAX_COVER_BYTES: usize = 4 * 1024 * 1024;
+/// Tracks per call, like the queue commands.
+const MAX_TRACKS: usize = 500;
+
+async fn read<R: Send + 'static>(
+    state: &AppState,
+    f: impl FnOnce(&Connection) -> sonora_library::Result<R> + Send + 'static,
+) -> AppResult<R> {
+    let db = state.db().await?;
+    Ok(tauri::async_runtime::spawn_blocking(move || db.read(f))
+        .await
+        .map_err(|e| AppError::internal(e.to_string()))??)
+}
+
+async fn write<R: Send + 'static>(
+    state: &AppState,
+    f: impl FnOnce(&mut Connection) -> sonora_library::Result<R> + Send + 'static,
+) -> AppResult<R> {
+    Ok(state.db().await?.write(f).await?)
+}
+
+fn changed(app: &AppHandle, scope: LibraryScope, playlist_id: Option<&str>) {
+    let event = LibraryChanged {
+        scope,
+        playlist_id: playlist_id.map(str::to_owned),
+    };
+    if let Err(e) = event.emit(app) {
+        tracing::warn!("cannot emit library-changed: {e}");
+    }
+}
+
+fn check_tracks(tracks: &[Track]) -> AppResult<()> {
+    if tracks.len() > MAX_TRACKS {
+        return Err(AppError::new(
+            ErrorCode::InvalidInput,
+            format!("at most {MAX_TRACKS} tracks per call"),
+        ));
+    }
+    Ok(())
+}
 
 /// Instant local search (FTS5) over the library, best matches first.
 #[tauri::command]
@@ -15,37 +65,87 @@ pub async fn lib_search(
     query: String,
     limit: u32,
 ) -> AppResult<Vec<Track>> {
-    let db = state.db().await?;
-    Ok(tauri::async_runtime::spawn_blocking(move || {
-        db.read(|c| sonora_library::search::search_local(c, &query, limit))
+    read(&state, move |c| {
+        sonora_library::search::search_local(c, &query, limit)
     })
     .await
-    .map_err(|e| AppError::internal(e.to_string()))??)
 }
 
-async fn read<R: Send + 'static>(
-    state: &AppState,
-    f: impl FnOnce(&sonora_library::Connection) -> sonora_library::Result<R> + Send + 'static,
-) -> AppResult<R> {
-    let db = state.db().await?;
-    Ok(tauri::async_runtime::spawn_blocking(move || db.read(f))
-        .await
-        .map_err(|e| AppError::internal(e.to_string()))??)
+// --- Likes, history and range queries -------------------------------------
+
+#[tauri::command]
+#[specta::specta]
+pub async fn lib_liked_ids(state: State<'_, AppState>) -> AppResult<Vec<String>> {
+    read(&state, likes::liked_ids).await
 }
+
+#[tauri::command]
+#[specta::specta]
+pub async fn lib_set_liked(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    track: Track,
+    liked: bool,
+) -> AppResult<()> {
+    let id = track.video_id.clone();
+    write(&state, move |c| likes::set_liked(c, &track, liked)).await?;
+    if let Some(cache) = &state.audio_cache {
+        cache.set_bonus(&id, if liked { LIKED_CACHE_BONUS_S } else { 0 });
+    }
+    changed(&app, LibraryScope::Likes, None);
+    Ok(())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn lib_tracks_count(state: State<'_, AppState>, filter: TrackFilter) -> AppResult<u32> {
+    read(&state, move |c| query::tracks_count(c, &filter)).await
+}
+
+/// Rows `offset..offset + limit` of the filtered library (for virtualized lists).
+#[tauri::command]
+#[specta::specta]
+pub async fn lib_tracks_range(
+    state: State<'_, AppState>,
+    filter: TrackFilter,
+    sort: TrackSort,
+    offset: u32,
+    limit: u32,
+) -> AppResult<Vec<Track>> {
+    read(&state, move |c| {
+        query::tracks_range(c, &filter, sort, offset, limit)
+    })
+    .await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn lib_recent_plays(
+    state: State<'_, AppState>,
+    offset: u32,
+    limit: u32,
+) -> AppResult<Vec<PlayEntry>> {
+    read(&state, move |c| likes::recent_plays(c, offset, limit)).await
+}
+
+// --- Saved albums and followed artists -------------------------------------
 
 /// Saves or un-saves an album in the library.
 #[tauri::command]
 #[specta::specta]
 pub async fn lib_album_set_saved(
+    app: AppHandle,
     state: State<'_, AppState>,
     album: AlbumSummary,
     playlist_id: Option<String>,
     saved: bool,
 ) -> AppResult<()> {
-    let db = state.db().await?;
-    Ok(db
-        .write(move |c| collection::set_album_saved(c, &album, playlist_id.as_deref(), saved))
-        .await?)
+    write(&state, move |c| {
+        collection::set_album_saved(c, &album, playlist_id.as_deref(), saved)
+    })
+    .await?;
+    changed(&app, LibraryScope::Albums, None);
+    Ok(())
 }
 
 #[tauri::command]
@@ -54,22 +154,349 @@ pub async fn lib_album_is_saved(state: State<'_, AppState>, id: String) -> AppRe
     read(&state, move |c| collection::is_album_saved(c, &id)).await
 }
 
+#[tauri::command]
+#[specta::specta]
+pub async fn lib_saved_albums(state: State<'_, AppState>) -> AppResult<Vec<AlbumSummary>> {
+    read(&state, collection::saved_albums).await
+}
+
 /// Follows or unfollows an artist.
 #[tauri::command]
 #[specta::specta]
 pub async fn lib_artist_set_followed(
+    app: AppHandle,
     state: State<'_, AppState>,
     artist: ArtistSummary,
     followed: bool,
 ) -> AppResult<()> {
-    let db = state.db().await?;
-    Ok(db
-        .write(move |c| collection::set_artist_followed(c, &artist, followed))
-        .await?)
+    write(&state, move |c| {
+        collection::set_artist_followed(c, &artist, followed)
+    })
+    .await?;
+    changed(&app, LibraryScope::Artists, None);
+    Ok(())
 }
 
 #[tauri::command]
 #[specta::specta]
 pub async fn lib_artist_is_followed(state: State<'_, AppState>, id: String) -> AppResult<bool> {
     read(&state, move |c| collection::is_artist_followed(c, &id)).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn lib_followed_artists(state: State<'_, AppState>) -> AppResult<Vec<ArtistSummary>> {
+    read(&state, collection::followed_artists).await
+}
+
+// --- Playlists ---------------------------------------------------------------
+
+#[tauri::command]
+#[specta::specta]
+pub async fn lib_playlists(state: State<'_, AppState>) -> AppResult<Vec<PlaylistInfo>> {
+    read(&state, playlists::list).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn lib_playlist_get(
+    state: State<'_, AppState>,
+    id: String,
+) -> AppResult<Option<PlaylistInfo>> {
+    read(&state, move |c| playlists::get(c, &id)).await
+}
+
+/// Creates a playlist, optionally with initial tracks, and returns it.
+#[tauri::command]
+#[specta::specta]
+pub async fn lib_playlist_create(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    name: String,
+    description: Option<String>,
+    tracks: Vec<Track>,
+) -> AppResult<PlaylistInfo> {
+    check_tracks(&tracks)?;
+    let info = write(&state, move |c| {
+        let id = playlists::create(c, &name, description.as_deref())?;
+        playlists::add_items(c, &id, &tracks, None)?;
+        playlists::get(c, &id)?
+            .ok_or_else(|| sonora_library::Error::Other("playlist vanished".into()))
+    })
+    .await?;
+    changed(&app, LibraryScope::Playlists, Some(&info.id));
+    Ok(info)
+}
+
+/// Renames and/or changes the description (empty description clears it).
+#[tauri::command]
+#[specta::specta]
+pub async fn lib_playlist_update(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+    name: Option<String>,
+    description: Option<String>,
+) -> AppResult<()> {
+    let pid = id.clone();
+    write(&state, move |c| {
+        playlists::update(c, &id, name.as_deref(), description.as_deref())
+    })
+    .await?;
+    changed(&app, LibraryScope::Playlists, Some(&pid));
+    Ok(())
+}
+
+fn cover_extension(bytes: &[u8]) -> Option<&'static str> {
+    match bytes {
+        [0xFF, 0xD8, 0xFF, ..] => Some("jpg"),
+        [0x89, b'P', b'N', b'G', ..] => Some("png"),
+        [
+            b'R',
+            b'I',
+            b'F',
+            b'F',
+            _,
+            _,
+            _,
+            _,
+            b'W',
+            b'E',
+            b'B',
+            b'P',
+            ..,
+        ] => Some("webp"),
+        _ => None,
+    }
+}
+
+/// Sets a custom cover from image bytes (JPEG/PNG/WebP), or removes it with
+/// `None`. Returns the new cover file name, served at `sonora://…/cover/<name>`.
+#[tauri::command]
+#[specta::specta]
+pub async fn lib_playlist_set_cover(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+    image: Option<Vec<u8>>,
+) -> AppResult<Option<String>> {
+    let dir = state
+        .covers_dir
+        .clone()
+        .ok_or_else(|| AppError::new(ErrorCode::NotReady, "no data directory"))?;
+    let name = match &image {
+        Some(bytes) => {
+            if bytes.len() > MAX_COVER_BYTES {
+                return Err(AppError::new(ErrorCode::InvalidInput, "image too large"));
+            }
+            let ext = cover_extension(bytes)
+                .ok_or_else(|| AppError::new(ErrorCode::InvalidInput, "unsupported image"))?;
+            // A fresh name per upload lets the protocol cache responses forever.
+            Some(format!("{}.{ext}", playlists::new_id()))
+        }
+        None => None,
+    };
+    let previous = {
+        let id = id.clone();
+        read(&state, move |c| playlists::get(c, &id)).await?
+    }
+    .and_then(|p| p.cover_path);
+    if let (Some(name), Some(bytes)) = (&name, image) {
+        let path = dir.join(name);
+        tauri::async_runtime::spawn_blocking(move || std::fs::write(path, bytes))
+            .await
+            .map_err(|e| AppError::internal(e.to_string()))?
+            .map_err(|e| AppError::internal(format!("cannot save cover: {e}")))?;
+    }
+    let (pid, stored) = (id.clone(), name.clone());
+    write(&state, move |c| {
+        playlists::set_cover(c, &pid, stored.as_deref())
+    })
+    .await?;
+    if let Some(old) = previous {
+        let _ = std::fs::remove_file(dir.join(old));
+    }
+    changed(&app, LibraryScope::Playlists, Some(&id));
+    Ok(name)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn lib_playlist_set_pinned(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+    pinned: bool,
+) -> AppResult<()> {
+    write(&state, move |c| playlists::set_pinned(c, &id, pinned)).await?;
+    changed(&app, LibraryScope::Playlists, None);
+    Ok(())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn lib_playlist_delete(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+) -> AppResult<()> {
+    let pid = id.clone();
+    let cover = write(&state, move |c| {
+        let cover = playlists::get(c, &id)?.and_then(|p| p.cover_path);
+        playlists::delete(c, &id)?;
+        Ok(cover)
+    })
+    .await?;
+    if let (Some(dir), Some(name)) = (&state.covers_dir, cover) {
+        let _ = std::fs::remove_file(dir.join(name));
+    }
+    changed(&app, LibraryScope::Playlists, Some(&pid));
+    Ok(())
+}
+
+/// Copies a playlist with its items; `name` comes localized from the UI.
+#[tauri::command]
+#[specta::specta]
+pub async fn lib_playlist_duplicate(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+    name: String,
+) -> AppResult<PlaylistInfo> {
+    let info = write(&state, move |c| {
+        let new = playlists::duplicate(c, &id, &name)?;
+        playlists::get(c, &new)?
+            .ok_or_else(|| sonora_library::Error::Other("playlist vanished".into()))
+    })
+    .await?;
+    changed(&app, LibraryScope::Playlists, Some(&info.id));
+    Ok(info)
+}
+
+/// Reorders the sidebar: puts `id` between `prev` and `next`.
+#[tauri::command]
+#[specta::specta]
+pub async fn lib_playlist_move(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+    prev: Option<String>,
+    next: Option<String>,
+) -> AppResult<()> {
+    write(&state, move |c| {
+        playlists::move_playlist(c, &id, prev.as_deref(), next.as_deref())
+    })
+    .await?;
+    changed(&app, LibraryScope::Playlists, None);
+    Ok(())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn lib_playlist_items(
+    state: State<'_, AppState>,
+    id: String,
+    offset: u32,
+    limit: u32,
+) -> AppResult<Vec<PlaylistItem>> {
+    read(&state, move |c| {
+        playlists::items_range(c, &id, offset, limit)
+    })
+    .await
+}
+
+/// Adds tracks at display `index` (or at the end); returns how many.
+#[tauri::command]
+#[specta::specta]
+pub async fn lib_playlist_add(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+    tracks: Vec<Track>,
+    index: Option<u32>,
+) -> AppResult<u32> {
+    check_tracks(&tracks)?;
+    let pid = id.clone();
+    let n = write(&state, move |c| {
+        playlists::add_items(c, &id, &tracks, index)
+    })
+    .await?;
+    changed(&app, LibraryScope::PlaylistItems, Some(&pid));
+    Ok(n)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn lib_playlist_remove(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+    item_ids: Vec<i64>,
+) -> AppResult<()> {
+    let pid = id.clone();
+    write(&state, move |c| playlists::remove_items(c, &id, &item_ids)).await?;
+    changed(&app, LibraryScope::PlaylistItems, Some(&pid));
+    Ok(())
+}
+
+/// Moves an item between `prev` and `next` (item ids; `None` = start/end).
+#[tauri::command]
+#[specta::specta]
+pub async fn lib_playlist_move_item(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+    item_id: i64,
+    prev: Option<i64>,
+    next: Option<i64>,
+) -> AppResult<()> {
+    let pid = id.clone();
+    write(&state, move |c| {
+        playlists::move_item(c, &id, item_id, prev, next)
+    })
+    .await?;
+    changed(&app, LibraryScope::PlaylistItems, Some(&pid));
+    Ok(())
+}
+
+/// Saves a remote playlist as a local copy (idempotent); returns its local id.
+#[tauri::command]
+#[specta::specta]
+pub async fn lib_playlist_import_remote(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    remote_id: String,
+    name: String,
+    description: Option<String>,
+    tracks: Vec<Track>,
+) -> AppResult<String> {
+    // Whole playlists can exceed the per-call cap; they're written in one go here.
+    let id = write(&state, move |c| {
+        playlists::import_remote(c, &remote_id, &name, description.as_deref(), &tracks)
+    })
+    .await?;
+    changed(&app, LibraryScope::Playlists, Some(&id));
+    Ok(id)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn lib_playlist_find_remote(
+    state: State<'_, AppState>,
+    remote_id: String,
+) -> AppResult<Option<String>> {
+    read(&state, move |c| playlists::find_by_remote(c, &remote_id)).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cover_formats_by_magic_bytes() {
+        assert_eq!(cover_extension(&[0xFF, 0xD8, 0xFF, 0xE0]), Some("jpg"));
+        assert_eq!(cover_extension(b"\x89PNG\r\n"), Some("png"));
+        assert_eq!(cover_extension(b"RIFF\0\0\0\0WEBPVP8 "), Some("webp"));
+        assert_eq!(cover_extension(b"<svg>"), None);
+    }
 }

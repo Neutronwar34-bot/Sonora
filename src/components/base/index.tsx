@@ -1,6 +1,6 @@
 // Base slot implementations (see src/themes/contracts.ts). They only use theme
 // tokens, so a theme that defines tokens alone is fully functional.
-import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { t } from "../../i18n";
 import { artistNames, formatDuration } from "../../lib/format";
 import { imgUrl } from "../../lib/images";
@@ -214,7 +214,24 @@ function TrackRow(p: SlotProps["TrackRow"]) {
         </span>
       </span>
       <span data-ui="cell-album">{p.track.album?.title ?? ""}</span>
-      <span data-ui="cell-duration">{formatDuration(p.track.durationMs)}</span>
+      <span data-ui="cell-duration">
+        <Show when={p.onLike}>
+          {(like) => (
+            // The row wrapper owns click/dblclick: keep the heart from selecting or playing.
+            // biome-ignore lint/a11y/noStaticElementInteractions: only stops propagation; the button inside is the control
+            // biome-ignore lint/a11y/useKeyWithClickEvents: same as above
+            <span
+              data-ui="row-like"
+              data-liked={p.track.liked || undefined}
+              onClick={(e) => e.stopPropagation()}
+              onDblClick={(e) => e.stopPropagation()}
+            >
+              <LikeButton liked={p.track.liked} onToggle={like()} />
+            </span>
+          )}
+        </Show>
+        <span>{formatDuration(p.track.durationMs)}</span>
+      </span>
     </div>
   );
 }
@@ -292,6 +309,52 @@ function PageHeader(p: SlotProps["PageHeader"]) {
         <div data-ui="page-actions">{p.children}</div>
       </div>
     </header>
+  );
+}
+
+function Dialog(p: SlotProps["Dialog"]) {
+  let ref: HTMLDialogElement | undefined;
+  createEffect(() => {
+    if (!ref) return;
+    if (p.open && !ref.open) ref.showModal();
+    if (!p.open && ref.open) ref.close();
+  });
+  return (
+    // Escape is handled by the native `cancel` event; the click only catches the backdrop.
+    // biome-ignore lint/a11y/useKeyWithClickEvents: see above
+    <dialog
+      ref={ref}
+      data-ui="dialog"
+      aria-label={p.title}
+      onCancel={(e) => {
+        e.preventDefault();
+        p.onClose();
+      }}
+      onClick={(e) => {
+        // A click on the backdrop lands on the <dialog> itself.
+        if (e.target === ref) p.onClose();
+      }}
+    >
+      <div data-ui="dialog-body">
+        <h2 data-ui="dialog-title">{p.title}</h2>
+        {p.children}
+      </div>
+    </dialog>
+  );
+}
+
+function Input(p: SlotProps["Input"]) {
+  return (
+    <label data-ui="field">
+      <span data-ui="field-label">{p.label}</span>
+      <input
+        data-ui="input"
+        type="text"
+        value={p.value}
+        placeholder={p.placeholder}
+        onInput={(e) => p.onInput(e.currentTarget.value)}
+      />
+    </label>
   );
 }
 
@@ -443,6 +506,8 @@ export const baseSlots: Partial<SlotComponents> = {
   PlaylistCard,
   ShelfRow,
   PageHeader,
+  Dialog,
+  Input,
   ContextMenu,
   Tabs,
   EmptyState,

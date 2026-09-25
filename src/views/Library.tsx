@@ -1,3 +1,218 @@
-import { placeholderView } from "./Placeholder";
+// Library: tabs for playlists, saved albums, followed artists and songs
+// (songs are loaded by ranges, with sort and filters).
+import { useNavigate, useSearchParams } from "@solidjs/router";
+import { createEffect, createSignal, For, on, onCleanup, Show } from "solid-js";
+import { Dynamic } from "solid-js/web";
+import { AlbumCard, ArtistCard } from "../components/Cards";
+import TrackList from "../components/TrackList";
+import { createRangeList } from "../hooks/rangeList";
+import { defaultPlaylistName, playFromSlice, playPlaylist } from "../hooks/trackActions";
+import { type MessageKey, t } from "../i18n";
+import { ipc, type TrackFilter, type TrackSortKey } from "../ipc";
+import { coverUrl } from "../lib/images";
+import { createPlaylist, library, onLibraryChanged } from "../stores/library";
+import { slot } from "../themes/registry";
 
-export default placeholderView("nav.library");
+const TABS = ["playlists", "albums", "artists", "songs"] as const;
+type Tab = (typeof TABS)[number];
+
+const SORTS: { key: TrackSortKey; label: MessageKey; descending: boolean }[] = [
+  { key: "added", label: "library.sort.added", descending: true },
+  { key: "title", label: "library.sort.title", descending: false },
+  { key: "artist", label: "library.sort.artist", descending: false },
+  { key: "album", label: "library.sort.album", descending: false },
+  { key: "duration", label: "library.sort.duration", descending: false },
+  { key: "plays", label: "library.sort.plays", descending: true },
+];
+
+function Playlists() {
+  const navigate = useNavigate();
+  const create = async () => {
+    const info = await createPlaylist(defaultPlaylistName());
+    navigate(`/playlist/${info.id}?edit=1`);
+  };
+  return (
+    <>
+      <div data-ui="toolbar">
+        <Dynamic component={slot("Button")} variant="primary" onClick={() => void create()}>
+          {t("playlist.new")}
+        </Dynamic>
+      </div>
+      <div data-ui="shelf-items">
+        <Dynamic
+          component={slot("PlaylistCard")}
+          id="liked"
+          title={t("nav.liked")}
+          subtitle={t("library.likedCard")}
+          thumbUrl={null}
+          onOpen={() => navigate("/liked")}
+          onPlay={() => navigate("/liked")}
+        />
+        <For each={library.playlists}>
+          {(p) => (
+            <Dynamic
+              component={slot("PlaylistCard")}
+              id={p.id}
+              title={p.name}
+              subtitle={t("page.songs", { count: p.track_count })}
+              thumbUrl={coverUrl(p.cover_path) ?? p.thumb_url}
+              onOpen={() => navigate(`/playlist/${p.id}`)}
+              onPlay={() => void playPlaylist(p.id)}
+            />
+          )}
+        </For>
+      </div>
+    </>
+  );
+}
+
+function Songs() {
+  const [sortIndex, setSortIndex] = createSignal(0);
+  const [text, setText] = createSignal("");
+  const [downloaded, setDownloaded] = createSignal(false);
+  const [likedOnly, setLikedOnly] = createSignal(false);
+  const filter = (): TrackFilter => ({
+    liked: likedOnly(),
+    downloaded: downloaded(),
+    local: false,
+    artist_id: null,
+    album_id: null,
+    text: text().trim() || null,
+  });
+  const sort = () => {
+    const s = SORTS[sortIndex()] ?? SORTS[0];
+    return { key: s.key, descending: s.descending };
+  };
+  const list = createRangeList(
+    () => ipc.libTracksCount(filter()),
+    (offset, limit) => ipc.libTracksRange(filter(), sort(), offset, limit),
+  );
+  // Reload on any filter/sort change (text is debounced).
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  createEffect(
+    on([sortIndex, downloaded, likedOnly, text], () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => void list.reload(), 120);
+    }),
+  );
+  onCleanup(() => clearTimeout(timer));
+  onCleanup(onLibraryChanged((e) => e.scope !== "playlists" && void list.reload()));
+
+  const context = { kind: "local" as const };
+  return (
+    <>
+      <div data-ui="toolbar">
+        <input
+          data-ui="input"
+          type="search"
+          placeholder={t("library.filterPlaceholder")}
+          aria-label={t("library.filterPlaceholder")}
+          value={text()}
+          onInput={(e) => setText(e.currentTarget.value)}
+        />
+        <label data-ui="select-field">
+          <span class="visually-hidden">{t("library.sortBy")}</span>
+          <select
+            data-ui="select"
+            value={sortIndex()}
+            onChange={(e) => setSortIndex(Number(e.currentTarget.value))}
+          >
+            <For each={SORTS}>{(s, i) => <option value={i()}>{t(s.label)}</option>}</For>
+          </select>
+        </label>
+        <label data-ui="check">
+          <input
+            type="checkbox"
+            checked={likedOnly()}
+            onChange={(e) => setLikedOnly(e.currentTarget.checked)}
+          />
+          {t("library.onlyLiked")}
+        </label>
+        <label data-ui="check">
+          <input
+            type="checkbox"
+            checked={downloaded()}
+            onChange={(e) => setDownloaded(e.currentTarget.checked)}
+          />
+          {t("library.onlyDownloaded")}
+        </label>
+        <span data-ui="toolbar-count">{t("page.songs", { count: list.count() })}</span>
+      </div>
+      <Show
+        when={!list.loaded() || list.count() > 0}
+        fallback={
+          <Dynamic
+            component={slot("EmptyState")}
+            title={t("library.songsEmptyTitle")}
+            message={t("library.songsEmptyMessage")}
+          />
+        }
+      >
+        <TrackList
+          tracks={list.rows()}
+          context={context}
+          label={t("library.tab.songs")}
+          onRangeChange={list.onRange}
+          onPlayIndex={(i) => void playFromSlice(context, list.slice, list.count(), i, "row")}
+        />
+      </Show>
+    </>
+  );
+}
+
+export default function LibraryView() {
+  const [params, setParams] = useSearchParams<{ tab?: string }>();
+  const tab = (): Tab =>
+    (TABS as readonly string[]).includes(params.tab ?? "") ? (params.tab as Tab) : "playlists";
+  return (
+    <section data-ui="view" data-view="library">
+      <h1 data-ui="page-title">{t("nav.library")}</h1>
+      <Dynamic
+        component={slot("Tabs")}
+        tabs={TABS.map((id) => ({ id, label: t(`library.tab.${id}`) }))}
+        active={tab()}
+        onChange={(id: string) => setParams({ tab: id === "playlists" ? undefined : id })}
+      />
+      <div data-ui="tab-panel">
+        <Show when={tab() === "playlists"}>
+          <Playlists />
+        </Show>
+        <Show when={tab() === "albums"}>
+          <Show
+            when={library.albums.length > 0}
+            fallback={
+              <Dynamic
+                component={slot("EmptyState")}
+                title={t("library.albumsEmptyTitle")}
+                message={t("library.albumsEmptyMessage")}
+              />
+            }
+          >
+            <div data-ui="shelf-items">
+              <For each={library.albums}>{(a) => <AlbumCard album={a} />}</For>
+            </div>
+          </Show>
+        </Show>
+        <Show when={tab() === "artists"}>
+          <Show
+            when={library.artists.length > 0}
+            fallback={
+              <Dynamic
+                component={slot("EmptyState")}
+                title={t("library.artistsEmptyTitle")}
+                message={t("library.artistsEmptyMessage")}
+              />
+            }
+          >
+            <div data-ui="shelf-items">
+              <For each={library.artists}>{(a) => <ArtistCard artist={a} />}</For>
+            </div>
+          </Show>
+        </Show>
+        <Show when={tab() === "songs"}>
+          <Songs />
+        </Show>
+      </div>
+    </section>
+  );
+}

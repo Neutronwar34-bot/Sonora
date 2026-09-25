@@ -4,6 +4,7 @@ import { createEffect, createSignal, on, onCleanup, onMount, Show } from "solid-
 import { Dynamic } from "solid-js/web";
 import { t } from "../i18n";
 import { artistNames } from "../lib/format";
+import { likedIds, toggleLiked } from "../stores/library";
 import { interpolatedPosition, player, playerActions, position } from "../stores/player";
 import { rightPanel, togglePanel } from "../stores/ui";
 import { slot } from "../themes/registry";
@@ -55,6 +56,11 @@ export default function PlayerBar() {
                 </A>
                 <span data-ui="mini-artists">{artistNames(tr())}</span>
               </div>
+              <Dynamic
+                component={slot("LikeButton")}
+                liked={likedIds().has(tr().video_id)}
+                onToggle={() => void toggleLiked(tr())}
+              />
             </>
           )}
         </Show>

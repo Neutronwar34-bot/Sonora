@@ -101,9 +101,10 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .manage(AppState::new(init.as_ref().map(|(paths, _)| paths)))
         .register_asynchronous_uri_scheme_protocol("sonora", |ctx, request, responder| {
-            let images = ctx.app_handle().state::<AppState>().images.clone();
+            let state = ctx.app_handle().state::<AppState>();
+            let (images, covers) = (state.images.clone(), state.covers_dir.clone());
             tauri::async_runtime::spawn(async move {
-                responder.respond(protocols::handle(images, request).await);
+                responder.respond(protocols::handle(images, covers, request).await);
             });
         })
         .invoke_handler(ipc.invoke_handler())

@@ -1,3 +1,4 @@
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use sonora_cache::{AudioCache, ImageCache};
@@ -29,6 +30,8 @@ pub struct AppState {
     pub resolver: Option<Arc<Resolver>>,
     pub audio_cache: Option<Arc<AudioCache>>,
     pub images: Option<Arc<ImageCache>>,
+    /// Directory of custom playlist covers.
+    pub covers_dir: Option<PathBuf>,
 }
 
 impl AppState {
@@ -53,6 +56,7 @@ impl AppState {
                     .ok()
                     .map(Arc::new)
             }),
+            covers_dir: paths.map(AppPaths::covers),
         }
     }
 

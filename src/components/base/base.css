@@ -151,7 +151,7 @@ button:disabled {
 [data-ui="track-row"],
 [data-ui="track-header"] {
   display: grid;
-  grid-template-columns: 48px minmax(0, 4fr) minmax(0, 3fr) 64px;
+  grid-template-columns: 48px minmax(0, 4fr) minmax(0, 3fr) 96px;
   align-items: center;
   gap: calc(var(--space-unit) * 4);
   height: var(--row-height);
@@ -571,4 +571,148 @@ button:disabled {
 
 [data-ui="page-meta"] a:hover {
   text-decoration: underline;
+}
+
+[data-ui="cell-duration"] {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: calc(var(--space-unit) * 2);
+}
+
+/* The heart shows on hover/selection, and always when liked. */
+[data-ui="row-like"] {
+  opacity: 0;
+}
+
+[data-ui="track-row"]:hover [data-ui="row-like"],
+[data-ui="track-row"][data-selected] [data-ui="row-like"],
+[data-ui="row-like"][data-liked],
+[data-ui="row-like"]:focus-within {
+  opacity: 1;
+}
+
+[data-ui="row-like"] [data-ui="icon-button"] {
+  width: 28px;
+  height: 28px;
+}
+
+/* Drop indicator while dragging rows into / within a list */
+[data-drop-before]::before,
+[data-drop-after]::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: var(--accent);
+  z-index: 1;
+}
+
+[data-drop-before]::before {
+  top: -1px;
+}
+
+[data-drop-after]::after {
+  bottom: -1px;
+}
+
+/* Dialog and form fields */
+[data-ui="dialog"] {
+  width: min(480px, calc(100vw - 32px));
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+  color: var(--fg);
+}
+
+[data-ui="dialog"]::backdrop {
+  background: rgb(0 0 0 / 0.55);
+}
+
+[data-ui="dialog-body"] {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--space-unit) * 4);
+  padding: calc(var(--space-unit) * 6);
+}
+
+[data-ui="dialog-title"] {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 20px;
+}
+
+[data-ui="dialog-actions"] {
+  display: flex;
+  justify-content: flex-end;
+  gap: calc(var(--space-unit) * 2);
+}
+
+[data-ui="field"] {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--space-unit) * 1);
+}
+
+[data-ui="field-label"] {
+  font-size: 13px;
+  color: var(--fg-muted);
+}
+
+[data-ui="input"],
+[data-ui="textarea"] {
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  color: var(--fg);
+  font: inherit;
+}
+
+[data-ui="textarea"] {
+  min-height: 96px;
+  resize: vertical;
+}
+
+/* Toolbars above lists (filters, sort) */
+[data-ui="toolbar"] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(var(--space-unit) * 3);
+  margin: calc(var(--space-unit) * 4) 0;
+}
+
+[data-ui="toolbar-count"] {
+  margin-left: auto;
+  color: var(--fg-muted);
+  font-size: 13px;
+}
+
+[data-ui="select"] {
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  color: var(--fg);
+  font: inherit;
+}
+
+[data-ui="check"] {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(var(--space-unit) * 2);
+  font-size: 14px;
+}
+
+[data-ui="tab-panel"] {
+  margin-top: calc(var(--space-unit) * 4);
+}
+
+[data-ui="dialog-form"] {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--space-unit) * 4);
 }

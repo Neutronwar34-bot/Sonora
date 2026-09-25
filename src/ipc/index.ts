@@ -11,10 +11,15 @@ export type {
   Artist,
   ArtistSummary,
   BrowseLink,
+  LibraryChanged,
+  LibraryScope,
   PlaybackState,
   PlayContext,
+  PlayEntry,
   PlayerStateView,
   Playlist,
+  PlaylistInfo,
+  PlaylistItem,
   PlaylistPage,
   PlaylistSummary,
   PositionUpdate,
@@ -28,6 +33,9 @@ export type {
   ShelfItem,
   Suggestions,
   Track,
+  TrackFilter,
+  TrackSort,
+  TrackSortKey,
   WatchPlaylist,
   WatchSeed,
 } from "./bindings";
@@ -81,9 +89,45 @@ export const ipc = {
   libAlbumSetSaved: (...a: Args<typeof commands.libAlbumSetSaved>) =>
     call(commands.libAlbumSetSaved(...a)),
   libAlbumIsSaved: (id: string) => call(commands.libAlbumIsSaved(id)),
+  libSavedAlbums: () => call(commands.libSavedAlbums()),
   libArtistSetFollowed: (...a: Args<typeof commands.libArtistSetFollowed>) =>
     call(commands.libArtistSetFollowed(...a)),
   libArtistIsFollowed: (id: string) => call(commands.libArtistIsFollowed(id)),
+  libFollowedArtists: () => call(commands.libFollowedArtists()),
+
+  libLikedIds: () => call(commands.libLikedIds()),
+  libSetLiked: (...a: Args<typeof commands.libSetLiked>) => call(commands.libSetLiked(...a)),
+  libTracksCount: (...a: Args<typeof commands.libTracksCount>) =>
+    call(commands.libTracksCount(...a)),
+  libTracksRange: (...a: Args<typeof commands.libTracksRange>) =>
+    call(commands.libTracksRange(...a)),
+  libRecentPlays: (offset: number, limit: number) => call(commands.libRecentPlays(offset, limit)),
+
+  libPlaylists: () => call(commands.libPlaylists()),
+  libPlaylistGet: (id: string) => call(commands.libPlaylistGet(id)),
+  libPlaylistCreate: (...a: Args<typeof commands.libPlaylistCreate>) =>
+    call(commands.libPlaylistCreate(...a)),
+  libPlaylistUpdate: (...a: Args<typeof commands.libPlaylistUpdate>) =>
+    call(commands.libPlaylistUpdate(...a)),
+  libPlaylistSetCover: (...a: Args<typeof commands.libPlaylistSetCover>) =>
+    call(commands.libPlaylistSetCover(...a)),
+  libPlaylistSetPinned: (id: string, pinned: boolean) =>
+    call(commands.libPlaylistSetPinned(id, pinned)),
+  libPlaylistDelete: (id: string) => call(commands.libPlaylistDelete(id)),
+  libPlaylistDuplicate: (id: string, name: string) => call(commands.libPlaylistDuplicate(id, name)),
+  libPlaylistMove: (...a: Args<typeof commands.libPlaylistMove>) =>
+    call(commands.libPlaylistMove(...a)),
+  libPlaylistItems: (id: string, offset: number, limit: number) =>
+    call(commands.libPlaylistItems(id, offset, limit)),
+  libPlaylistAdd: (...a: Args<typeof commands.libPlaylistAdd>) =>
+    call(commands.libPlaylistAdd(...a)),
+  libPlaylistRemove: (id: string, itemIds: number[]) =>
+    call(commands.libPlaylistRemove(id, itemIds)),
+  libPlaylistMoveItem: (...a: Args<typeof commands.libPlaylistMoveItem>) =>
+    call(commands.libPlaylistMoveItem(...a)),
+  libPlaylistImportRemote: (...a: Args<typeof commands.libPlaylistImportRemote>) =>
+    call(commands.libPlaylistImportRemote(...a)),
+  libPlaylistFindRemote: (remoteId: string) => call(commands.libPlaylistFindRemote(remoteId)),
 
   playerPlay: (...a: Args<typeof commands.playerPlay>) => call(commands.playerPlay(...a)),
   playerToggle: () => commands.playerToggle(),
