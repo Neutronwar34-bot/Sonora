@@ -133,6 +133,9 @@ pub fn run() {
             }
             open_database(app.handle().clone(), db_path);
             commands::tools::spawn_tool_maintenance(&app.state::<AppState>());
+            if let Some(w) = app.get_webview_window("main") {
+                fit_to_monitor(&w);
+            }
             // Safety net: if the UI never reports ready (e.g. a JS crash), show the window anyway.
             let handle = app.handle().clone();
             std::thread::spawn(move || {
@@ -165,5 +168,17 @@ pub fn run() {
         tracing::error!("error while running Sonora: {e}");
         eprintln!("error while running Sonora: {e}");
         std::process::exit(1);
+    }
+}
+
+/// Small screens (e.g. 1366×768): the default window would overflow the work area and hide the
+/// player bar, so maximize instead.
+fn fit_to_monitor(window: &tauri::WebviewWindow) {
+    let (Ok(Some(monitor)), Ok(size)) = (window.current_monitor(), window.outer_size()) else {
+        return;
+    };
+    let area = monitor.work_area().size;
+    if size.width > area.width || size.height > area.height {
+        let _ = window.maximize();
     }
 }

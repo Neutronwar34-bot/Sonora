@@ -1,0 +1,64 @@
+// UI-only state: panels, context menu and toasts. No domain data lives here.
+import { createSignal } from "solid-js";
+import { createStore, produce } from "solid-js/store";
+
+export type RightPanel = "queue" | null;
+
+const [rightPanel, setRightPanel] = createSignal<RightPanel>(null);
+
+export { rightPanel };
+
+export function togglePanel(panel: Exclude<RightPanel, null>) {
+  setRightPanel((p) => (p === panel ? null : panel));
+}
+
+export interface MenuItem {
+  id: string;
+  label: string;
+  disabled?: boolean;
+  danger?: boolean;
+  run: () => void;
+}
+
+export interface ContextMenuState {
+  x: number;
+  y: number;
+  items: MenuItem[];
+}
+
+const [contextMenu, setContextMenu] = createSignal<ContextMenuState | null>(null);
+
+export { contextMenu };
+
+export function openContextMenu(e: MouseEvent | { x: number; y: number }, items: MenuItem[]) {
+  if ("preventDefault" in e) e.preventDefault();
+  const x = "clientX" in e ? e.clientX : e.x;
+  const y = "clientY" in e ? e.clientY : e.y;
+  setContextMenu({ x, y, items });
+}
+
+export function closeContextMenu() {
+  setContextMenu(null);
+}
+
+export interface Toast {
+  id: number;
+  kind: "info" | "success" | "error";
+  message: string;
+}
+
+const [toasts, setToasts] = createStore<{ list: Toast[] }>({ list: [] });
+
+export { toasts };
+
+let nextToast = 1;
+
+export function showToast(message: string, kind: Toast["kind"] = "info", ms = 3500) {
+  const id = nextToast++;
+  setToasts(produce((s) => s.list.push({ id, kind, message })));
+  if (ms > 0) setTimeout(() => dismissToast(id), ms);
+}
+
+export function dismissToast(id: number) {
+  setToasts("list", (l) => l.filter((t) => t.id !== id));
+}

@@ -1,0 +1,428 @@
+// Base slot implementations (see src/themes/contracts.ts). They only use theme
+// tokens, so a theme that defines tokens alone is fully functional.
+import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { t } from "../../i18n";
+import { artistNames, formatDuration } from "../../lib/format";
+import { imgUrl } from "../../lib/images";
+import type { SlotComponents, SlotProps } from "../../themes/contracts";
+import { Icon } from "../Icon";
+import "./base.css";
+
+function PlayButton(p: SlotProps["PlayButton"]) {
+  return (
+    <button
+      type="button"
+      data-ui="play-button"
+      class="round"
+      disabled={p.disabled}
+      aria-label={p.label}
+      onClick={p.onToggle}
+    >
+      <Icon name={p.playing ? "pause" : "play"} size={22} />
+    </button>
+  );
+}
+
+function TransportControls(p: SlotProps["TransportControls"]) {
+  return (
+    <div data-ui="transport">
+      <button
+        type="button"
+        data-ui="icon-button"
+        disabled={!p.canPrevious}
+        aria-label={t("player.previous")}
+        onClick={p.onPrevious}
+      >
+        <Icon name="previous" />
+      </button>
+      <PlayButton
+        playing={p.playing}
+        label={p.playing ? t("player.pause") : t("player.play")}
+        onToggle={p.onToggle}
+      />
+      <button
+        type="button"
+        data-ui="icon-button"
+        disabled={!p.canNext}
+        aria-label={t("player.next")}
+        onClick={p.onNext}
+      >
+        <Icon name="next" />
+      </button>
+    </div>
+  );
+}
+
+function ProgressBar(p: SlotProps["ProgressBar"]) {
+  // While dragging, show the thumb position without seeking on every step.
+  const [drag, setDrag] = createSignal<number | null>(null);
+  const value = () => drag() ?? p.positionMs;
+  return (
+    <div data-ui="progress">
+      <span data-ui="time">{formatDuration(value())}</span>
+      <input
+        type="range"
+        min={0}
+        max={Math.max(1, p.durationMs)}
+        step={1000}
+        value={value()}
+        aria-label={t("player.seek")}
+        aria-valuetext={`${formatDuration(value())} / ${formatDuration(p.durationMs)}`}
+        style={{ "--fill": `${(value() / Math.max(1, p.durationMs)) * 100}%` }}
+        onInput={(e) => setDrag(Number(e.currentTarget.value))}
+        onChange={(e) => {
+          p.onSeek(Number(e.currentTarget.value));
+          setDrag(null);
+        }}
+      />
+      <span data-ui="time">{formatDuration(p.durationMs)}</span>
+    </div>
+  );
+}
+
+function VolumeControl(p: SlotProps["VolumeControl"]) {
+  return (
+    <div data-ui="volume">
+      <button
+        type="button"
+        data-ui="icon-button"
+        aria-label={p.muted ? t("player.unmute") : t("player.mute")}
+        onClick={p.onMute}
+      >
+        <Icon name={p.muted || p.volume === 0 ? "mute" : "volume"} />
+      </button>
+      <input
+        type="range"
+        min={0}
+        max={100}
+        value={p.muted ? 0 : Math.round(p.volume * 100)}
+        aria-label={t("player.volume")}
+        style={{ "--fill": `${p.muted ? 0 : p.volume * 100}%` }}
+        onInput={(e) => p.onVolume(Number(e.currentTarget.value) / 100)}
+      />
+    </div>
+  );
+}
+
+function ShuffleButton(p: SlotProps["ShuffleButton"]) {
+  return (
+    <button
+      type="button"
+      data-ui="icon-button"
+      aria-pressed={p.active}
+      aria-label={t("player.shuffle")}
+      onClick={p.onToggle}
+    >
+      <Icon name="shuffle" />
+    </button>
+  );
+}
+
+function RepeatButton(p: SlotProps["RepeatButton"]) {
+  const label = () =>
+    t(
+      p.mode === "one"
+        ? "player.repeatOne"
+        : p.mode === "all"
+          ? "player.repeatAll"
+          : "player.repeatOff",
+    );
+  return (
+    <button
+      type="button"
+      data-ui="icon-button"
+      data-mode={p.mode}
+      aria-pressed={p.mode !== "off"}
+      aria-label={label()}
+      onClick={p.onCycle}
+    >
+      <Icon name="repeat" />
+      <Show when={p.mode === "one"}>
+        <span data-ui="badge">1</span>
+      </Show>
+    </button>
+  );
+}
+
+function LikeButton(p: SlotProps["LikeButton"]) {
+  return (
+    <button
+      type="button"
+      data-ui="icon-button"
+      aria-pressed={p.liked}
+      aria-label={t("player.like")}
+      onClick={p.onToggle}
+    >
+      <Icon name="heart" filled={p.liked} />
+    </button>
+  );
+}
+
+function CoverArt(p: SlotProps["CoverArt"]) {
+  return (
+    <Show
+      when={p.url}
+      fallback={
+        <div data-ui="cover" data-empty style={{ width: `${p.size}px`, height: `${p.size}px` }} />
+      }
+    >
+      {(url) => (
+        <img
+          data-ui="cover"
+          src={imgUrl(url(), p.size)}
+          alt={p.alt}
+          width={p.size}
+          height={p.size}
+          loading="lazy"
+          decoding="async"
+        />
+      )}
+    </Show>
+  );
+}
+
+function TrackRow(p: SlotProps["TrackRow"]) {
+  // Presentational: selection, keyboard and pointer events live on the list's
+  // row wrapper, so every theme gets the same accessible behavior.
+  return (
+    <div
+      data-ui="track-row"
+      data-selected={p.selected || undefined}
+      data-playing={p.playing || undefined}
+    >
+      <span data-ui="cell-index">
+        <Show when={p.playing} fallback={p.index + 1}>
+          <span data-ui="eq" role="img" aria-label={t("list.nowPlaying")}>
+            <i />
+            <i />
+            <i />
+          </span>
+        </Show>
+      </span>
+      <span data-ui="cell-title">
+        <CoverArt url={p.track.thumbUrl} size={40} alt="" />
+        <span data-ui="title-stack">
+          <span data-ui="track-title">{p.track.title}</span>
+          <span data-ui="track-artists">
+            <Show when={p.track.explicit}>
+              <span data-ui="explicit" title={t("list.explicit")}>
+                E
+              </span>
+            </Show>
+            {artistNames(p.track)}
+          </span>
+        </span>
+      </span>
+      <span data-ui="cell-album">{p.track.album?.title ?? ""}</span>
+      <span data-ui="cell-duration">{formatDuration(p.track.durationMs)}</span>
+    </div>
+  );
+}
+
+function TrackListHeader(p: SlotProps["TrackListHeader"]) {
+  return (
+    <div data-ui="track-header" aria-hidden="true">
+      <For each={p.columns}>{(c) => <span>{c}</span>}</For>
+    </div>
+  );
+}
+
+function Card(p: {
+  title: string;
+  subtitle: string;
+  thumbUrl: string | null;
+  round?: boolean;
+  onOpen: () => void;
+  onPlay?: () => void;
+}) {
+  return (
+    <div data-ui="card" data-round={p.round || undefined}>
+      <button type="button" data-ui="card-open" onClick={p.onOpen}>
+        <CoverArt url={p.thumbUrl} size={160} alt="" />
+        <span data-ui="card-title">{p.title}</span>
+        <span data-ui="card-subtitle">{p.subtitle}</span>
+      </button>
+      <Show when={p.onPlay}>
+        {(play) => (
+          <button
+            type="button"
+            data-ui="card-play"
+            class="round"
+            aria-label={t("player.play")}
+            onClick={() => play()()}
+          >
+            <Icon name="play" />
+          </button>
+        )}
+      </Show>
+    </div>
+  );
+}
+
+const AlbumCard = (p: SlotProps["AlbumCard"]) => <Card {...p} />;
+const PlaylistCard = (p: SlotProps["PlaylistCard"]) => <Card {...p} />;
+const ArtistCard = (p: SlotProps["ArtistCard"]) => <Card {...p} round />;
+
+function ShelfRow(p: SlotProps["ShelfRow"]) {
+  return (
+    <section data-ui="shelf">
+      <h2 data-ui="shelf-title">{p.title}</h2>
+      <div data-ui="shelf-items">{p.children}</div>
+    </section>
+  );
+}
+
+function ContextMenu(p: SlotProps["ContextMenu"]) {
+  let ref: HTMLDivElement | undefined;
+  const [pos, setPos] = createSignal({ x: p.x, y: p.y });
+  onMount(() => {
+    // Keep the menu inside the window and focus its first item.
+    if (!ref) return;
+    const r = ref.getBoundingClientRect();
+    setPos({
+      x: Math.min(p.x, window.innerWidth - r.width - 8),
+      y: Math.min(p.y, window.innerHeight - r.height - 8),
+    });
+    ref.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") p.onClose();
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        const items = [
+          ...(ref?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? []),
+        ];
+        const i = items.indexOf(document.activeElement as HTMLButtonElement);
+        const next = items[(i + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length];
+        next?.focus();
+      }
+    };
+    const onDown = (e: PointerEvent) => {
+      if (ref && !ref.contains(e.target as Node)) p.onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("pointerdown", onDown, true);
+    window.addEventListener("blur", p.onClose);
+    onCleanup(() => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("pointerdown", onDown, true);
+      window.removeEventListener("blur", p.onClose);
+    });
+  });
+  return (
+    <div
+      ref={ref}
+      data-ui="context-menu"
+      role="menu"
+      style={{ left: `${pos().x}px`, top: `${pos().y}px` }}
+    >
+      <For each={p.items}>
+        {(item) => (
+          <button
+            type="button"
+            role="menuitem"
+            disabled={item.disabled}
+            data-danger={item.danger || undefined}
+            onClick={() => {
+              p.onSelect(item.id);
+              p.onClose();
+            }}
+          >
+            {item.label}
+          </button>
+        )}
+      </For>
+    </div>
+  );
+}
+
+function Tabs(p: SlotProps["Tabs"]) {
+  return (
+    <div data-ui="tabs" role="tablist">
+      <For each={p.tabs}>
+        {(tab) => (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab.id === p.active}
+            tabIndex={tab.id === p.active ? 0 : -1}
+            onClick={() => p.onChange(tab.id)}
+          >
+            {tab.label}
+          </button>
+        )}
+      </For>
+    </div>
+  );
+}
+
+function EmptyState(p: SlotProps["EmptyState"]) {
+  return (
+    <div data-ui="empty-state">
+      <h2>{p.title}</h2>
+      <p>{p.message}</p>
+      {p.children}
+    </div>
+  );
+}
+
+function Loading(p: SlotProps["Loading"]) {
+  return (
+    <div data-ui="loading" role="status" aria-live="polite">
+      <span data-ui="spinner" aria-hidden="true" />
+      <span class="visually-hidden">{p.label}</span>
+    </div>
+  );
+}
+
+function Toast(p: SlotProps["Toast"]) {
+  return (
+    <div data-ui="toast" data-kind={p.kind} role={p.kind === "error" ? "alert" : "status"}>
+      <span>{p.message}</span>
+      <button
+        type="button"
+        data-ui="icon-button"
+        aria-label={t("common.close")}
+        onClick={p.onDismiss}
+      >
+        <Icon name="close" size={16} />
+      </button>
+    </div>
+  );
+}
+
+function Button(p: SlotProps["Button"]) {
+  return (
+    <button
+      type="button"
+      data-ui="button"
+      data-variant={p.variant ?? "secondary"}
+      disabled={p.disabled}
+      onClick={p.onClick}
+    >
+      {p.children}
+    </button>
+  );
+}
+
+export const baseSlots: Partial<SlotComponents> = {
+  PlayButton,
+  TransportControls,
+  ProgressBar,
+  VolumeControl,
+  ShuffleButton,
+  RepeatButton,
+  LikeButton,
+  CoverArt,
+  TrackRow,
+  TrackListHeader,
+  AlbumCard,
+  ArtistCard,
+  PlaylistCard,
+  ShelfRow,
+  ContextMenu,
+  Tabs,
+  EmptyState,
+  Loading,
+  Toast,
+  Button,
+};

@@ -5,7 +5,7 @@ use std::path::Path;
 
 use tauri_specta::{Builder, collect_commands, collect_events};
 
-use crate::commands::{app, catalog, player, settings, tools};
+use crate::commands::{app, catalog, library, player, settings, tools};
 use crate::events::SettingsChanged;
 use crate::player::{PlayerStateChanged, QueueChanged};
 
@@ -41,7 +41,8 @@ pub fn builder() -> Builder<tauri::Wry> {
             player::queue_add,
             player::queue_remove,
             player::queue_move,
-            player::queue_clear
+            player::queue_clear,
+            library::lib_search
         ])
         .events(collect_events![
             SettingsChanged,

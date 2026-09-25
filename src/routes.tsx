@@ -17,6 +17,9 @@ export const routes: RouteDefinition[] = [
   { path: "/sync", component: lazy(() => import("./views/Sync")) },
   { path: "/settings/*section", component: lazy(() => import("./views/Settings")) },
   { path: "/now-playing", component: lazy(() => import("./views/NowPlaying")) },
+  ...(import.meta.env.DEV
+    ? [{ path: "/dev/list", component: lazy(() => import("./views/DevList")) }]
+    : []),
   { path: "*404", component: lazy(() => import("./views/NotFound")) },
 ];
 

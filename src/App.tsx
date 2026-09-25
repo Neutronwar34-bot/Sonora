@@ -2,12 +2,16 @@ import { Router, type RouteSectionProps } from "@solidjs/router";
 import { type Component, createEffect, lazy, on, onMount } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import MainNav from "./components/MainNav";
-import { type LanguagePref, setLanguage, storeLanguagePref, t } from "./i18n";
+import { ContextMenuHost, Toasts } from "./components/Overlays";
+import PlayerBar from "./components/PlayerBar";
+import QueuePanel from "./components/QueuePanel";
+import { type LanguagePref, setLanguage, storeLanguagePref } from "./i18n";
 import { ipc } from "./ipc";
 import { routes } from "./routes";
 import type { ShellProps } from "./shells/classic/ClassicShell";
 import { loadPlayer } from "./stores/player";
 import { loadSettings, settings } from "./stores/settings";
+import { rightPanel } from "./stores/ui";
 import { activeTheme, applyTheme } from "./themes/registry";
 import type { ShellId } from "./themes/types";
 
@@ -18,13 +22,18 @@ const SHELLS: Partial<Record<ShellId, Component<ShellProps>>> = {
 function Layout(props: RouteSectionProps) {
   const shell = () => SHELLS[activeTheme()?.manifest.shell ?? "classic"] ?? SHELLS.classic;
   return (
-    <Dynamic
-      component={shell()}
-      nav={<MainNav />}
-      player={<p data-ui="player-empty">{t("player.nothing")}</p>}
-    >
-      {props.children}
-    </Dynamic>
+    <>
+      <Dynamic
+        component={shell()}
+        nav={<MainNav />}
+        player={<PlayerBar />}
+        panel={rightPanel() === "queue" ? <QueuePanel /> : undefined}
+        toasts={<Toasts />}
+      >
+        {props.children}
+      </Dynamic>
+      <ContextMenuHost />
+    </>
   );
 }
 

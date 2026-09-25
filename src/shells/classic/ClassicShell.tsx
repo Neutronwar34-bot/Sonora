@@ -17,7 +17,9 @@ export default function ClassicShell(props: ShellProps) {
       <nav data-region="nav" aria-label={t("nav.main")}>
         {props.nav}
       </nav>
-      <main data-region="content">{props.children}</main>
+      <main data-region="content" data-scroll>
+        {props.children}
+      </main>
       <Show when={props.panel}>
         <aside data-region="panel">{props.panel}</aside>
       </Show>

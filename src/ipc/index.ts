@@ -55,6 +55,7 @@ export const ipc = {
     continuation: string | null = null,
   ) => call(commands.ytmSearch(query, filter, continuation)),
   ytmSuggestions: (query: string) => call(commands.ytmSuggestions(query)),
+  libSearch: (query: string, limit: number) => call(commands.libSearch(query, limit)),
 
   playerPlay: (...a: Args<typeof commands.playerPlay>) => call(commands.playerPlay(...a)),
   playerToggle: () => commands.playerToggle(),

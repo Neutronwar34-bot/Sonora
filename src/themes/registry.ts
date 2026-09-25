@@ -1,6 +1,7 @@
 // Theme registry: themes are loaded on demand with dynamic import(); only the
 // active theme's CSS lives in the DOM.
-import { createSignal } from "solid-js";
+import { type Component, createSignal } from "solid-js";
+import { baseSlots } from "../components/base";
 import type { SlotComponents, SlotName } from "./contracts";
 import type { ThemeManifest } from "./types";
 
@@ -30,12 +31,12 @@ export interface LoadedTheme {
 const [active, setActive] = createSignal<LoadedTheme | null>(null);
 export const activeTheme = active;
 
-/** Base slot implementations (filled as components are built, see T1.6). */
-const baseSlots: Partial<SlotComponents> = {};
+/** Renders nothing: used for slots that neither the theme nor the base implement yet. */
+const Missing: Component<Record<string, never>> = () => null;
 
 /** Returns the active theme's component for a slot, falling back to the base one. */
-export function slot<K extends SlotName>(name: K): SlotComponents[K] | undefined {
-  return (active()?.slots[name] ?? baseSlots[name]) as SlotComponents[K] | undefined;
+export function slot<K extends SlotName>(name: K): SlotComponents[K] {
+  return (active()?.slots[name] ?? baseSlots[name] ?? Missing) as SlotComponents[K];
 }
 
 export function isThemeId(id: string | null | undefined): id is string {

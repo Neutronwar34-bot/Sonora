@@ -54,6 +54,8 @@ export const commands = {
 	/**  Moves a user-queue entry to `index` within the user queue. */
 	queueMove: (entryId: number, index: number) => __TAURI_INVOKE<void>("queue_move", { entryId, index }),
 	queueClear: () => __TAURI_INVOKE<void>("queue_clear"),
+	/**  Instant local search (FTS5) over the library, best matches first. */
+	libSearch: (query: string, limit: number) => typedError<Track[], AppError>(__TAURI_INVOKE("lib_search", { query, limit })),
 };
 
 /** Events */
