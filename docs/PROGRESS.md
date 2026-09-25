@@ -5,7 +5,7 @@ Leyenda: `[ ]` pendiente · `[~]` en curso · `[x]` hecha · `[!]` bloqueada (in
 Formato de nota: `[x] T0.1 — 2026-09-24 — qué se hizo / decisiones / deudas`
 
 ## Tarea actual
-T1.7
+T1.8
 
 ## Fase 0 — Fundaciones
 - [x] T0.1 — 2026-09-23 — Plantilla oficial solid-ts integrada; ventana oculta hasta `app_ready` (con respaldo a 5 s); Biome, rustfmt y clippy configurados; workspace Cargo en la raíz (edition 2024). Toolchain local en `../.toolchain` (MSVC portable, rustup, pnpm) con `env.sh`/`env.ps1`. La primera compilación tarda ~30 min en esta máquina.
@@ -25,7 +25,7 @@ T1.7
 - [x] T1.4 — 2026-09-24 — Estado en Rust (`src-tauri/src/player`): cola pura con contexto + cola del usuario, historial, shuffle (Fisher-Yates conservando la actual; nueva permutación por vuelta), repeat off/all/one; orquestador con motor + resolutor + archivos locales, reintento con URL nueva (3), precarga de 2, registro de escuchas/saltos en `plays`, persistencia debounce 2 s + al salir y restauración en pausa sin abrir el dispositivo. 19 comandos `player_*`/`queue_*`, eventos `player-state-changed`/`queue-changed`, canal de posición 4 Hz; store `src/stores/player.ts` con interpolación. `library`: `upsert_tracks`, `record_play`, `app_state`. 21 tests de cola (todos los casos de next/previous con shuffle y repeat).
 - [x] T1.5 — 2026-09-24 — `sonora-cache`: caché de audio (completos + cabeceras de 256 KB, índice JSON en memoria, LRU con bonificación y pin), caché de imágenes y protocolo `sonora://img` + `sonora://art/{blur,palette}` (base64url de la URL, tamaños 64–1024, `Cache-Control: immutable`). Motor: trait `SourceCache` (siembra de cabecera + guardado al completar); reproductor: archivo cacheado primero y precarga de cabecera de las 2 siguientes. symphonia sin APE/ID3v1 (el probe leía el final del stream: 340 → 2 ms). Aceptación: siguiente precargada **16 ms** clic→sonido (techo 100 ms) medido en dispositivo real; imágenes servidas desde disco en la segunda visita (test con servidor local). `src/lib/images.ts` para la interfaz.
 - [x] T1.6 — 2026-09-24 — Slots base (`src/components/base`) usados como reserva por el registro: botones de transporte, barra de progreso con arrastre, volumen, carátula vía `sonora://img`, fila de pista, tarjetas, menú contextual accesible, pestañas, toasts. `TrackList` virtualizada (`@tanstack/solid-virtual`, patrón listbox con `aria-activedescendant`, selección múltiple con Ctrl/Mayús, teclado, arrastrar a la cola, paginación al final); test de 10 000 pistas con < 100 filas en el DOM y ruta `/dev/list` solo en desarrollo. Barra de reproducción con posición suavizada por rAF, panel de cola (reordenar arrastrando, quitar, vaciar, soltar pistas), búsqueda con autocompletado (150 ms), filtros, resultado destacado y resultados locales (`lib_search` sobre FTS5 con bm25). La ventana se maximiza si no cabe en el área de trabajo (pantallas de 1366×768). Verificado por el usuario en la app: búsqueda y reproducción funcionan.
-- [ ] T1.7 Artista, álbum y playlist remota
+- [x] T1.7 — 2026-09-24 — `sonora-ytm`: `get_artist` (carruseles clasificados por tipo de elemento, no por títulos traducidos; enlaces a discografía, playlist de canciones, semillas de radio y aleatorio), `get_artist_albums`, `get_album`, `get_playlist` + continuación, `get_watch_playlist` (radio y continuación); parser `musicTwoRowItemRenderer`; caché 24 h artista/álbum y 6 h playlists; 6 fixtures nuevas y 5 tests. Hallazgo: los tokens de continuación solo valen con el mismo visitor id, así que ahora se persiste en `api_cache` (y la interfaz descarta páginas duplicadas). `library::collection`: guardar álbum y seguir artista. Vistas de artista, álbum y playlist remota con reproducir en orden, aleatorio, radio, guardar/seguir, "mostrar todo" de la discografía y paginación; "Iniciar radio" en el menú de pista; slot `PageHeader` base. Verificado por el usuario en la app: artista → álbum → reproducir.
 - [ ] T1.8 Biblioteca y playlists locales
 - [ ] T1.9 Descargas básicas
 - [ ] T1.10 Controles del sistema y atajos
@@ -83,6 +83,8 @@ T1.7
 - **Arranque por encima del techo de 800 ms en esta máquina (decisión del usuario).** La mediana es 2.8 s: 2.66 s los consume la creación de la ventana con WebView2 (lanzar Edge embebido) y solo 175 ms nuestra interfaz. El repo, el binario y el perfil de WebView2 están en D:, que es un **disco duro mecánico**; en una instalación normal irían en C: (SSD). Opciones: (a) permitir una medición temporal con binario y perfil en C: para tener la cifra realista, (b) aceptar el presupuesto de arranque solo para la parte controlable (interfaz ≤ 300 ms) en esta máquina, (c) medir en otra máquina de referencia. No bloquea el desarrollo de la fase 1.
 
 ## Deuda
+- Guardar una playlist remota en la biblioteca: pendiente para T1.8 (tabla `playlists` con `remote_ytm_id`).
+- Radio infinita: `get_watch_playlist` devuelve continuación, pero el reproductor aún no pide más pistas al acabarse la cola de radio.
 - Variantes de imagen `ascii`, `duotone` y `blob` pendientes (con los temas Terminal, Punk y Aurora).
 - La bonificación de la caché de audio aún no se alimenta con me gusta/reproducciones (hacerlo en T1.8).
 - Reapertura del dispositivo de audio tras desconectarlo: implementada pero no probada con hardware real.

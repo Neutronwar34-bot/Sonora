@@ -81,12 +81,20 @@ export interface SlotProps {
   AlbumCard: CardView & { onOpen: () => void; onPlay: () => void };
   ArtistCard: CardView & { onOpen: () => void };
   PlaylistCard: CardView & { onOpen: () => void; onPlay: () => void };
-  ShelfRow: WithChildren & { title: string };
+  ShelfRow: WithChildren & {
+    title: string;
+    /** Optional control next to the title (e.g. "Show all"). */
+    action?: JSX.Element;
+    /** "row" scrolls horizontally (carousels); "grid" wraps (default). */
+    layout?: "row" | "grid";
+  };
   PageHeader: WithChildren & {
     kind: "album" | "artist" | "playlist";
     title: string;
     subtitle: string;
     thumbUrl: string | null;
+    /** Rich line under the title (e.g. linked artist names). */
+    meta?: JSX.Element;
   };
   NowPlaying: WithChildren & { track: TrackView | null };
   MiniPlayer: { track: TrackView | null; playing: boolean; onToggle: () => void };

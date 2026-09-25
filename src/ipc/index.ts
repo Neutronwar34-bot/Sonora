@@ -3,11 +3,20 @@ import { Channel } from "@tauri-apps/api/core";
 import { type AppError, commands, events, type PositionUpdate } from "./bindings";
 
 export type {
+  Album,
+  AlbumKind,
+  AlbumSummary,
   AppError,
   AppearanceSettings,
+  Artist,
+  ArtistSummary,
+  BrowseLink,
   PlaybackState,
   PlayContext,
   PlayerStateView,
+  Playlist,
+  PlaylistPage,
+  PlaylistSummary,
   PositionUpdate,
   QueueEntry,
   QueueView,
@@ -19,6 +28,8 @@ export type {
   ShelfItem,
   Suggestions,
   Track,
+  WatchPlaylist,
+  WatchSeed,
 } from "./bindings";
 
 export { events };
@@ -56,6 +67,23 @@ export const ipc = {
   ) => call(commands.ytmSearch(query, filter, continuation)),
   ytmSuggestions: (query: string) => call(commands.ytmSuggestions(query)),
   libSearch: (query: string, limit: number) => call(commands.libSearch(query, limit)),
+  ytmArtist: (id: string) => call(commands.ytmArtist(id)),
+  ytmArtistAlbums: (...a: Args<typeof commands.ytmArtistAlbums>) =>
+    call(commands.ytmArtistAlbums(...a)),
+  ytmAlbum: (id: string) => call(commands.ytmAlbum(id)),
+  ytmPlaylist: (id: string) => call(commands.ytmPlaylist(id)),
+  ytmPlaylistContinuation: (token: string) => call(commands.ytmPlaylistContinuation(token)),
+  ytmWatchPlaylist: (
+    seed: Args<typeof commands.ytmWatchPlaylist>[0],
+    radio: boolean,
+    continuation: string | null = null,
+  ) => call(commands.ytmWatchPlaylist(seed, radio, continuation)),
+  libAlbumSetSaved: (...a: Args<typeof commands.libAlbumSetSaved>) =>
+    call(commands.libAlbumSetSaved(...a)),
+  libAlbumIsSaved: (id: string) => call(commands.libAlbumIsSaved(id)),
+  libArtistSetFollowed: (...a: Args<typeof commands.libArtistSetFollowed>) =>
+    call(commands.libArtistSetFollowed(...a)),
+  libArtistIsFollowed: (id: string) => call(commands.libArtistIsFollowed(id)),
 
   playerPlay: (...a: Args<typeof commands.playerPlay>) => call(commands.playerPlay(...a)),
   playerToggle: () => commands.playerToggle(),

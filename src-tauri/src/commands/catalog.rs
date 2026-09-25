@@ -1,4 +1,5 @@
-use sonora_ytm::{SearchFilter, SearchPage, Suggestions};
+use sonora_common::{Album, AlbumSummary, Artist, BrowseLink, Playlist, WatchSeed};
+use sonora_ytm::{PlaylistPage, SearchFilter, SearchPage, Suggestions, WatchPlaylist};
 use tauri::State;
 
 use crate::error::{AppError, AppResult, ErrorCode};
@@ -37,4 +38,58 @@ pub async fn ytm_suggestions(state: State<'_, AppState>, query: String) -> AppRe
         return Ok(Suggestions::default());
     }
     Ok(ytm(&state)?.suggestions(&query).await?)
+}
+
+/// Artist page.
+#[tauri::command]
+#[specta::specta]
+pub async fn ytm_artist(state: State<'_, AppState>, id: String) -> AppResult<Artist> {
+    Ok(ytm(&state)?.get_artist(&id).await?)
+}
+
+/// Full album or singles list behind an artist page link.
+#[tauri::command]
+#[specta::specta]
+pub async fn ytm_artist_albums(
+    state: State<'_, AppState>,
+    link: BrowseLink,
+) -> AppResult<Vec<AlbumSummary>> {
+    Ok(ytm(&state)?.get_artist_albums(&link).await?)
+}
+
+/// Album page with its tracks.
+#[tauri::command]
+#[specta::specta]
+pub async fn ytm_album(state: State<'_, AppState>, id: String) -> AppResult<Album> {
+    Ok(ytm(&state)?.get_album(&id).await?)
+}
+
+/// First page of a playlist; fetch the rest with `ytm_playlist_continuation`.
+#[tauri::command]
+#[specta::specta]
+pub async fn ytm_playlist(state: State<'_, AppState>, id: String) -> AppResult<Playlist> {
+    Ok(ytm(&state)?.get_playlist(&id).await?)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn ytm_playlist_continuation(
+    state: State<'_, AppState>,
+    token: String,
+) -> AppResult<PlaylistPage> {
+    Ok(ytm(&state)?.get_playlist_continuation(&token).await?)
+}
+
+/// "Up next" or radio for a seed. Pass `continuation` (same seed) for more.
+#[tauri::command]
+#[specta::specta]
+pub async fn ytm_watch_playlist(
+    state: State<'_, AppState>,
+    seed: WatchSeed,
+    radio: bool,
+    continuation: Option<String>,
+) -> AppResult<WatchPlaylist> {
+    Ok(ytm(&state)?
+        .get_watch_playlist(&seed, radio, continuation.as_deref())
+        .await?)
 }

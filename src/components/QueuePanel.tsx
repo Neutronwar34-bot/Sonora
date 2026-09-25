@@ -21,6 +21,8 @@ function contextName(c: PlayContext | null | undefined): string {
       return c.title;
     case "search":
       return t("queue.fromSearch", { query: c.query });
+    case "radio":
+      return c.seed;
     case "liked":
       return t("nav.liked");
     default:

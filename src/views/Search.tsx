@@ -1,12 +1,12 @@
 // Search view: filter tabs, local matches first, then YouTube Music results.
-import { useNavigate, useSearchParams } from "@solidjs/router";
-import { createEffect, For, Match, on, Show, Switch } from "solid-js";
+import { useSearchParams } from "@solidjs/router";
+import { createEffect, Match, on, Show, Switch } from "solid-js";
 import { Dynamic } from "solid-js/web";
+import { ShelfCards } from "../components/Cards";
 import SearchBox from "../components/SearchBox";
 import TrackList from "../components/TrackList";
 import { playTracks } from "../hooks/trackActions";
 import { type MessageKey, t } from "../i18n";
-import type { ShelfItem } from "../ipc";
 import { artistNames } from "../lib/format";
 import { FILTERS, type FilterTab, loadMore, runSearch, search, tracksOf } from "../stores/search";
 import { slot } from "../themes/registry";
@@ -23,56 +23,6 @@ const FILTER_LABELS: Record<FilterTab, MessageKey> = {
 
 function isFilter(v: string | undefined): v is FilterTab {
   return !!v && (FILTERS as string[]).includes(v);
-}
-
-function Cards(props: { items: ShelfItem[] }) {
-  const navigate = useNavigate();
-  return (
-    <For each={props.items}>
-      {(it) => (
-        <Switch>
-          <Match when={it.type === "album" && it.item}>
-            {(a) => (
-              <Dynamic
-                component={slot("AlbumCard")}
-                id={a().id}
-                title={a().title}
-                subtitle={[a().year, artistNames(a())].filter(Boolean).join(" · ")}
-                thumbUrl={a().thumbnail?.url ?? null}
-                onOpen={() => navigate(`/album/${a().id}`)}
-                onPlay={() => navigate(`/album/${a().id}`)}
-              />
-            )}
-          </Match>
-          <Match when={it.type === "artist" && it.item}>
-            {(a) => (
-              <Dynamic
-                component={slot("ArtistCard")}
-                id={a().id}
-                title={a().name}
-                subtitle={a().subscribers ?? t("view.artist")}
-                thumbUrl={a().thumbnail?.url ?? null}
-                onOpen={() => navigate(`/artist/${a().id}`)}
-              />
-            )}
-          </Match>
-          <Match when={it.type === "playlist" && it.item}>
-            {(p) => (
-              <Dynamic
-                component={slot("PlaylistCard")}
-                id={p().id}
-                title={p().title}
-                subtitle={p().author ?? t("view.playlist")}
-                thumbUrl={p().thumbnail?.url ?? null}
-                onOpen={() => navigate(`/playlist/${p().id}`)}
-                onPlay={() => navigate(`/playlist/${p().id}`)}
-              />
-            )}
-          </Match>
-        </Switch>
-      )}
-    </For>
-  );
 }
 
 export default function SearchView() {
@@ -152,7 +102,7 @@ export default function SearchView() {
                     when={topTrack()}
                     fallback={
                       <div data-ui="shelf-items">
-                        <Cards items={[top()]} />
+                        <ShelfCards items={[top()]} />
                       </div>
                     }
                   >
@@ -191,7 +141,7 @@ export default function SearchView() {
             </Show>
             <Show when={cards().length > 0}>
               <div data-ui="shelf-items">
-                <Cards items={cards()} />
+                <ShelfCards items={cards()} />
               </div>
             </Show>
             <Show when={search.loadingMore}>

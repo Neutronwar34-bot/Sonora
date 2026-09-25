@@ -44,7 +44,8 @@ const strip = (v) => {
   return v;
 };
 
-async function post(endpoint, body, query = "") {
+// Continuation tokens only work with the visitor id that received them.
+async function post(endpoint, body, query = "", visitor = null) {
   const url = `https://music.youtube.com/youtubei/v1/${endpoint}?prettyPrint=false${query}`;
   const res = await fetch(url, {
     method: "POST",
@@ -53,6 +54,7 @@ async function post(endpoint, body, query = "") {
       Origin: "https://music.youtube.com",
       Referer: "https://music.youtube.com/",
       "User-Agent": music.userAgent,
+      ...(visitor ? { "X-Goog-Visitor-Id": visitor } : {}),
     },
     body: JSON.stringify({
       context: {
@@ -139,6 +141,41 @@ const findShelfContinuation = (json) => {
   return null;
 };
 
+// Depth-first search for every value stored under `key`.
+const findAll = (v, key, out = []) => {
+  if (Array.isArray(v)) for (const x of v) findAll(x, key, out);
+  else if (v && typeof v === "object") {
+    for (const [k, x] of Object.entries(v)) {
+      if (k === key) out.push(x);
+      findAll(x, key, out);
+    }
+  }
+  return out;
+};
+const pageTypeOf = (browse) =>
+  browse?.browseEndpointContextSupportedConfigs?.browseEndpointContextMusicConfig?.pageType;
+
+async function artistId() {
+  const json = await post("search", { query: "bad bunny", params: PARAMS.artists });
+  const b = findAll(json, "browseEndpoint").find((x) => pageTypeOf(x) === "MUSIC_PAGE_TYPE_ARTIST");
+  if (!b) throw new Error("no artist in search");
+  return b.browseId;
+}
+const browseArtist = async () => post("browse", { browseId: await artistId() });
+async function albumId() {
+  const artist = await browseArtist();
+  const b = findAll(artist, "browseEndpoint").find(
+    (x) => pageTypeOf(x) === "MUSIC_PAGE_TYPE_ALBUM",
+  );
+  if (!b) throw new Error("no album on artist page");
+  return b.browseId;
+}
+const LONG_PLAYLIST = "RDCLAK5uy_mfut9V_o1n9nVG_m5yZ3ztCif29AHUffI";
+const playlistToken = (json) =>
+  findAll(findAll(json, "musicPlaylistShelfRenderer")[0], "continuationCommand")[0]?.token ??
+  findAll(json, "continuationCommand")[0]?.token ??
+  findAll(json, "nextContinuationData")[0]?.continuation;
+
 const jobs = {
   search_all: () => post("search", { query: "bad bunny" }),
   search_songs: () => post("search", { query: "bad bunny", params: PARAMS.songs }),
@@ -158,6 +195,34 @@ const jobs = {
   },
   search_empty: () => post("search", { query: "zxqvbnmlkjhgf qwpoiuytr", params: PARAMS.songs }),
   suggestions: () => post("music/get_search_suggestions", { input: "bad bu" }),
+  artist: browseArtist,
+  artist_albums: async () => {
+    const artist = await browseArtist();
+    // The "Albums" shelf title links to the full discography (browseId + params).
+    const b =
+      findAll(artist, "browseEndpoint").find(
+        (x) => x.params && pageTypeOf(x) === "MUSIC_PAGE_TYPE_ARTIST_DISCOGRAPHY",
+      ) ??
+      findAll(artist, "browseEndpoint").find((x) => x.params && x.browseId?.startsWith("MPAD"));
+    if (!b) throw new Error("no discography link on artist page");
+    return post("browse", { browseId: b.browseId, params: b.params });
+  },
+  album: async () => post("browse", { browseId: await albumId() }),
+  playlist: () => post("browse", { browseId: `VL${LONG_PLAYLIST}` }),
+  playlist_continuation: async () => {
+    const first = await post("browse", { browseId: `VL${LONG_PLAYLIST}` });
+    const token = playlistToken(first);
+    if (!token) throw new Error("no continuation token in playlist");
+    return post("browse", { continuation: token }, "", first.responseContext.visitorData);
+  },
+  watch_radio: () =>
+    post("next", {
+      videoId: "0rSFRaxzdkI",
+      playlistId: "RDAMVM0rSFRaxzdkI",
+      isAudioOnly: true,
+      enablePersistentPlaylistPanel: true,
+      tunerSettingValue: "AUTOMIX_SETTING_NORMAL",
+    }),
   player_ok: async () => postPlayer("0rSFRaxzdkI", { visitor: await visitorId() }),
   player_login_required: () => postPlayer("0rSFRaxzdkI"),
   player_unavailable: async () => postPlayer("xxxxxxxxxxx", { visitor: await visitorId() }),

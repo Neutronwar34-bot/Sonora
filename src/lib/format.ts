@@ -1,5 +1,6 @@
 // Small formatting helpers shared by every theme.
-import type { Track } from "../ipc";
+import { t } from "../i18n";
+import type { AlbumKind, Track } from "../ipc";
 import type { TrackView } from "../themes/contracts";
 
 /** 225000 → "3:45"; 3723000 → "1:02:03". */
@@ -31,4 +32,17 @@ export function toTrackView(t: Track, extra?: Partial<TrackView>): TrackView {
     downloaded: false,
     ...extra,
   };
+}
+
+/** Long durations for headers: 3720000 → "1 h 2 min"; 2400000 → "40 min". */
+export function formatLongDuration(ms: number | null | undefined): string {
+  if (ms == null || !Number.isFinite(ms) || ms <= 0) return "";
+  const minutes = Math.round(ms / 60_000);
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return h > 0 ? `${h} h ${m} min` : `${m} min`;
+}
+
+export function albumKindLabel(kind: AlbumKind | null | undefined): string {
+  return kind ? t(`album.kind.${kind}`) : "";
 }

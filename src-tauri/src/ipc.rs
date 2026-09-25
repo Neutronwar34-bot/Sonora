@@ -20,6 +20,12 @@ pub fn builder() -> Builder<tauri::Wry> {
             settings::settings_set,
             catalog::ytm_search,
             catalog::ytm_suggestions,
+            catalog::ytm_artist,
+            catalog::ytm_artist_albums,
+            catalog::ytm_album,
+            catalog::ytm_playlist,
+            catalog::ytm_playlist_continuation,
+            catalog::ytm_watch_playlist,
             tools::tools_status,
             tools::tools_update,
             tools::diagnostics,
@@ -42,7 +48,11 @@ pub fn builder() -> Builder<tauri::Wry> {
             player::queue_remove,
             player::queue_move,
             player::queue_clear,
-            library::lib_search
+            library::lib_search,
+            library::lib_album_set_saved,
+            library::lib_album_is_saved,
+            library::lib_artist_set_followed,
+            library::lib_artist_is_followed
         ])
         .events(collect_events![
             SettingsChanged,

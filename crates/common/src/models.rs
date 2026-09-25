@@ -119,6 +119,13 @@ pub struct ArtistSummary {
     pub thumbnail: Option<Thumb>,
 }
 
+/// Link to another catalog page, e.g. an artist's full discography.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct BrowseLink {
+    pub browse_id: String,
+    pub params: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct Artist {
     pub id: String,
@@ -130,7 +137,24 @@ pub struct Artist {
     pub albums: Vec<AlbumSummary>,
     pub singles: Vec<AlbumSummary>,
     pub videos: Vec<Track>,
+    pub playlists: Vec<PlaylistSummary>,
     pub related: Vec<ArtistSummary>,
+    /// Full album / singles lists, when the page shows only part of them.
+    pub albums_link: Option<BrowseLink>,
+    pub singles_link: Option<BrowseLink>,
+    /// Playlist with all the artist's songs (without the `VL` prefix).
+    pub songs_playlist_id: Option<String>,
+    /// Seeds of the artist radio ("Mix") and of the shuffled songs.
+    pub radio: Option<WatchSeed>,
+    pub shuffle: Option<WatchSeed>,
+}
+
+/// Where a radio or watch playlist starts.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct WatchSeed {
+    pub video_id: Option<String>,
+    pub playlist_id: Option<String>,
+    pub params: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]

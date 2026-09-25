@@ -1,6 +1,6 @@
 // Headless track actions shared by every view and theme (play, queue, menus).
 import { t } from "../i18n";
-import { ipc, type PlayContext, type Track } from "../ipc";
+import { ipc, type PlayContext, type Track, type WatchSeed } from "../ipc";
 import { type MenuItem, openContextMenu, showToast } from "../stores/ui";
 
 /** Tracks per IPC call (the backend rejects more than 500). */
@@ -16,6 +16,55 @@ export async function playTracks(context: PlayContext, tracks: Track[], index: n
     } else {
       await ipc.playerPlay(context, tracks, index);
     }
+  } catch (e) {
+    showToast(t("errors.playFailed"), "error");
+    console.error(e);
+  }
+}
+
+/** "Play" button of a page: the whole list from the start, in order. */
+export async function playInOrder(context: PlayContext, tracks: Track[]) {
+  if (tracks.length === 0) return;
+  await ipc.playerSetShuffle(false);
+  await playTracks(context, tracks, 0);
+}
+
+/** Plays `tracks` in random order, starting from a random one. */
+export async function playShuffled(context: PlayContext, tracks: Track[]) {
+  if (tracks.length === 0) return;
+  await ipc.playerSetShuffle(true);
+  await playTracks(context, tracks, Math.floor(Math.random() * tracks.length));
+}
+
+/** Starts a radio from `seed` (a track, album or artist mix). */
+export async function startRadio(seed: WatchSeed, name: string) {
+  try {
+    const radio = await ipc.ytmWatchPlaylist(seed, true);
+    if (radio.tracks.length === 0) throw new Error("empty radio");
+    await ipc.playerSetShuffle(false);
+    await playTracks({ kind: "radio", seed: t("radio.of", { name }) }, radio.tracks, 0);
+  } catch (e) {
+    showToast(t("errors.radioFailed"), "error");
+    console.error(e);
+  }
+}
+
+/** Plays a whole album from a card, without opening it. */
+export async function playAlbum(id: string) {
+  try {
+    const album = await ipc.ytmAlbum(id);
+    await playInOrder({ kind: "album", id, title: album.title }, album.tracks);
+  } catch (e) {
+    showToast(t("errors.playFailed"), "error");
+    console.error(e);
+  }
+}
+
+/** Plays a remote playlist from a card (first page). */
+export async function playPlaylist(id: string) {
+  try {
+    const list = await ipc.ytmPlaylist(id);
+    await playInOrder({ kind: "playlist", id, name: list.title }, list.tracks);
   } catch (e) {
     showToast(t("errors.playFailed"), "error");
     console.error(e);
@@ -51,6 +100,13 @@ export function openTrackMenu(e: MouseEvent, tracks: Track[], ctx: MenuContext) 
   const items: MenuItem[] = [
     { id: "play-next", label: t("menu.playNext"), run: () => void playNext(tracks) },
     { id: "add-queue", label: t("menu.addToQueue"), run: () => void addToQueue(tracks) },
+    {
+      id: "start-radio",
+      label: t("menu.startRadio"),
+      disabled: !single,
+      run: () =>
+        void startRadio({ video_id: first.video_id, playlist_id: null, params: null }, first.title),
+    },
     {
       id: "go-artist",
       label: t("menu.goToArtist"),

@@ -3,6 +3,7 @@
 
 pub mod api_cache;
 pub mod app_state;
+pub mod collection;
 mod db;
 mod migrations;
 pub mod search;
@@ -11,6 +12,7 @@ pub mod stream_urls;
 pub mod tracks;
 
 pub use db::Database;
+pub use rusqlite::Connection;
 
 /// Errors produced by this crate.
 #[derive(Debug, thiserror::Error)]

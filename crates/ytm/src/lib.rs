@@ -1,10 +1,12 @@
 //! YouTube Music catalog client over Innertube (see `docs/specs/yt-client.md`).
 
+pub mod browse;
 pub mod client;
 pub mod config;
 pub mod nav;
 pub mod parse;
 pub mod search;
+pub mod watch;
 
 use std::collections::HashSet;
 use std::future::Future;
@@ -14,9 +16,12 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::json;
 use sonora_common::cache::{KvCache, unix_now};
+use sonora_common::{Album, AlbumSummary, Artist, BrowseLink, Playlist, WatchSeed};
 
+pub use browse::PlaylistPage;
 pub use client::{InnertubeClient, Locale};
 pub use search::{SearchFilter, SearchPage, Suggestions};
+pub use watch::WatchPlaylist;
 
 /// Errors produced by this crate.
 #[derive(Debug, thiserror::Error)]
@@ -38,6 +43,9 @@ pub type Result<T> = std::result::Result<T, Error>;
 /// Cache lifetimes (seconds) from the spec.
 pub mod ttl {
     pub const SEARCH: i64 = 10 * 60;
+    pub const ARTIST: i64 = 24 * 3600;
+    pub const ALBUM: i64 = 24 * 3600;
+    pub const PLAYLIST: i64 = 6 * 3600;
 }
 
 /// Catalog facade: Innertube client plus the response cache.
@@ -51,7 +59,7 @@ pub struct Ytm {
 impl Ytm {
     pub fn new(client: InnertubeClient, cache: Option<Arc<dyn KvCache>>) -> Self {
         Self {
-            client: Arc::new(client),
+            client: Arc::new(client.with_visitor_store(cache.clone())),
             cache,
             refreshing: Arc::default(),
         }
@@ -157,6 +165,143 @@ impl Ytm {
             )
             .await?;
         Ok(search::parse_suggestions(&json))
+    }
+}
+
+/// `params` that turn a watch playlist into a radio (from ytmusicapi).
+const RADIO_PARAMS: &str = "wAEB";
+
+impl Ytm {
+    fn locale_key(&self, kind: &str, id: &str) -> String {
+        let l = self.client.locale();
+        format!("{kind}:{}:{}:{id}", l.hl, l.gl)
+    }
+
+    async fn browse(
+        client: &InnertubeClient,
+        body: serde_json::Value,
+    ) -> Result<serde_json::Value> {
+        client.post("browse", body, "").await
+    }
+
+    /// Artist page: top songs, albums, singles, videos, playlists and related artists.
+    pub async fn get_artist(&self, id: &str) -> Result<Artist> {
+        let id = id.to_owned();
+        let key = self.locale_key("artist", &id);
+        self.cached(key, ttl::ARTIST, move |client| {
+            let id = id.clone();
+            async move {
+                let json = Self::browse(&client, json!({ "browseId": id })).await?;
+                Ok(browse::parse_artist(&json, &id))
+            }
+        })
+        .await
+    }
+
+    /// Full album or singles list behind an artist page link.
+    pub async fn get_artist_albums(&self, link: &BrowseLink) -> Result<Vec<AlbumSummary>> {
+        let link = link.clone();
+        let key = self.locale_key(
+            "discography",
+            &format!(
+                "{}:{}",
+                link.browse_id,
+                link.params.as_deref().unwrap_or("")
+            ),
+        );
+        self.cached(key, ttl::ARTIST, move |client| {
+            let link = link.clone();
+            async move {
+                let mut body = json!({ "browseId": link.browse_id });
+                if let Some(p) = &link.params {
+                    body["params"] = json!(p);
+                }
+                let json = Self::browse(&client, body).await?;
+                Ok(browse::parse_discography(&json))
+            }
+        })
+        .await
+    }
+
+    /// Album page with all its tracks.
+    pub async fn get_album(&self, id: &str) -> Result<Album> {
+        let id = id.to_owned();
+        let key = self.locale_key("album", &id);
+        self.cached(key, ttl::ALBUM, move |client| {
+            let id = id.clone();
+            async move {
+                let json = Self::browse(&client, json!({ "browseId": id })).await?;
+                Ok(browse::parse_album(&json, &id))
+            }
+        })
+        .await
+    }
+
+    /// First page of a playlist (≈100 tracks); follow `continuation` with
+    /// [`Ytm::get_playlist_continuation`].
+    pub async fn get_playlist(&self, id: &str) -> Result<Playlist> {
+        let id = id.strip_prefix("VL").unwrap_or(id).to_owned();
+        let key = self.locale_key("playlist", &id);
+        self.cached(key, ttl::PLAYLIST, move |client| {
+            let id = id.clone();
+            async move {
+                let body = json!({ "browseId": format!("VL{id}") });
+                let json = Self::browse(&client, body).await?;
+                Ok(browse::parse_playlist(&json, &id))
+            }
+        })
+        .await
+    }
+
+    /// Next page of a playlist (not cached).
+    pub async fn get_playlist_continuation(&self, token: &str) -> Result<PlaylistPage> {
+        let json = Self::browse(&self.client, json!({ "continuation": token })).await?;
+        Ok(browse::parse_playlist_continuation(&json))
+    }
+
+    /// "Up next" for a track or playlist. With `radio`, a radio seeded by the
+    /// track (or playlist). Pass the previous page's `continuation` (with the
+    /// same seed) for more tracks. Not cached: radios change on every request.
+    pub async fn get_watch_playlist(
+        &self,
+        seed: &WatchSeed,
+        radio: bool,
+        continuation: Option<&str>,
+    ) -> Result<WatchPlaylist> {
+        let mut body = json!({
+            "enablePersistentPlaylistPanel": true,
+            "isAudioOnly": true,
+            "tunerSettingValue": "AUTOMIX_SETTING_NORMAL",
+        });
+        if let Some(v) = &seed.video_id {
+            body["videoId"] = json!(v);
+        }
+        let playlist = seed
+            .playlist_id
+            .as_deref()
+            .map(|p| p.strip_prefix("VL").unwrap_or(p).to_owned())
+            .or_else(|| {
+                radio
+                    .then(|| seed.video_id.as_ref().map(|v| format!("RDAMVM{v}")))
+                    .flatten()
+            });
+        if let Some(p) = playlist {
+            body["playlistId"] = json!(p);
+        }
+        if let Some(p) = seed.params.as_deref().or(radio.then_some(RADIO_PARAMS)) {
+            body["params"] = json!(p);
+        }
+        match continuation {
+            Some(token) => {
+                let q = format!("&ctoken={token}&continuation={token}");
+                let json = self.client.post("next", body, &q).await?;
+                Ok(watch::parse_watch_continuation(&json))
+            }
+            None => {
+                let json = self.client.post("next", body, "").await?;
+                Ok(watch::parse_watch(&json))
+            }
+        }
     }
 }
 

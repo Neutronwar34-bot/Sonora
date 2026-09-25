@@ -179,15 +179,8 @@ fn parse_album(item: &Value, id: &str, has_type_prefix: bool) -> Option<ShelfIte
 }
 
 fn parse_artist(item: &Value, id: &str) -> Option<ShelfItem> {
-    let runs = flex_runs(item, 1);
     // "Artista • 42,3 M de suscriptores": the last data run is the count.
-    let subscribers = runs
-        .iter()
-        .step_by(2)
-        .filter_map(|r| r.get("text")?.as_str())
-        .next_back()
-        .filter(|t| t.chars().next().is_some_and(|c| c.is_ascii_digit()))
-        .map(str::to_owned);
+    let subscribers = trailing_count(flex_runs(item, 1));
     Some(ShelfItem::Artist(ArtistSummary {
         id: id.to_owned(),
         name: flex_text(item, 0)?,
@@ -207,8 +200,23 @@ fn leading_number(text: &str) -> Option<u32> {
 }
 
 fn parse_playlist(item: &Value, browse_id: &str, has_type_prefix: bool) -> Option<ShelfItem> {
+    playlist_from_runs(
+        browse_id,
+        flex_text(item, 0)?,
+        flex_runs(item, 1),
+        has_type_prefix,
+        item_thumb(item),
+    )
+}
+
+fn playlist_from_runs(
+    browse_id: &str,
+    title: String,
+    runs: &[Value],
+    has_type_prefix: bool,
+    thumbnail: Option<Thumb>,
+) -> Option<ShelfItem> {
     let id = browse_id.strip_prefix("VL").unwrap_or(browse_id);
-    let runs = flex_runs(item, 1);
     let data: Vec<&Value> = runs
         .iter()
         .step_by(2)
@@ -228,10 +236,10 @@ fn parse_playlist(item: &Value, browse_id: &str, has_type_prefix: bool) -> Optio
         .and_then(leading_number);
     Some(ShelfItem::Playlist(PlaylistSummary {
         id: id.to_owned(),
-        title: flex_text(item, 0)?,
+        title,
         author,
         track_count,
-        thumbnail: item_thumb(item),
+        thumbnail,
     }))
 }
 
@@ -259,6 +267,83 @@ pub fn parse_list_item(item: &Value, has_type_prefix: bool) -> Option<ShelfItem>
     parse_track(item, watch, has_type_prefix).map(ShelfItem::Track)
 }
 
+/// Subscriber / listener count: the last data run, when it starts with a digit.
+fn trailing_count(runs: &[Value]) -> Option<String> {
+    runs.iter()
+        .step_by(2)
+        .filter_map(|r| r.get("text")?.as_str())
+        .next_back()
+        .filter(|t| t.chars().next().is_some_and(|c| c.is_ascii_digit()))
+        .map(str::to_owned)
+}
+
+/// Parses one `musicTwoRowItemRenderer` (carousels on artist, album and home
+/// pages, and the discography grid).
+pub fn parse_two_row(item: &Value) -> Option<ShelfItem> {
+    let title = runs_text(item.get("title"))?;
+    let subtitle = arr(nav!(item, "subtitle", "runs"));
+    let thumbnail = best_thumb(arr(nav!(
+        item,
+        "thumbnailRenderer",
+        "musicThumbnailRenderer",
+        "thumbnail",
+        "thumbnails"
+    )));
+    if let Some((id, page)) = browse_page(item) {
+        let kind = match page {
+            Some(p) => p,
+            None if id.starts_with("MPRE") => "MUSIC_PAGE_TYPE_ALBUM",
+            None if id.starts_with("UC") => "MUSIC_PAGE_TYPE_ARTIST",
+            None if id.starts_with("VL") => "MUSIC_PAGE_TYPE_PLAYLIST",
+            None => return None,
+        };
+        return match kind {
+            "MUSIC_PAGE_TYPE_ALBUM" | "MUSIC_PAGE_TYPE_AUDIOBOOK" => {
+                let album_kind = type_label(subtitle).and_then(album_kind);
+                let info = parse_runs(subtitle, album_kind.is_some());
+                Some(ShelfItem::Album(AlbumSummary {
+                    id: id.to_owned(),
+                    title,
+                    artists: info.artists,
+                    year: info.year,
+                    kind: album_kind,
+                    thumbnail,
+                }))
+            }
+            "MUSIC_PAGE_TYPE_ARTIST" | "MUSIC_PAGE_TYPE_LIBRARY_ARTIST" => {
+                Some(ShelfItem::Artist(ArtistSummary {
+                    id: id.to_owned(),
+                    name: title,
+                    subscribers: trailing_count(subtitle),
+                    thumbnail,
+                }))
+            }
+            "MUSIC_PAGE_TYPE_PLAYLIST" => playlist_from_runs(id, title, subtitle, true, thumbnail),
+            _ => None,
+        };
+    }
+    let watch = nav!(item, "navigationEndpoint", "watchEndpoint")?;
+    let vt = video_type(watch);
+    if vt == Some("MUSIC_VIDEO_TYPE_PODCAST_EPISODE") {
+        return None;
+    }
+    let info = parse_runs(subtitle, false);
+    Some(ShelfItem::Track(Track {
+        video_id: watch.get("videoId")?.as_str()?.to_owned(),
+        title,
+        artists: info.artists,
+        album: info.album,
+        duration_ms: info.duration_ms,
+        thumbnail,
+        explicit: arr(item.get("subtitleBadges")).iter().any(|b| {
+            nav_str!(b, "musicInlineBadgeRenderer", "icon", "iconType")
+                == Some("MUSIC_EXPLICIT_BADGE")
+        }),
+        kind: vt.map_or(TrackKind::Video, TrackKind::from_music_video_type),
+        year: info.year,
+    }))
+}
+
 /// Parses the top-result card of an unfiltered search.
 pub fn parse_card(card: &Value) -> Option<ShelfItem> {
     let title_run = nav!(card, "title", "runs", 0)?;
@@ -284,13 +369,7 @@ pub fn parse_card(card: &Value) -> Option<ShelfItem> {
             Some("MUSIC_PAGE_TYPE_ARTIST") => Some(ShelfItem::Artist(ArtistSummary {
                 id: id.to_owned(),
                 name: title,
-                subscribers: subtitle
-                    .iter()
-                    .step_by(2)
-                    .filter_map(|r| r.get("text")?.as_str())
-                    .next_back()
-                    .filter(|t| t.chars().next().is_some_and(|c| c.is_ascii_digit()))
-                    .map(str::to_owned),
+                subscribers: trailing_count(subtitle),
                 thumbnail,
             })),
             Some("MUSIC_PAGE_TYPE_ALBUM") => {

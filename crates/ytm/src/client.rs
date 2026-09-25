@@ -2,11 +2,12 @@
 //! retries with exponential backoff on network errors and 5xx, and `Retry-After`
 //! handling on 429. Other 4xx responses are returned immediately.
 
-use std::sync::RwLock;
+use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
 use reqwest::StatusCode;
 use serde_json::{Value, json};
+use sonora_common::cache::KvCache;
 
 use crate::config::MusicClient;
 use crate::{Error, Result, nav_str};
@@ -36,7 +37,13 @@ pub struct InnertubeClient {
     client: MusicClient,
     locale: RwLock<Locale>,
     visitor_id: RwLock<Option<String>>,
+    /// Keeps the visitor id across sessions: continuation tokens (and cached
+    /// first pages that carry them) only work with the visitor that got them.
+    visitor_store: Option<Arc<dyn KvCache>>,
 }
+
+const VISITOR_KEY: &str = "ytm:visitor_id";
+const VISITOR_TTL_S: i64 = 180 * 24 * 3600;
 
 impl InnertubeClient {
     pub fn new(http: reqwest::Client, client: MusicClient, locale: Locale) -> Self {
@@ -45,7 +52,13 @@ impl InnertubeClient {
             client,
             locale: RwLock::new(locale),
             visitor_id: RwLock::new(None),
+            visitor_store: None,
         }
+    }
+
+    pub fn with_visitor_store(mut self, store: Option<Arc<dyn KvCache>>) -> Self {
+        self.visitor_store = store;
+        self
     }
 
     pub fn set_locale(&self, locale: Locale) {
@@ -60,6 +73,19 @@ impl InnertubeClient {
 
     pub fn visitor_id(&self) -> Option<String> {
         self.visitor_id.read().ok().and_then(|v| v.clone())
+    }
+
+    /// The in-memory visitor id, else the stored one (once the store is ready).
+    fn current_visitor(&self) -> Option<String> {
+        if let Some(v) = self.visitor_id() {
+            return Some(v);
+        }
+        let stored = self.visitor_store.as_ref()?.get(VISITOR_KEY)?;
+        let v = String::from_utf8(stored.value).ok()?;
+        if let Ok(mut slot) = self.visitor_id.write() {
+            *slot = Some(v.clone());
+        }
+        Some(v)
     }
 
     fn context(&self) -> Value {
@@ -98,7 +124,7 @@ impl InnertubeClient {
                 .header("X-Youtube-Client-Name", "67")
                 .header("X-Youtube-Client-Version", &self.client.client_version)
                 .json(&body);
-            if let Some(v) = self.visitor_id() {
+            if let Some(v) = self.current_visitor() {
                 req = req.header("X-Goog-Visitor-Id", v);
             }
 
@@ -142,6 +168,9 @@ impl InnertubeClient {
             && let Ok(mut slot) = self.visitor_id.write()
         {
             *slot = Some(v.to_owned());
+            if let Some(store) = &self.visitor_store {
+                store.put(VISITOR_KEY, v.as_bytes().to_vec(), VISITOR_TTL_S);
+            }
         }
     }
 }
@@ -193,6 +222,20 @@ mod tests {
         assert_eq!(res["ok"], true);
         assert_eq!(hits.load(Ordering::SeqCst), 2);
         assert_eq!(c.visitor_id().as_deref(), Some("VIS123"));
+    }
+
+    #[tokio::test]
+    async fn visitor_id_survives_restarts() {
+        use sonora_common::cache::MemoryCache;
+        let store = Arc::new(MemoryCache::default());
+        let ok = r#"{"responseContext":{"visitorData":"VIS123"}}"#;
+        let (base, _) = serve(vec![(200, ok)]).await;
+        let first = client(base).with_visitor_store(Some(store.clone()));
+        first.post("browse", json!({}), "").await.unwrap();
+
+        // A new client (next session) reuses the stored id before any request.
+        let second = client("http://127.0.0.1:9/".into()).with_visitor_store(Some(store));
+        assert_eq!(second.current_visitor().as_deref(), Some("VIS123"));
     }
 
     #[tokio::test]

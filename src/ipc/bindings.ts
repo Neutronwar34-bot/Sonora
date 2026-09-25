@@ -25,6 +25,17 @@ export const commands = {
 	ytmSearch: (query: string, filter: "songs" | "videos" | "albums" | "artists" | "community_playlists" | "featured_playlists" | null, continuation: string | null) => typedError<SearchPage, AppError>(__TAURI_INVOKE("ytm_search", { query, filter, continuation })),
 	/**  Autocomplete for the search box. */
 	ytmSuggestions: (query: string) => typedError<Suggestions, AppError>(__TAURI_INVOKE("ytm_suggestions", { query })),
+	/**  Artist page. */
+	ytmArtist: (id: string) => typedError<Artist, AppError>(__TAURI_INVOKE("ytm_artist", { id })),
+	/**  Full album or singles list behind an artist page link. */
+	ytmArtistAlbums: (link: BrowseLink) => typedError<AlbumSummary[], AppError>(__TAURI_INVOKE("ytm_artist_albums", { link })),
+	/**  Album page with its tracks. */
+	ytmAlbum: (id: string) => typedError<Album, AppError>(__TAURI_INVOKE("ytm_album", { id })),
+	/**  First page of a playlist; fetch the rest with `ytm_playlist_continuation`. */
+	ytmPlaylist: (id: string) => typedError<Playlist, AppError>(__TAURI_INVOKE("ytm_playlist", { id })),
+	ytmPlaylistContinuation: (token: string) => typedError<PlaylistPage, AppError>(__TAURI_INVOKE("ytm_playlist_continuation", { token })),
+	/**  "Up next" or radio for a seed. Pass `continuation` (same seed) for more. */
+	ytmWatchPlaylist: (seed: WatchSeed, radio: boolean, continuation: string | null) => typedError<WatchPlaylist, AppError>(__TAURI_INVOKE("ytm_watch_playlist", { seed, radio, continuation })),
 	/**  Installed version and last check of the external tools. */
 	toolsStatus: () => __TAURI_INVOKE<ToolsStatus>("tools_status"),
 	/**  Installs or updates yt-dlp now. */
@@ -56,6 +67,12 @@ export const commands = {
 	queueClear: () => __TAURI_INVOKE<void>("queue_clear"),
 	/**  Instant local search (FTS5) over the library, best matches first. */
 	libSearch: (query: string, limit: number) => typedError<Track[], AppError>(__TAURI_INVOKE("lib_search", { query, limit })),
+	/**  Saves or un-saves an album in the library. */
+	libAlbumSetSaved: (album: AlbumSummary, playlistId: string | null, saved: boolean) => typedError<null, AppError>(__TAURI_INVOKE("lib_album_set_saved", { album, playlistId, saved })),
+	libAlbumIsSaved: (id: string) => typedError<boolean, AppError>(__TAURI_INVOKE("lib_album_is_saved", { id })),
+	/**  Follows or unfollows an artist. */
+	libArtistSetFollowed: (artist: ArtistSummary, followed: boolean) => typedError<null, AppError>(__TAURI_INVOKE("lib_artist_set_followed", { artist, followed })),
+	libArtistIsFollowed: (id: string) => typedError<boolean, AppError>(__TAURI_INVOKE("lib_artist_is_followed", { id })),
 };
 
 /** Events */
@@ -66,6 +83,20 @@ export const events = {
 };
 
 /* Types */
+export type Album = {
+	id: string,
+	title: string,
+	kind: AlbumKind | null,
+	artists: ArtistRef[],
+	year: number | null,
+	description: string | null,
+	thumbnail: Thumb | null,
+	tracks: Track[],
+	duration_ms: number | null,
+	/**  `audioPlaylistId`, used to play or download the whole album. */
+	playlist_id: string | null,
+};
+
 export type AlbumKind = "album" | "ep" | "single";
 
 export type AlbumRef = {
@@ -101,6 +132,28 @@ export type AppearanceSettings = {
 	animations: Animations,
 };
 
+export type Artist = {
+	id: string,
+	name: string,
+	description: string | null,
+	subscribers: string | null,
+	thumbnail: Thumb | null,
+	top_tracks: Track[],
+	albums: AlbumSummary[],
+	singles: AlbumSummary[],
+	videos: Track[],
+	playlists: PlaylistSummary[],
+	related: ArtistSummary[],
+	/**  Full album / singles lists, when the page shows only part of them. */
+	albums_link: BrowseLink | null,
+	singles_link: BrowseLink | null,
+	/**  Playlist with all the artist's songs (without the `VL` prefix). */
+	songs_playlist_id: string | null,
+	/**  Seeds of the artist radio ("Mix") and of the shuffled songs. */
+	radio: WatchSeed | null,
+	shuffle: WatchSeed | null,
+};
+
 export type ArtistRef = {
 	id: string | null,
 	name: string,
@@ -111,6 +164,12 @@ export type ArtistSummary = {
 	name: string,
 	subscribers: string | null,
 	thumbnail: Thumb | null,
+};
+
+/**  Link to another catalog page, e.g. an artist's full discography. */
+export type BrowseLink = {
+	browse_id: string,
+	params: string | null,
 };
 
 export type Diagnostics = {
@@ -192,6 +251,24 @@ export type PlayerStateView = {
 	context: PlayContext | null,
 	/**  Last playback error, cleared when a track starts. */
 	error: string | null,
+};
+
+export type Playlist = {
+	id: string,
+	title: string,
+	author: ArtistRef | null,
+	description: string | null,
+	thumbnail: Thumb | null,
+	tracks: Track[],
+	total: number | null,
+	/**  Token to fetch the next page, if any. */
+	continuation: string | null,
+};
+
+/**  A page of playlist tracks after the first one. */
+export type PlaylistPage = {
+	tracks: Track[],
+	continuation: string | null,
 };
 
 export type PlaylistSummary = {
@@ -344,6 +421,24 @@ export type TrackKind =
 "video" | 
 /**  File imported from the user's disk. */
 "local";
+
+export type WatchPlaylist = {
+	tracks: Track[],
+	playlist_id: string | null,
+	/**  Token for more radio tracks (radios are endless). */
+	continuation: string | null,
+	/**  `browseId` of the lyrics tab, when the track has lyrics. */
+	lyrics_id: string | null,
+	/**  `browseId` of the "related" tab. */
+	related_id: string | null,
+};
+
+/**  Where a radio or watch playlist starts. */
+export type WatchSeed = {
+	video_id: string | null,
+	playlist_id: string | null,
+	params: string | null,
+};
 
 /* Tauri Specta runtime */
 async function typedError<T, E>(result: Promise<T>): Promise<{ status: "ok"; data: T } | { status: "error"; error: E }> {

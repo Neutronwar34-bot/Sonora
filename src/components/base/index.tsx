@@ -266,9 +266,32 @@ const ArtistCard = (p: SlotProps["ArtistCard"]) => <Card {...p} round />;
 function ShelfRow(p: SlotProps["ShelfRow"]) {
   return (
     <section data-ui="shelf">
-      <h2 data-ui="shelf-title">{p.title}</h2>
-      <div data-ui="shelf-items">{p.children}</div>
+      <div data-ui="shelf-header">
+        <h2 data-ui="shelf-title">{p.title}</h2>
+        {p.action}
+      </div>
+      <div data-ui="shelf-items" data-layout={p.layout ?? "grid"}>
+        {p.children}
+      </div>
     </section>
+  );
+}
+
+function PageHeader(p: SlotProps["PageHeader"]) {
+  return (
+    <header data-ui="page-header" data-kind={p.kind}>
+      <div data-ui="page-cover" data-round={p.kind === "artist" || undefined}>
+        <CoverArt url={p.thumbUrl} size={p.kind === "artist" ? 320 : 256} alt="" />
+      </div>
+      <div data-ui="page-info">
+        <h1 data-ui="page-title">{p.title}</h1>
+        <Show when={p.meta}>
+          <p data-ui="page-meta">{p.meta}</p>
+        </Show>
+        <p data-ui="page-subtitle">{p.subtitle}</p>
+        <div data-ui="page-actions">{p.children}</div>
+      </div>
+    </header>
   );
 }
 
@@ -419,6 +442,7 @@ export const baseSlots: Partial<SlotComponents> = {
   ArtistCard,
   PlaylistCard,
   ShelfRow,
+  PageHeader,
   ContextMenu,
   Tabs,
   EmptyState,
