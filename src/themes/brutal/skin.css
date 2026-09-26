@@ -1,0 +1,463 @@
+/* Brutal component styles (docs/themes/02-brutal.md). Everything boxed with
+   3 px black borders, zero radii, hard offset shadows, huge raw type. */
+
+[data-theme="brutal"] body {
+  font-family: var(--font-body);
+  font-size: 14px;
+  background: var(--fg);
+}
+
+/* Default-HTML links, only for links inside the content (not navigation or controls). */
+[data-theme="brutal"] [data-region="content"] a:not([data-ui]) {
+  color: var(--link);
+  text-decoration: underline;
+}
+
+[data-theme="brutal"] [data-region="content"] a:not([data-ui]):visited {
+  color: var(--link-visited);
+}
+
+[data-theme="brutal"] [data-ui="mini-title"] {
+  color: var(--fg);
+  text-decoration: none;
+  font-weight: 600;
+}
+
+[data-theme="brutal"] :focus-visible {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 3px;
+}
+
+/* Brand and top search */
+[data-theme="brutal"] [data-ui="brand"] {
+  font-family: var(--font-display);
+  font-weight: 900;
+  font-stretch: 125%;
+  font-size: 28px;
+  letter-spacing: -0.02em;
+}
+
+[data-theme="brutal"] [data-ui="top-search-label"] {
+  font-weight: 600;
+  text-transform: uppercase;
+}
+
+/* Inputs: 3 px border, block caret */
+[data-theme="brutal"] [data-ui="input"],
+[data-theme="brutal"] [data-ui="textarea"],
+[data-theme="brutal"] [data-ui="select"],
+[data-theme="brutal"] [data-ui="search-box"] input {
+  border: var(--stroke) solid var(--fg);
+  border-radius: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-mono);
+  caret-color: var(--fg);
+  caret-shape: block;
+}
+
+[data-theme="brutal"] [data-ui="search-box"] {
+  border: 0;
+}
+
+/* Navigation: uppercase rows separated by 3 px rules */
+[data-theme="brutal"] [data-ui="nav-item"],
+[data-theme="brutal"] [data-ui="sidebar-item"] {
+  display: block;
+  padding: 10px 14px;
+  border-radius: 0;
+  border-bottom: 1px solid var(--fg);
+  color: var(--fg);
+  font-weight: 600;
+  text-decoration: none;
+  text-transform: uppercase;
+}
+
+[data-theme="brutal"] [data-ui="nav-item"]:hover,
+[data-theme="brutal"] [data-ui="sidebar-item"]:hover {
+  background: var(--fg);
+  color: var(--bg);
+}
+
+[data-theme="brutal"] [data-ui="nav-item"].active,
+[data-theme="brutal"] [data-ui="sidebar-item"].active {
+  background: var(--accent);
+  color: var(--fg);
+}
+
+[data-theme="brutal"] [data-ui="sidebar-playlists"] {
+  border-top: var(--stroke) solid var(--fg);
+  padding: 0;
+}
+
+[data-theme="brutal"] [data-ui="sidebar-heading"] h2 {
+  color: var(--fg);
+  font-weight: 600;
+}
+
+/* Titles: Archivo 900 expanded, 64–160 px, line-height 0.9 */
+[data-theme="brutal"] [data-ui="page-title"],
+[data-theme="brutal"] [data-ui="now-playing-title"] {
+  font-family: var(--font-display);
+  font-weight: 900;
+  font-stretch: 125%;
+  line-height: 0.9;
+  letter-spacing: -0.03em;
+  text-transform: uppercase;
+  overflow-wrap: anywhere;
+}
+
+[data-theme="brutal"] [data-view] > [data-ui="page-title"] {
+  font-size: clamp(64px, 9vw, 160px);
+  margin: 0 0 calc(var(--space-unit) * 6);
+}
+
+[data-theme="brutal"] [data-ui="page-header"] [data-ui="page-title"],
+[data-theme="brutal"] [data-ui="now-playing-title"] {
+  font-size: clamp(48px, 7vw, 120px);
+}
+
+[data-theme="brutal"] [data-ui="section-title"],
+[data-theme="brutal"] [data-ui="shelf-title"] {
+  font-family: var(--font-display);
+  font-weight: 900;
+  font-stretch: 125%;
+  font-size: 28px;
+  text-transform: uppercase;
+}
+
+[data-theme="brutal"] [data-ui="page-subtitle"],
+[data-theme="brutal"] [data-ui="setting-hint"],
+[data-theme="brutal"] [data-ui="card-subtitle"],
+[data-theme="brutal"] [data-ui="track-artists"] {
+  color: var(--fg);
+}
+
+/* Buttons: rectangles with text, hard shadow; lift on hover, sink on press */
+[data-theme="brutal"] [data-ui="button"],
+[data-theme="brutal"] [data-ui="play-button"],
+[data-theme="brutal"] [data-ui="tabs"] button {
+  border: var(--stroke) solid var(--fg);
+  border-radius: 0;
+  background: var(--bg);
+  color: var(--fg);
+  padding: 8px 14px;
+  font-family: var(--font-mono);
+  font-weight: 600;
+  text-transform: uppercase;
+  box-shadow: var(--hard-shadow);
+  transition:
+    transform var(--duration-fast) var(--easing),
+    box-shadow var(--duration-fast) var(--easing);
+}
+
+[data-theme="brutal"] [data-ui="button"]:hover:not(:disabled),
+[data-theme="brutal"] [data-ui="play-button"]:hover:not(:disabled),
+[data-theme="brutal"] [data-ui="tabs"] button:hover {
+  transform: translate(-3px, -3px);
+  box-shadow: var(--hard-shadow-hover);
+}
+
+[data-theme="brutal"] [data-ui="button"]:active:not(:disabled),
+[data-theme="brutal"] [data-ui="play-button"]:active:not(:disabled),
+[data-theme="brutal"] [data-ui="tabs"] button:active {
+  transform: translate(0, 0);
+  box-shadow: none;
+}
+
+[data-theme="brutal"] [data-ui="button"][aria-pressed="true"],
+[data-theme="brutal"] [data-ui="button"][data-variant="primary"],
+[data-theme="brutal"] [data-ui="tabs"] button[aria-selected="true"] {
+  background: var(--accent);
+}
+
+[data-theme="brutal"] [data-ui="button"]:disabled {
+  opacity: 0.4;
+  box-shadow: none;
+}
+
+[data-theme="brutal"] [data-ui="play-button"] {
+  width: auto;
+  height: auto;
+  min-width: 96px;
+  background: var(--accent);
+}
+
+/* Player bar: one row, boxed controls */
+[data-theme="brutal"] [data-ui="player-bar"] {
+  padding: calc(var(--space-unit) * 3) calc(var(--space-unit) * 4);
+  gap: calc(var(--space-unit) * 4);
+}
+
+[data-theme="brutal"] [data-ui="icon-button"] {
+  border-radius: 0;
+}
+
+/* ProgressBar: 28 px bar, 3 px border, yellow fill, time printed inside */
+[data-theme="brutal"] [data-ui="progress"][data-brutal="bar"] {
+  position: relative;
+  height: 28px;
+  border: var(--stroke) solid var(--fg);
+  background: var(--bg);
+  overflow: hidden;
+}
+
+[data-theme="brutal"] [data-ui="progress-fill"] {
+  position: absolute;
+  inset: 0;
+  background: var(--accent);
+  transform-origin: left;
+}
+
+[data-theme="brutal"] [data-ui="progress-time"] {
+  position: relative;
+  z-index: 1;
+  padding: 0 10px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+[data-theme="brutal"] [data-ui="progress"][data-brutal="bar"] input {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+[data-theme="brutal"] [data-ui="volume"] input::-webkit-slider-runnable-track {
+  height: 12px;
+  border: 2px solid var(--fg);
+  border-radius: 0;
+  background: linear-gradient(to right, var(--fg) var(--fill, 0%), var(--bg) var(--fill, 0%));
+}
+
+[data-theme="brutal"] [data-ui="volume"] input::-webkit-slider-thumb {
+  width: 12px;
+  height: 20px;
+  margin-top: -6px;
+  border-radius: 0;
+  opacity: 1;
+  background: var(--fg);
+}
+
+/* Covers: grayscale + contrast; color on hover and for the playing track */
+[data-theme="brutal"] [data-ui="cover"] {
+  border-radius: 0;
+  filter: grayscale(1) contrast(1.15);
+}
+
+[data-theme="brutal"] [data-ui="page-cover"] [data-ui="cover"],
+[data-theme="brutal"] [data-ui="card"] [data-ui="cover"],
+[data-theme="brutal"] [data-ui="now-playing-cover"] [data-ui="cover"] {
+  border: var(--stroke) solid var(--fg);
+  box-shadow: var(--hard-shadow);
+}
+
+/* In color on hover and for what's playing. */
+[data-theme="brutal"] [data-ui="cover"]:hover,
+[data-theme="brutal"] [data-ui="now-playing-mini"] [data-ui="cover"],
+[data-theme="brutal"] [data-ui="now-playing-cover"] [data-ui="cover"],
+[data-theme="brutal"] [data-ui="track-row"][data-playing] [data-ui="cover"] {
+  filter: none;
+}
+
+/* Track list: bordered table cells, huge numbers, yellow active row */
+[data-theme="brutal"] [data-ui="track-list"] {
+  border: var(--stroke) solid var(--fg);
+}
+
+[data-theme="brutal"] [data-ui="track-header"] {
+  height: 40px;
+  border-bottom: var(--stroke) solid var(--fg);
+  color: var(--fg);
+  font-weight: 600;
+}
+
+[data-theme="brutal"] [data-ui="track-row"] {
+  border-radius: 0;
+  border-bottom: 1px solid var(--fg);
+}
+
+[data-theme="brutal"] [data-ui="track-row"] > span + span {
+  border-left: 1px solid var(--fg);
+  padding-left: calc(var(--space-unit) * 3);
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+}
+
+[data-theme="brutal"] [data-ui="cell-index"] {
+  font-family: var(--font-display);
+  font-weight: 900;
+  font-size: 28px;
+  color: var(--fg);
+}
+
+[data-theme="brutal"] [data-ui="track-row"]:hover,
+[data-theme="brutal"] [data-ui="track-row"][data-selected] {
+  background: var(--fg);
+  color: var(--bg);
+}
+
+[data-theme="brutal"] [data-ui="track-row"]:hover *,
+[data-theme="brutal"] [data-ui="track-row"][data-selected] * {
+  color: var(--bg);
+}
+
+[data-theme="brutal"] [data-ui="track-row"][data-playing] {
+  background: var(--accent);
+  color: var(--fg);
+}
+
+[data-theme="brutal"] [data-ui="track-row"][data-playing] [data-ui="track-title"] {
+  color: var(--fg);
+}
+
+[data-theme="brutal"] [data-ui="eq"] i {
+  background: var(--fg);
+}
+
+[data-theme="brutal"] [data-focus="true"] > [data-ui="track-row"] {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: -3px;
+}
+
+/* Cards: boxes with hard shadows */
+[data-theme="brutal"] [data-ui="card"] {
+  border-radius: 0;
+}
+
+[data-theme="brutal"] [data-ui="card"]:hover {
+  background: var(--accent);
+}
+
+[data-theme="brutal"] [data-ui="card-title"] {
+  font-weight: 600;
+  text-transform: uppercase;
+}
+
+[data-theme="brutal"] [data-ui="card"][data-round] [data-ui="cover"] {
+  border-radius: 0;
+}
+
+[data-theme="brutal"] [data-ui="card-play"] {
+  border: var(--stroke) solid var(--fg);
+  border-radius: 0;
+  background: var(--accent);
+  color: var(--fg);
+}
+
+/* Menus, dialogs, toasts: 3 px boxes with hard shadow; items invert on focus */
+[data-theme="brutal"] [data-ui="context-menu"],
+[data-theme="brutal"] [data-ui="dialog"],
+[data-theme="brutal"] [data-ui="suggestions"],
+[data-theme="brutal"] [data-ui="toast"] {
+  border: var(--stroke) solid var(--fg);
+  border-radius: 0;
+  background: var(--bg);
+  color: var(--fg);
+  box-shadow: var(--hard-shadow);
+}
+
+[data-theme="brutal"] [data-ui="context-menu"] button,
+[data-theme="brutal"] [data-ui="suggestions"] [role="option"] {
+  border-radius: 0;
+  text-transform: uppercase;
+}
+
+[data-theme="brutal"] [data-ui="context-menu"] button:hover,
+[data-theme="brutal"] [data-ui="context-menu"] button:focus-visible,
+[data-theme="brutal"] [data-ui="suggestions"] [aria-selected="true"] {
+  background: var(--fg);
+  color: var(--bg);
+  outline: none;
+}
+
+/* Page header: no color field, a boxed block */
+[data-theme="brutal"] [data-ui="page-header"] {
+  border: var(--stroke) solid var(--fg);
+  padding: calc(var(--space-unit) * 6);
+}
+
+[data-theme="brutal"] [data-ui="setting-row"],
+[data-theme="brutal"] [data-ui="download-row"] {
+  border-bottom: 1px solid var(--fg);
+  border-radius: 0;
+}
+
+[data-theme="brutal"] [data-ui="settings-section"] {
+  border: var(--stroke) solid var(--fg);
+  padding: calc(var(--space-unit) * 4);
+}
+
+[data-theme="brutal"] [data-ui="quick-tile"] {
+  border: var(--stroke) solid var(--fg);
+  border-radius: 0;
+  background: var(--bg);
+}
+
+[data-theme="brutal"] [data-ui="quick-tile"]:hover {
+  background: var(--accent);
+}
+
+[data-theme="brutal"] [data-ui="quick-icon"] {
+  background: var(--accent);
+  color: var(--fg);
+  border-right: var(--stroke) solid var(--fg);
+}
+
+[data-theme="brutal"] [data-ui="now-playing-backdrop"] {
+  display: none;
+}
+
+/* The stamp: "GUARDADO" rotated −8°, 700 ms, then gone */
+[data-theme="brutal"] [data-ui="stamp"] {
+  display: block;
+  position: absolute;
+  top: 50%;
+  left: 45%;
+  z-index: 3;
+  padding: 2px 12px;
+  border: var(--stroke) solid var(--fg);
+  background: var(--accent);
+  color: var(--fg);
+  font-family: var(--font-display);
+  font-weight: 900;
+  font-stretch: 125%;
+  font-size: 22px;
+  text-transform: uppercase;
+  pointer-events: none;
+  /* Static rotation: the stamp stays legible with reduced motion too. */
+  transform: translate(-50%, -50%) rotate(-8deg);
+  animation: brutal-stamp 700ms steps(4, end) forwards;
+}
+
+@keyframes brutal-stamp {
+  0% {
+    scale: 1.3;
+  }
+  25% {
+    scale: 1;
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-theme="brutal"] [data-ui="stamp"] {
+    animation: none;
+  }
+
+  [data-theme="brutal"] [data-ui="button"]:hover:not(:disabled),
+  [data-theme="brutal"] [data-ui="play-button"]:hover:not(:disabled) {
+    transform: none;
+  }
+}

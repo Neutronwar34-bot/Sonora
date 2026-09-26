@@ -16,4 +16,5 @@ export default {
   wantsLevels: false,
   wantsPalette: true,
   voice: null,
+  preview: { bg: "#0e1116", fg: "#eceef2", accent: "#7d95ff" },
 } satisfies ThemeManifest;

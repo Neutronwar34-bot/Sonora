@@ -4,6 +4,7 @@ import { createSignal } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import { t } from "../i18n";
 import { type DownloadJob, events, ipc, type NewDownload, type Track } from "../ipc";
+import { showStamp } from "./stamp";
 import { showToast } from "./ui";
 
 const [downloadedIds, setDownloadedIds] = createSignal<ReadonlySet<string>>(new Set());
@@ -32,7 +33,10 @@ export async function loadDownloads(): Promise<void> {
   if (started) return;
   started = true;
   await events.downloadsChanged.listen((e) => {
-    if (e.payload.finished) void reloadIds();
+    if (e.payload.finished) {
+      showStamp(e.payload.finished, "downloaded");
+      void reloadIds();
+    }
     if (watchingJobs > 0) void reloadJobs();
   });
   await events.downloadsProgress.listen((e) => {

@@ -58,3 +58,5 @@ Vite, vite-plugin-solid, TypeScript, Biome, Vitest, jsdom, @solidjs/testing-libr
 | [criterion](https://github.com/bheisler/criterion.rs) (solo benchmarks) | Benchmarks de la biblioteca | MIT o Apache-2.0 |
 | [Bricolage Grotesque](https://github.com/ateliertriay/bricolage) (vía [Fontsource](https://fontsource.org)) | Tipografía de títulos del tema Neo (archivos en `src/themes/neo/fonts`) | SIL OFL 1.1 |
 | [Onest](https://github.com/simpals/onest) (vía Fontsource) | Tipografía de texto del tema Neo | SIL OFL 1.1 |
+| [Archivo](https://github.com/Omnibus-Type/Archivo) (vía Fontsource, variable con eje `wdth`) | Títulos del tema Brutal (`src/themes/brutal/fonts`) | SIL OFL 1.1 |
+| [IBM Plex Mono](https://github.com/IBM/plex) (vía Fontsource) | Texto y datos del tema Brutal | SIL OFL 1.1 |

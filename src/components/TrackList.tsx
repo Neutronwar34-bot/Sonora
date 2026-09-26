@@ -20,6 +20,7 @@ import { toTrackView } from "../lib/format";
 import { downloadedIds } from "../stores/downloads";
 import { likedIds, toggleLiked } from "../stores/library";
 import { player } from "../stores/player";
+import { stamp } from "../stores/stamp";
 import type { MenuItem } from "../stores/ui";
 import { activeTheme, slot } from "../themes/registry";
 
@@ -288,6 +289,13 @@ export default function TrackList(props: TrackListProps) {
                       onContextMenu={(e: MouseEvent) => menu(e, item.index)}
                       onLike={() => void toggleLiked(tr())}
                     />
+                    <Show when={stamp()?.trackId === tr().video_id && stamp()} keyed>
+                      {(st) => (
+                        <span data-ui="stamp" aria-hidden="true">
+                          {t(st.label)}
+                        </span>
+                      )}
+                    </Show>
                   </div>
                 )}
               </Show>

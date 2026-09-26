@@ -8,7 +8,7 @@ import PlayerBar from "./components/PlayerBar";
 import QueuePanel from "./components/QueuePanel";
 import Shortcuts from "./components/Shortcuts";
 import { useDynamicAccent } from "./hooks/dynamicAccent";
-import { type LanguagePref, setLanguage, storeLanguagePref } from "./i18n";
+import { type LanguagePref, locale, setLanguage, setVoice, storeLanguagePref, t } from "./i18n";
 import { ipc } from "./ipc";
 import { routes } from "./routes";
 import type { ShellProps } from "./shells/classic/ClassicShell";
@@ -16,12 +16,13 @@ import { loadDownloads } from "./stores/downloads";
 import { loadLibrary } from "./stores/library";
 import { loadPlayer } from "./stores/player";
 import { loadSettings, settings } from "./stores/settings";
-import { rightPanel } from "./stores/ui";
+import { rightPanel, showToast } from "./stores/ui";
 import { activeTheme, applyTheme } from "./themes/registry";
 import type { ShellId } from "./themes/types";
 
 const SHELLS: Partial<Record<ShellId, Component<ShellProps>>> = {
   classic: lazy(() => import("./shells/classic/ClassicShell")),
+  editorial: lazy(() => import("./shells/editorial/EditorialShell")),
 };
 
 function Layout(props: RouteSectionProps) {
@@ -64,10 +65,20 @@ function App() {
     on(
       () => settings.value?.appearance.theme,
       (theme) => {
-        if (theme && theme !== activeTheme()?.manifest.id) void applyTheme(theme);
+        if (theme && theme !== activeTheme()?.manifest.id) {
+          const first = !activeTheme();
+          void applyTheme(theme).then((ms) => {
+            // Budget: 250 ms (docs/03-rendimiento.md). Shown in development only.
+            if (import.meta.env.DEV && !first) {
+              showToast(t("settings.themeApplied", { ms: Math.round(ms) }), "info");
+            }
+          });
+        }
       },
     ),
   );
+  // Theme voice: its phrasing overrides, for the current language.
+  createEffect(() => setVoice(activeTheme()?.manifest.voice?.[locale()] ?? null));
   createEffect(
     on(
       () => settings.value?.appearance.language,

@@ -1,3 +1,4 @@
+import type { MessageKey } from "../i18n";
 import type { SlotComponents } from "./contracts";
 
 export type ShellId = "classic" | "console" | "editorial" | "windows";
@@ -28,8 +29,10 @@ export interface ThemeManifest {
   wantsPalette: boolean;
   /** Slot overrides; missing slots fall back to the base components. */
   components?: () => Promise<{ default: Partial<SlotComponents> }>;
-  /** Optional i18n overrides with the theme's voice. */
-  voice: Record<string, string> | null;
+  /** Optional i18n overrides with the theme's voice, per interface language. */
+  voice: Partial<Record<"es" | "en", Partial<Record<MessageKey, string>>>> | null;
+  /** Colors for the theme picker preview. */
+  preview?: { bg: string; fg: string; accent: string };
 }
 
 /** Tokens every theme must define (see docs/specs/theme-engine.md). */

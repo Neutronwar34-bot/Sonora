@@ -13,6 +13,7 @@ import {
   type PlaylistInfo,
   type Track,
 } from "../ipc";
+import { showStamp } from "./stamp";
 import { showToast } from "./ui";
 
 const [likedIds, setLikedIds] = createSignal<ReadonlySet<string>>(new Set());
@@ -68,6 +69,7 @@ export async function setLiked(track: Track, liked: boolean) {
   if (liked) next.add(id);
   else next.delete(id);
   setLikedIds(next);
+  if (liked) showStamp(id, "saved");
   try {
     await ipc.libSetLiked(track, liked);
   } catch (e) {

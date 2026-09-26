@@ -1,0 +1,96 @@
+/* Editorial shell layout. The grid lines are drawn with 1 px gaps over a
+   --fg background, so every cell is visibly boxed. Themes style the cells. */
+[data-shell="editorial"] {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-areas:
+    "brand top"
+    "nav content"
+    "player player";
+  gap: 1px;
+  height: 100%;
+  background: var(--fg);
+}
+
+[data-shell="editorial"][data-panel="open"] {
+  grid-template-columns: 220px minmax(0, 1fr) 320px;
+  grid-template-areas:
+    "brand top top"
+    "nav content panel"
+    "player player player";
+}
+
+[data-shell="editorial"] > [data-region] {
+  background: var(--bg);
+  min-width: 0;
+}
+
+[data-shell="editorial"] > [data-region="brand"] {
+  grid-area: brand;
+  display: flex;
+  align-items: center;
+  padding: calc(var(--space-unit) * 3) calc(var(--space-unit) * 4);
+}
+
+[data-shell="editorial"] > [data-region="top"] {
+  grid-area: top;
+  display: flex;
+  align-items: center;
+  padding: calc(var(--space-unit) * 3) calc(var(--space-unit) * 4);
+}
+
+[data-shell="editorial"] > [data-region="nav"] {
+  grid-area: nav;
+  overflow-y: auto;
+}
+
+[data-shell="editorial"] > [data-region="content"] {
+  grid-area: content;
+  overflow-y: auto;
+  padding: calc(var(--space-unit) * 6) calc(var(--space-unit) * 8);
+}
+
+[data-shell="editorial"] > [data-region="panel"] {
+  grid-area: panel;
+  overflow-y: auto;
+  padding: calc(var(--space-unit) * 4);
+}
+
+[data-shell="editorial"] > [data-region="player"] {
+  grid-area: player;
+}
+
+[data-shell="editorial"] > [data-region="toasts"] {
+  position: fixed;
+  right: calc(var(--space-unit) * 4);
+  bottom: 112px;
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--space-unit) * 2);
+  background: transparent;
+  pointer-events: none;
+}
+
+[data-ui="top-search"] {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--space-unit) * 3);
+  width: min(720px, 100%);
+}
+
+[data-ui="top-search"] input {
+  flex: 1;
+  min-width: 0;
+}
+
+[data-shell="editorial"] [data-ui="nav-list"] {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* The top bar is this shell's search box: hide the view's duplicate. */
+[data-shell="editorial"] [data-view="search"] [data-ui="search-box"] {
+  display: none;
+}

@@ -3,7 +3,7 @@
 import { createResource, createSignal, For, type JSX, onMount, Show } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { DEFAULT_SHORTCUTS, type ShortcutAction } from "../hooks/shortcuts";
-import { type LanguagePref, type MessageKey, t } from "../i18n";
+import { type LanguagePref, locale, type MessageKey, t } from "../i18n";
 import { ipc, type Settings, type SettingsPatch } from "../ipc";
 import { settings, updateSettings } from "../stores/settings";
 import { showToast } from "../stores/ui";
@@ -108,16 +108,43 @@ const COUNTRIES = [
 ];
 const CONTENT_LANGUAGES = ["es", "en", "pt", "fr", "de", "it", "ja"];
 
-function Appearance(p: { s: Settings }) {
+function ThemePicker(p: { active: string }) {
   const [themes] = createResource(async () =>
-    Promise.all(
-      Object.entries(THEMES).map(async ([id, mod]) => ({
-        id,
-        name: (await mod.manifest()).default.name,
-      })),
-    ),
+    Promise.all(Object.values(THEMES).map(async (mod) => (await mod.manifest()).default)),
   );
-  const lang = () => (p.s.appearance.language === "en" ? "en" : "es");
+  const lang = () => locale();
+  return (
+    <fieldset data-ui="theme-picker">
+      <legend class="visually-hidden">{t("settings.theme")}</legend>
+      <For each={themes() ?? []}>
+        {(th) => (
+          <button
+            type="button"
+            aria-pressed={p.active === th.id}
+            data-ui="theme-card"
+            onClick={() => patch("appearance", { theme: th.id })}
+          >
+            <span
+              data-ui="theme-preview"
+              aria-hidden="true"
+              style={{
+                background: th.preview?.bg ?? "#888",
+                color: th.preview?.fg ?? "#000",
+              }}
+            >
+              <span data-ui="theme-preview-title">Aa</span>
+              <span data-ui="theme-preview-accent" style={{ background: th.preview?.accent }} />
+            </span>
+            <span data-ui="theme-name">{th.name[lang()]}</span>
+            <span data-ui="theme-tagline">{th.tagline[lang()]}</span>
+          </button>
+        )}
+      </For>
+    </fieldset>
+  );
+}
+
+function Appearance(p: { s: Settings }) {
   return (
     <Group id="appearance" title={t("settings.section.appearance")}>
       <Row label={t("settings.language")}>
@@ -133,13 +160,9 @@ function Appearance(p: { s: Settings }) {
         />
       </Row>
       <Row label={t("settings.theme")} hint={t("settings.themeHint")}>
-        <Select
-          label={t("settings.theme")}
-          value={p.s.appearance.theme}
-          options={(themes() ?? []).map((th) => ({ value: th.id, label: th.name[lang()] }))}
-          onChange={(theme) => patch("appearance", { theme })}
-        />
+        <span />
       </Row>
+      <ThemePicker active={p.s.appearance.theme} />
     </Group>
   );
 }
