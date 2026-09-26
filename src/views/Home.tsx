@@ -1,14 +1,18 @@
-// Minimal home (phase 1): quick access to the library and recent listening.
-// The full home with YouTube Music shelves arrives in phase 2.
+// Home (docs/specs/discovery.md): greeting and quick access, your mixes,
+// recent listening, YouTube Music shelves (cached, revalidated), new releases
+// from the artists you follow or play most, and your saved albums/artists.
 import { A, useNavigate } from "@solidjs/router";
 import { createResource, For, onCleanup, Show } from "solid-js";
 import { Dynamic } from "solid-js/web";
-import { AlbumCard, ArtistCard, TrackCard } from "../components/Cards";
+import { AlbumCard, ArtistCard, ShelfCards, TrackCard } from "../components/Cards";
 import { Icon } from "../components/Icon";
+import { playTracks } from "../hooks/trackActions";
 import { t } from "../i18n";
-import { ipc, type Track } from "../ipc";
+import { ipc, type PlaylistInfo, type Track } from "../ipc";
 import { coverUrl, imgUrl } from "../lib/images";
+import { playlistBlurb, playlistTitle } from "../lib/playlistName";
 import { library, onLibraryChanged } from "../stores/library";
+import { showToast } from "../stores/ui";
 import { slot } from "../themes/registry";
 
 function greeting(): string {
@@ -32,6 +36,18 @@ async function recentTracks(): Promise<Track[]> {
   return out;
 }
 
+async function playLocal(p: PlaylistInfo) {
+  try {
+    const items = await ipc.libPlaylistItems(p.id, 0, 500);
+    const tracks = items.map((i) => i.track);
+    if (tracks.length > 0) {
+      await playTracks({ kind: "playlist", id: p.id, name: playlistTitle(p) }, tracks, 0);
+    }
+  } catch {
+    showToast(t("errors.playFailed"), "error");
+  }
+}
+
 function QuickTile(p: { href: string; title: string; thumb: string | null; icon?: "heart" }) {
   return (
     <A href={p.href} data-ui="quick-tile">
@@ -50,15 +66,47 @@ function QuickTile(p: { href: string; title: string; thumb: string | null; icon?
   );
 }
 
+function MixCard(p: { mix: PlaylistInfo }) {
+  const navigate = useNavigate();
+  return (
+    <Dynamic
+      component={slot("PlaylistCard")}
+      id={p.mix.id}
+      title={playlistTitle(p.mix)}
+      subtitle={playlistBlurb(p.mix) || t("page.songs", { count: p.mix.track_count })}
+      thumbUrl={p.mix.thumb_url}
+      onOpen={() => navigate(`/playlist/${p.mix.id}`)}
+      onPlay={() => void playLocal(p.mix)}
+    />
+  );
+}
+
 export default function HomeView() {
   const navigate = useNavigate();
   const [recent, { refetch }] = createResource(() => recentTracks().catch(() => []));
-  onCleanup(onLibraryChanged(() => void refetch()));
+  const [mixes, mixesCtl] = createResource(() => ipc.discoveryMixes().catch(() => []));
+  const [releases, releasesCtl] = createResource(() => ipc.discoveryNewReleases().catch(() => []));
+  const [home] = createResource(() => ipc.ytmHome().catch(() => null));
+  onCleanup(
+    onLibraryChanged((e) => {
+      if (e.scope === "mixes") {
+        void mixesCtl.refetch();
+        void releasesCtl.refetch();
+      } else {
+        void refetch();
+      }
+    }),
+  );
   const empty = () =>
     (recent()?.length ?? 0) === 0 &&
     library.playlists.length === 0 &&
     library.albums.length === 0 &&
     library.artists.length === 0;
+  /** Quick access: liked, a couple of mixes and the latest playlists (8 tiles). */
+  const quick = () => {
+    const recentPlaylists = [...library.playlists].sort((a, b) => b.updated_at - a.updated_at);
+    return [...(mixes() ?? []).slice(0, 2), ...recentPlaylists].slice(0, 7);
+  };
 
   return (
     <section data-ui="view" data-view="home">
@@ -69,18 +117,18 @@ export default function HomeView() {
 
       <div data-ui="quick-grid">
         <QuickTile href="/liked" title={t("nav.liked")} thumb={null} icon="heart" />
-        <For each={library.playlists.slice(0, 7)}>
+        <For each={quick()}>
           {(p) => (
             <QuickTile
               href={`/playlist/${p.id}`}
-              title={p.name}
+              title={playlistTitle(p)}
               thumb={coverUrl(p.cover_path) ?? p.thumb_url}
             />
           )}
         </For>
       </div>
 
-      <Show when={empty() && !recent.loading}>
+      <Show when={empty() && !recent.loading && (mixes()?.length ?? 0) === 0}>
         <Dynamic
           component={slot("EmptyState")}
           title={t("home.emptyTitle")}
@@ -89,6 +137,12 @@ export default function HomeView() {
           <Dynamic component={slot("Button")} variant="primary" onClick={() => navigate("/search")}>
             {t("nav.search")}
           </Dynamic>
+        </Dynamic>
+      </Show>
+
+      <Show when={(mixes()?.length ?? 0) > 0}>
+        <Dynamic component={slot("ShelfRow")} title={t("home.mixes")} layout="row">
+          <For each={mixes()}>{(m) => <MixCard mix={m} />}</For>
         </Dynamic>
       </Show>
 
@@ -106,6 +160,21 @@ export default function HomeView() {
           </For>
         </Dynamic>
       </Show>
+
+      <For each={home()?.shelves ?? []}>
+        {(shelf) => (
+          <Dynamic component={slot("ShelfRow")} title={shelf.title} layout="row">
+            <ShelfCards items={shelf.items} />
+          </Dynamic>
+        )}
+      </For>
+
+      <Show when={(releases()?.length ?? 0) > 0}>
+        <Dynamic component={slot("ShelfRow")} title={t("home.newReleases")} layout="row">
+          <For each={releases()}>{(a) => <AlbumCard album={a} />}</For>
+        </Dynamic>
+      </Show>
+
       <Show when={library.albums.length > 0}>
         <Dynamic
           component={slot("ShelfRow")}

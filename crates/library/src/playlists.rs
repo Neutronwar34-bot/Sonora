@@ -33,6 +33,9 @@ pub struct PlaylistInfo {
     pub remote_ytm_id: Option<String>,
     /// New items are downloaded automatically.
     pub keep_downloaded: bool,
+    /// Generated playlist (`daily_mix:<n>`, `discover_weekly`, `release_radar`):
+    /// read-only, replaced when regenerated.
+    pub system: Option<String>,
     pub created_at: i64,
     pub updated_at: i64,
 }
@@ -78,7 +81,7 @@ const INFO_SQL: &str = "SELECT p.id, p.name, p.description, p.cover_path,
        (SELECT count(*) FROM playlist_items i WHERE i.playlist_id = p.id),
        (SELECT coalesce(sum(t.duration_ms), 0) FROM playlist_items i
           JOIN tracks t ON t.id = i.track_id WHERE i.playlist_id = p.id),
-       p.remote_ytm_id, p.created_at, p.updated_at, p.keep_downloaded
+       p.remote_ytm_id, p.created_at, p.updated_at, p.keep_downloaded, p.system_kind
   FROM playlists p";
 
 fn info_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<PlaylistInfo> {
@@ -95,12 +98,13 @@ fn info_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<PlaylistInfo> {
         created_at: r.get(9)?,
         updated_at: r.get(10)?,
         keep_downloaded: r.get(11)?,
+        system: r.get(12)?,
     })
 }
 
-/// All playlists in sidebar order (pinned first).
+/// The user's playlists in sidebar order (pinned first); generated ones aside.
 pub fn list(conn: &Connection) -> Result<Vec<PlaylistInfo>> {
-    let sql = format!("{INFO_SQL} ORDER BY p.pinned DESC, p.position");
+    let sql = format!("{INFO_SQL} WHERE p.system_kind IS NULL ORDER BY p.pinned DESC, p.position");
     let mut stmt = conn.prepare_cached(&sql)?;
     let rows = stmt.query_map([], info_from_row)?;
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
@@ -120,6 +124,87 @@ fn exists(tx: &Connection, id: &str) -> Result<()> {
         .query_row([id], |_| Ok(()))
         .optional()?;
     found.ok_or_else(|| Error::Other(format!("playlist {id} not found")))
+}
+
+/// Generated playlists can't be edited (only copied).
+fn editable(tx: &Connection, id: &str) -> Result<()> {
+    let kind: Option<Option<String>> = tx
+        .prepare_cached("SELECT system_kind FROM playlists WHERE id = ?1")?
+        .query_row([id], |r| r.get(0))
+        .optional()?;
+    match kind {
+        None => Err(Error::Other(format!("playlist {id} not found"))),
+        Some(Some(_)) => Err(Error::Other(format!("playlist {id} is read-only"))),
+        Some(None) => Ok(()),
+    }
+}
+
+/// Generated playlists (mixes, discovery, radar), in kind order.
+pub fn list_system(conn: &Connection) -> Result<Vec<PlaylistInfo>> {
+    let sql = format!("{INFO_SQL} WHERE p.system_kind IS NOT NULL ORDER BY p.system_kind");
+    let mut stmt = conn.prepare_cached(&sql)?;
+    let rows = stmt.query_map([], info_from_row)?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
+/// Creates or replaces the generated playlist `kind` with `tracks`.
+pub fn upsert_system(
+    conn: &mut Connection,
+    kind: &str,
+    name: &str,
+    description: Option<&str>,
+    tracks: &[Track],
+) -> Result<String> {
+    upsert_tracks(conn, tracks)?;
+    let tx = conn.transaction()?;
+    let now = unix_now();
+    let existing: Option<String> = tx
+        .prepare_cached("SELECT id FROM playlists WHERE system_kind = ?1")?
+        .query_row([kind], |r| r.get(0))
+        .optional()?;
+    let id = match existing {
+        Some(id) => {
+            tx.execute(
+                "UPDATE playlists SET name = ?2, description = ?3, updated_at = ?4 WHERE id = ?1",
+                (&id, name, description, now),
+            )?;
+            tx.execute("DELETE FROM playlist_items WHERE playlist_id = ?1", [&id])?;
+            id
+        }
+        None => {
+            let id = new_id();
+            tx.execute(
+                "INSERT INTO playlists (id, name, description, position, system_kind,
+                                        created_at, updated_at)
+                 VALUES (?1, ?2, ?3, -1, ?4, ?5, ?5)",
+                (&id, name, description, kind, now),
+            )?;
+            id
+        }
+    };
+    {
+        let mut insert = tx.prepare_cached(
+            "INSERT INTO playlist_items (playlist_id, track_id, position, added_at)
+             VALUES (?1, ?2, ?3, ?4)",
+        )?;
+        for (i, t) in tracks.iter().enumerate() {
+            insert.execute((&id, &t.video_id, (i + 1) as f64, now))?;
+        }
+    }
+    tx.commit()?;
+    Ok(id)
+}
+
+/// Deletes generated playlists whose kind starts with `prefix` and isn't in `keep`.
+pub fn remove_system_except(conn: &Connection, prefix: &str, keep: &[String]) -> Result<()> {
+    let kinds: Vec<String> = conn
+        .prepare_cached("SELECT system_kind FROM playlists WHERE system_kind LIKE ?1 || '%'")?
+        .query_map([prefix], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    for k in kinds.iter().filter(|k| !keep.contains(k)) {
+        conn.execute("DELETE FROM playlists WHERE system_kind = ?1", [k])?;
+    }
+    Ok(())
 }
 
 fn touch(tx: &Connection, id: &str) -> Result<()> {
@@ -147,7 +232,7 @@ pub fn update(
     name: Option<&str>,
     description: Option<&str>,
 ) -> Result<()> {
-    exists(conn, id)?;
+    editable(conn, id)?;
     if let Some(n) = name.map(str::trim).filter(|n| !n.is_empty()) {
         conn.prepare_cached("UPDATE playlists SET name = ?2 WHERE id = ?1")?
             .execute((id, n))?;
@@ -161,7 +246,7 @@ pub fn update(
 }
 
 pub fn set_cover(conn: &Connection, id: &str, path: Option<&str>) -> Result<()> {
-    exists(conn, id)?;
+    editable(conn, id)?;
     conn.prepare_cached("UPDATE playlists SET cover_path = ?2 WHERE id = ?1")?
         .execute((id, path))?;
     touch(conn, id)
@@ -345,7 +430,7 @@ pub fn add_items(
     }
     upsert_tracks(conn, tracks)?;
     let tx = conn.transaction()?;
-    exists(&tx, playlist)?;
+    editable(&tx, playlist)?;
     let bounds = |tx: &Transaction<'_>| -> Result<(Option<f64>, Option<f64>)> {
         match index {
             Some(i) => neighbours_at(tx, playlist, i),
@@ -382,6 +467,7 @@ pub fn add_items(
 
 pub fn remove_items(conn: &mut Connection, playlist: &str, item_ids: &[i64]) -> Result<()> {
     let tx = conn.transaction()?;
+    editable(&tx, playlist)?;
     {
         let mut del =
             tx.prepare_cached("DELETE FROM playlist_items WHERE playlist_id = ?1 AND id = ?2")?;
@@ -404,6 +490,7 @@ pub fn move_item(
     next: Option<i64>,
 ) -> Result<()> {
     let tx = conn.transaction()?;
+    editable(&tx, playlist)?;
     let (mut lo, mut hi) = (
         item_position(&tx, playlist, prev)?,
         item_position(&tx, playlist, next)?,

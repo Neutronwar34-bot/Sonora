@@ -101,6 +101,11 @@ export const commands = {
 	remote_ytm_id: string | null,
 	/**  New items are downloaded automatically. */
 	keep_downloaded: boolean,
+	/**
+	 *  Generated playlist (`daily_mix:<n>`, `discover_weekly`, `release_radar`):
+	 *  read-only, replaced when regenerated.
+	 */
+	system: string | null,
 	created_at: number,
 	updated_at: number,
 } | null, AppError>(__TAURI_INVOKE("lib_playlist_get", { id })),
@@ -157,6 +162,12 @@ export const commands = {
 	/**  Small persistent UI flags (stored in `app_state`). */
 	appFlagGet: (key: string) => typedError<string | null, AppError>(__TAURI_INVOKE("app_flag_get", { key })),
 	appFlagSet: (key: string, value: string) => typedError<null, AppError>(__TAURI_INVOKE("app_flag_set", { key, value })),
+	/**  Home shelves (cached one hour, revalidated in the background). */
+	ytmHome: () => typedError<HomePage, AppError>(__TAURI_INVOKE("ytm_home")),
+	/**  Daily mixes, weekly discovery and release radar (read-only playlists). */
+	discoveryMixes: () => typedError<PlaylistInfo[], AppError>(__TAURI_INVOKE("discovery_mixes")),
+	/**  Releases from followed and most played artists, first seen in the last two weeks. */
+	discoveryNewReleases: () => typedError<AlbumSummary[], AppError>(__TAURI_INVOKE("discovery_new_releases")),
 	/**  Lyrics of `track` (cached, or fetched now). `None`: nobody has them. */
 	lyricsGet: (track: Track) => typedError<{
 	/**  `lrclib`, `ytm` or `file`. */
@@ -382,6 +393,25 @@ export type EqualizerSettings = {
  */
 export type ErrorCode = "internal" | "not_found" | "invalid_input" | "network" | "database" | "not_ready";
 
+/**
+ *  Parses an artist page. Carousels are classified by the type of their items,
+ *  never by their localized titles: the first album carousel holds albums and a
+ *  later one (or one whose items are singles/EPs) holds singles.
+ *  Home shelves (`FEmusic_home`): generic by country without a session.
+ */
+export type HomePage = {
+	shelves: HomeShelf[],
+	/**  Token for more shelves. */
+	continuation: string | null,
+};
+
+export type HomeShelf = {
+	title: string,
+	/**  Small line above the title ("HITS OF EVERY DECADE"). */
+	strapline: string | null,
+	items: ShelfItem[],
+};
+
 export type Language = 
 /**  Follow the operating system language. */
 "system" | "es" | "en";
@@ -399,7 +429,9 @@ export type LibraryScope = "likes" |
 /**  Items of `playlist_id`. */
 "playlist_items" | "albums" | "artists" | 
 /**  Downloaded files (badges, "downloaded only" filters). */
-"downloads";
+"downloads" | 
+/**  Generated playlists (mixes, discovery, radar) and new releases. */
+"mixes";
 
 export type LibrarySettings = {
 	local_folders: string[],
@@ -521,6 +553,11 @@ export type PlaylistInfo = {
 	remote_ytm_id: string | null,
 	/**  New items are downloaded automatically. */
 	keep_downloaded: boolean,
+	/**
+	 *  Generated playlist (`daily_mix:<n>`, `discover_weekly`, `release_radar`):
+	 *  read-only, replaced when regenerated.
+	 */
+	system: string | null,
 	created_at: number,
 	updated_at: number,
 };

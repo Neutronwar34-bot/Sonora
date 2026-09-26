@@ -116,6 +116,73 @@ fn header_link(shelf: &Value) -> Option<BrowseLink> {
 /// Parses an artist page. Carousels are classified by the type of their items,
 /// never by their localized titles: the first album carousel holds albums and a
 /// later one (or one whose items are singles/EPs) holds singles.
+/// Home shelves (`FEmusic_home`): generic by country without a session.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, Type)]
+pub struct HomePage {
+    pub shelves: Vec<HomeShelf>,
+    /// Token for more shelves.
+    pub continuation: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+pub struct HomeShelf {
+    pub title: String,
+    /// Small line above the title ("HITS OF EVERY DECADE").
+    pub strapline: Option<String>,
+    pub items: Vec<ShelfItem>,
+}
+
+fn carousel(shelf: &Value) -> Option<HomeShelf> {
+    let header = nav!(shelf, "header", "musicCarouselShelfBasicHeaderRenderer");
+    let title = runs_text(header.and_then(|h| h.get("title")))?;
+    let items: Vec<ShelfItem> = arr(shelf.get("contents"))
+        .iter()
+        .filter_map(|i| {
+            i.get("musicTwoRowItemRenderer")
+                .and_then(parse_two_row)
+                .or_else(|| i.get(MRLIR).and_then(|r| parse_list_item(r, false)))
+        })
+        .collect();
+    (!items.is_empty()).then(|| HomeShelf {
+        title,
+        strapline: runs_text(header.and_then(|h| h.get("strapline"))),
+        items,
+    })
+}
+
+fn home_from(list: Option<&Value>) -> HomePage {
+    HomePage {
+        shelves: arr(list.and_then(|l| l.get("contents")))
+            .iter()
+            .filter_map(|s| s.get("musicCarouselShelfRenderer"))
+            .filter_map(carousel)
+            .collect(),
+        continuation: list
+            .and_then(|l| {
+                nav_str!(
+                    l,
+                    "continuations",
+                    0,
+                    "nextContinuationData",
+                    "continuation"
+                )
+            })
+            .map(str::to_owned),
+    }
+}
+
+pub fn parse_home(json: &Value) -> HomePage {
+    home_from(find_key(json, "sectionListRenderer"))
+}
+
+pub fn parse_home_continuation(json: &Value) -> HomePage {
+    home_from(nav!(
+        json,
+        "continuationContents",
+        "sectionListContinuation"
+    ))
+}
+
 pub fn parse_artist(json: &Value, id: &str) -> Artist {
     let header = nav!(json, "header", "musicImmersiveHeaderRenderer")
         .or_else(|| nav!(json, "header", "musicVisualHeaderRenderer"))

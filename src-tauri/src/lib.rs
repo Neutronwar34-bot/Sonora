@@ -1,5 +1,6 @@
 mod catalog;
 mod commands;
+mod discovery;
 mod downloads;
 mod error;
 mod events;
@@ -149,6 +150,7 @@ pub fn run() {
             }
             open_database(app.handle().clone(), db_path);
             media::start(app.handle());
+            discovery::start(app.handle().clone());
             let scrobbler = scrobble::Scrobbler::new(app.handle().clone());
             scrobbler.start();
             app.manage(scrobbler);

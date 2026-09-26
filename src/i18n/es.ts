@@ -111,6 +111,16 @@ const es = {
   "errors.loadMessage": "Sin conexión con YouTube Music. Revisa tu red e inténtalo de nuevo.",
   "errors.radioFailed": "No se pudo iniciar la radio.",
   "common.retry": "Reintentar",
+  "home.mixes": "Tus mixes",
+  "home.newReleases": "Lanzamientos nuevos",
+  "mixes.daily": "Mix diario {n}",
+  "mixes.discover": "Descubrimiento semanal",
+  "mixes.radar": "Radar de novedades",
+  "mixes.discoverBlurb":
+    "Canciones que aún no has escuchado, elegidas por lo que te gusta. Cada lunes.",
+  "mixes.radarBlurb": "Lo último de los artistas que sigues y más escuchas.",
+  "playlist.saveCopy": "Guardar como copia",
+  "playlist.copied": "Copia guardada en tus playlists",
   "settings.section.accounts": "Cuentas y servicios",
   "accounts.scrobbling": "Registrar escuchas (scrobbling)",
   "accounts.scrobblingHint":

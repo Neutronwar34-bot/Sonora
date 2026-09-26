@@ -171,6 +171,9 @@ export const ipc = {
   playerSetShuffle: (on: boolean) => commands.playerSetShuffle(on),
   playerSetRepeat: (...a: Args<typeof commands.playerSetRepeat>) => commands.playerSetRepeat(...a),
   playerState: () => commands.playerState(),
+  ytmHome: () => call(commands.ytmHome()),
+  discoveryMixes: () => call(commands.discoveryMixes()),
+  discoveryNewReleases: () => call(commands.discoveryNewReleases()),
   scrobbleStatus: () => call(commands.scrobbleStatus()),
   scrobbleLastfmBegin: (apiKey: string, apiSecret: string) =>
     call(commands.scrobbleLastfmBegin(apiKey, apiSecret)),

@@ -22,6 +22,8 @@ pub enum LibraryScope {
     Artists,
     /// Downloaded files (badges, "downloaded only" filters).
     Downloads,
+    /// Generated playlists (mixes, discovery, radar) and new releases.
+    Mixes,
 }
 
 /// Emitted after every library write so every view refreshes instantly.

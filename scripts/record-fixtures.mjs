@@ -223,6 +223,14 @@ const jobs = {
       enablePersistentPlaylistPanel: true,
       tunerSettingValue: "AUTOMIX_SETTING_NORMAL",
     }),
+  home: () => post("browse", { browseId: "FEmusic_home" }),
+  home_continuation: async () => {
+    const first = await post("browse", { browseId: "FEmusic_home" });
+    const token = findAll(first, "nextContinuationData")[0]?.continuation;
+    if (!token) throw new Error("no continuation on home");
+    const q = `&ctoken=${token}&continuation=${token}&type=next`;
+    return post("browse", {}, q, first.responseContext.visitorData);
+  },
   lyrics: async () => {
     const next = await post("next", { videoId: "0rSFRaxzdkI", isAudioOnly: true });
     const b = findAll(next, "browseEndpoint").find(

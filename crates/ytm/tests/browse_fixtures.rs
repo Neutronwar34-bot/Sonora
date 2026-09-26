@@ -4,9 +4,10 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use serde_json::Value;
-use sonora_common::{AlbumKind, TrackKind};
+use sonora_common::{AlbumKind, ShelfItem, TrackKind};
 use sonora_ytm::browse::{
-    parse_album, parse_artist, parse_discography, parse_playlist, parse_playlist_continuation,
+    parse_album, parse_artist, parse_discography, parse_home, parse_home_continuation,
+    parse_playlist, parse_playlist_continuation,
 };
 use sonora_ytm::watch::{parse_lyrics, parse_watch};
 
@@ -17,6 +18,31 @@ fn fixture(name: &str) -> Value {
     );
     let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
     serde_json::from_str(&text).unwrap()
+}
+
+#[test]
+fn home_shelves_and_continuation() {
+    let home = parse_home(&fixture("home"));
+    assert!(!home.shelves.is_empty());
+    assert!(home.continuation.is_some());
+    let first = &home.shelves[0];
+    assert!(!first.title.is_empty());
+    assert!(first.strapline.is_some());
+    assert!(first.items.len() >= 5, "{}", first.items.len());
+    let more = parse_home_continuation(&fixture("home_continuation"));
+    assert!(more.shelves.len() >= 2);
+    assert!(more.continuation.is_some());
+    // Every shelf item is something we can open or play.
+    for s in home.shelves.iter().chain(&more.shelves) {
+        for item in &s.items {
+            match item {
+                ShelfItem::Track(t) => assert_eq!(t.video_id.len(), 11),
+                ShelfItem::Album(a) => assert!(!a.id.is_empty()),
+                ShelfItem::Artist(a) => assert!(!a.id.is_empty()),
+                ShelfItem::Playlist(p) => assert!(!p.id.is_empty()),
+            }
+        }
+    }
 }
 
 #[test]

@@ -93,3 +93,10 @@ pub async fn ytm_watch_playlist(
         .get_watch_playlist(&seed, radio, continuation.as_deref())
         .await?)
 }
+
+/// Home shelves (cached one hour, revalidated in the background).
+#[tauri::command]
+#[specta::specta]
+pub async fn ytm_home(state: State<'_, AppState>) -> AppResult<sonora_ytm::HomePage> {
+    Ok(ytm(&state)?.get_home().await?)
+}

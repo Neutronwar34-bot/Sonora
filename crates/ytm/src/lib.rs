@@ -18,7 +18,7 @@ use serde_json::json;
 use sonora_common::cache::{KvCache, unix_now};
 use sonora_common::{Album, AlbumSummary, Artist, BrowseLink, Playlist, WatchSeed};
 
-pub use browse::PlaylistPage;
+pub use browse::{HomePage, HomeShelf, PlaylistPage};
 pub use client::{InnertubeClient, Locale};
 pub use search::{SearchFilter, SearchPage, Suggestions};
 pub use watch::WatchPlaylist;
@@ -46,6 +46,7 @@ pub mod ttl {
     pub const ARTIST: i64 = 24 * 3600;
     pub const ALBUM: i64 = 24 * 3600;
     pub const PLAYLIST: i64 = 6 * 3600;
+    pub const HOME: i64 = 3600;
 }
 
 /// Catalog facade: Innertube client plus the response cache.
@@ -306,6 +307,40 @@ impl Ytm {
 }
 
 impl Ytm {
+    /// Home shelves (first page plus a couple of continuations, repeated
+    /// titles dropped). Cached one hour, revalidated in the background.
+    pub async fn get_home(&self) -> Result<browse::HomePage> {
+        let key = self.locale_key("home", "");
+        self.cached(key, ttl::HOME, move |client| async move {
+            let json = Self::browse(&client, json!({ "browseId": "FEmusic_home" })).await?;
+            let mut page = browse::parse_home(&json);
+            for _ in 0..2 {
+                if page.shelves.len() >= HOME_SHELVES {
+                    break;
+                }
+                let Some(token) = page.continuation.take() else {
+                    break;
+                };
+                let q = format!("&ctoken={token}&continuation={token}&type=next");
+                let more = match client.post("browse", json!({}), &q).await {
+                    Ok(json) => browse::parse_home_continuation(&json),
+                    Err(e) => {
+                        tracing::debug!("home continuation failed: {e}");
+                        break;
+                    }
+                };
+                for shelf in more.shelves {
+                    if !page.shelves.iter().any(|s| s.title == shelf.title) {
+                        page.shelves.push(shelf);
+                    }
+                }
+                page.continuation = more.continuation;
+            }
+            Ok(page)
+        })
+        .await
+    }
+
     /// Lyrics behind a watch playlist's `lyrics_id` (not cached here: the
     /// app keeps lyrics in its own table).
     pub async fn get_lyrics(&self, browse_id: &str) -> Result<Option<watch::YtLyrics>> {
@@ -313,6 +348,9 @@ impl Ytm {
         Ok(watch::parse_lyrics(&json))
     }
 }
+
+/// Home shelves worth fetching up front.
+const HOME_SHELVES: usize = 8;
 
 fn store<T: Serialize>(cache: &dyn KvCache, key: &str, value: &T, ttl_s: i64) {
     match serde_json::to_vec(value) {

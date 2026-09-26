@@ -11,6 +11,7 @@ import { t } from "../i18n";
 import { ipc, type PlayContext, type PlaylistInfo, type PlaylistItem, type Track } from "../ipc";
 import { formatLongDuration } from "../lib/format";
 import { coverUrl } from "../lib/images";
+import { playlistTitle } from "../lib/playlistName";
 import { onLibraryChanged } from "../stores/library";
 import { showToast } from "../stores/ui";
 import { slot } from "../themes/registry";
@@ -148,7 +149,22 @@ export default function LocalPlaylist(p: { id: string }) {
     (offset, limit) => ipc.libPlaylistItems(p.id, offset, limit),
   );
   const tracks = (): (Track | undefined)[] => list.rows().map((i) => i?.track);
-  const context = (): PlayContext => ({ kind: "playlist", id: p.id, name: info()?.name ?? "" });
+  const title = () => {
+    const i = info();
+    return i ? playlistTitle(i) : "";
+  };
+  const context = (): PlayContext => ({ kind: "playlist", id: p.id, name: title() });
+  /** Generated playlists (mixes, discovery, radar) can only be copied. */
+  const readOnly = () => Boolean(info()?.system);
+  const saveCopy = async () => {
+    try {
+      const copy = await ipc.libPlaylistDuplicate(p.id, title());
+      showToast(t("playlist.copied"), "success");
+      navigate(`/playlist/${copy.id}`);
+    } catch {
+      showToast(t("errors.saveFailed"), "error");
+    }
+  };
 
   const loadInfo = () =>
     ipc
@@ -163,7 +179,7 @@ export default function LocalPlaylist(p: { id: string }) {
     onLibraryChanged((e) => {
       if (e.playlist_id && e.playlist_id !== p.id) return;
       void loadInfo();
-      if (e.scope === "playlist_items") void list.reload();
+      if (e.scope === "playlist_items" || e.scope === "mixes") void list.reload();
     }),
   );
 
@@ -227,7 +243,7 @@ export default function LocalPlaylist(p: { id: string }) {
             <Dynamic
               component={slot("PageHeader")}
               kind="playlist"
-              title={i().name}
+              title={title()}
               subtitle={[
                 t("page.songs", { count: i().track_count }),
                 formatLongDuration(i().duration_ms),
@@ -252,31 +268,38 @@ export default function LocalPlaylist(p: { id: string }) {
               >
                 {t("page.shuffle")}
               </Dynamic>
-              <label data-ui="check" title={t("playlist.keepDownloadedHint")}>
-                <input
-                  type="checkbox"
-                  checked={i().keep_downloaded}
-                  onChange={(e) =>
-                    void ipc
-                      .libPlaylistSetKeepDownloaded(p.id, e.currentTarget.checked)
-                      .then((n) => {
-                        if (n > 0) showToast(t("downloads.queued", { count: n }), "success");
-                      })
-                  }
-                />
-                {t("page.download")}
-              </label>
-              <Dynamic component={slot("Button")} onClick={() => setParams({ edit: "1" })}>
-                {t("playlist.edit")}
-              </Dynamic>
-              <button
-                type="button"
-                data-ui="icon-button"
-                aria-label={t("common.more")}
-                onClick={(e) => playlistMenu(e, i(), navigate, () => setParams({ edit: "1" }))}
-              >
-                …
-              </button>
+              <Show when={readOnly()}>
+                <Dynamic component={slot("Button")} onClick={() => void saveCopy()}>
+                  {t("playlist.saveCopy")}
+                </Dynamic>
+              </Show>
+              <Show when={!readOnly()}>
+                <label data-ui="check" title={t("playlist.keepDownloadedHint")}>
+                  <input
+                    type="checkbox"
+                    checked={i().keep_downloaded}
+                    onChange={(e) =>
+                      void ipc
+                        .libPlaylistSetKeepDownloaded(p.id, e.currentTarget.checked)
+                        .then((n) => {
+                          if (n > 0) showToast(t("downloads.queued", { count: n }), "success");
+                        })
+                    }
+                  />
+                  {t("page.download")}
+                </label>
+                <Dynamic component={slot("Button")} onClick={() => setParams({ edit: "1" })}>
+                  {t("playlist.edit")}
+                </Dynamic>
+                <button
+                  type="button"
+                  data-ui="icon-button"
+                  aria-label={t("common.more")}
+                  onClick={(e) => playlistMenu(e, i(), navigate, () => setParams({ edit: "1" }))}
+                >
+                  …
+                </button>
+              </Show>
             </Dynamic>
 
             <Show
@@ -292,24 +315,31 @@ export default function LocalPlaylist(p: { id: string }) {
               <TrackList
                 tracks={tracks()}
                 context={context()}
-                label={i().name}
+                label={title()}
                 onRangeChange={list.onRange}
                 onPlayIndex={(n) => play(n, "row")}
-                onReorder={(from, to) => void reorder(from, to)}
-                onDropTracks={(dropped, index) =>
-                  void ipc.libPlaylistAdd(p.id, dropped.slice(0, 500), index)
+                onReorder={readOnly() ? undefined : (from, to) => void reorder(from, to)}
+                onDropTracks={
+                  readOnly()
+                    ? undefined
+                    : (dropped, index) =>
+                        void ipc.libPlaylistAdd(p.id, dropped.slice(0, 500), index)
                 }
-                menuExtra={(_, indices) => [
-                  {
-                    id: "remove-from-playlist",
-                    label: t("playlist.removeItems"),
-                    danger: true,
-                    run: () => void remove(indices),
-                  },
-                ]}
+                menuExtra={
+                  readOnly()
+                    ? undefined
+                    : (_, indices) => [
+                        {
+                          id: "remove-from-playlist",
+                          label: t("playlist.removeItems"),
+                          danger: true,
+                          run: () => void remove(indices),
+                        },
+                      ]
+                }
               />
             </Show>
-            <Show when={editing()}>
+            <Show when={editing() && !readOnly()}>
               <EditDialog info={i()} open={editing()} onClose={closeEdit} />
             </Show>
           </>
