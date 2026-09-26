@@ -4,6 +4,7 @@ import { useNavigate, useSearchParams } from "@solidjs/router";
 import { createEffect, createSignal, For, on, onCleanup, Show } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { AlbumCard, ArtistCard } from "../components/Cards";
+import { exportAllPlaylists, importPlaylistFile } from "../components/PlaylistTools";
 import TrackList from "../components/TrackList";
 import { createRangeList } from "../hooks/rangeList";
 import { defaultPlaylistName, playFromSlice, playPlaylist } from "../hooks/trackActions";
@@ -36,6 +37,16 @@ function Playlists() {
       <div data-ui="toolbar">
         <Dynamic component={slot("Button")} variant="primary" onClick={() => void create()}>
           {t("playlist.new")}
+        </Dynamic>
+        <Dynamic component={slot("Button")} onClick={() => void importPlaylistFile()}>
+          {t("import.button")}
+        </Dynamic>
+        <Dynamic
+          component={slot("Button")}
+          variant="ghost"
+          onClick={() => void exportAllPlaylists("json")}
+        >
+          {t("export.all")}
         </Dynamic>
       </div>
       <div data-ui="shelf-items">

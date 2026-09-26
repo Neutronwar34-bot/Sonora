@@ -5,10 +5,10 @@ import { useNavigate } from "@solidjs/router";
 import { createResource, createSignal, For, Match, Show, Switch } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { t } from "../i18n";
-import { ipc, type PlaylistInfo } from "../ipc";
+import { type ImportReport, ipc, type PlaylistInfo } from "../ipc";
 import { artistNames, formatDuration } from "../lib/format";
 import { library } from "../stores/library";
-import { closePlaylistTool, playlistTool, showToast } from "../stores/ui";
+import { closePlaylistTool, openPlaylistTool, playlistTool, showToast } from "../stores/ui";
 import { slot } from "../themes/registry";
 
 function Duplicates(p: { playlist: PlaylistInfo }) {
@@ -178,25 +178,127 @@ function Merge(p: { playlist: PlaylistInfo; onDone: () => void }) {
   );
 }
 
+function ImportResult(p: { report: ImportReport; onDone: () => void }) {
+  const navigate = useNavigate();
+  const [added, setAdded] = createSignal<ReadonlySet<string>>(new Set());
+  const add = async (videoId: string) => {
+    const item = p.report.review.find((r) => r.candidate.video_id === videoId);
+    if (!item) return;
+    try {
+      await ipc.libPlaylistAdd(p.report.playlist_id, [item.candidate], null);
+      setAdded((s) => new Set([...s, videoId]));
+    } catch {
+      showToast(t("errors.saveFailed"), "error");
+    }
+  };
+  return (
+    <div data-ui="dupes">
+      <p>
+        {t("import.summary", {
+          name: p.report.name,
+          added: p.report.added,
+          local: p.report.local,
+          matched: p.report.matched,
+        })}
+      </p>
+      <Show when={p.report.review.length > 0}>
+        <section>
+          <h3 data-ui="panel-subtitle">{t("import.review")}</h3>
+          <ul data-ui="dupes-list">
+            <For each={p.report.review}>
+              {(r) => (
+                <li>
+                  <span data-ui="track-title">{r.wanted}</span>
+                  <span data-ui="track-artists">
+                    → {r.candidate.title} · {artistNames(r.candidate)} (
+                    {Math.round((r.score ?? 0) * 100)}
+                    %)
+                  </span>
+                  <Dynamic
+                    component={slot("Button")}
+                    variant="ghost"
+                    disabled={added().has(r.candidate.video_id)}
+                    onClick={() => void add(r.candidate.video_id)}
+                  >
+                    {t(added().has(r.candidate.video_id) ? "import.added" : "import.add")}
+                  </Dynamic>
+                </li>
+              )}
+            </For>
+          </ul>
+        </section>
+      </Show>
+      <Show when={p.report.unmatched.length > 0}>
+        <section>
+          <h3 data-ui="panel-subtitle">
+            {t("import.unmatched", { count: p.report.unmatched.length })}
+          </h3>
+          <ul data-ui="dupes-list">
+            <For each={p.report.unmatched.slice(0, 200)}>{(w) => <li>{w}</li>}</For>
+          </ul>
+        </section>
+      </Show>
+      <div data-ui="dialog-actions">
+        <Dynamic
+          component={slot("Button")}
+          variant="primary"
+          onClick={() => {
+            p.onDone();
+            navigate(`/playlist/${p.report.playlist_id}`);
+          }}
+        >
+          {t("import.open")}
+        </Dynamic>
+      </div>
+    </div>
+  );
+}
+
 /** Mounted once in the app; shows the tool asked for, if any. */
 export default function PlaylistTools() {
+  const title = (kind: string) =>
+    t(kind === "duplicates" ? "dupes.title" : kind === "merge" ? "merge.title" : "import.title");
   return (
     <Show when={playlistTool()} keyed>
       {(tool) => (
         <Dynamic
           component={slot("Dialog")}
           open
-          title={t(tool.kind === "duplicates" ? "dupes.title" : "merge.title")}
+          title={title(tool.kind)}
           onClose={closePlaylistTool}
         >
-          <Show
-            when={tool.kind === "duplicates"}
-            fallback={<Merge playlist={tool.playlist} onDone={closePlaylistTool} />}
-          >
-            <Duplicates playlist={tool.playlist} />
-          </Show>
+          <Switch>
+            <Match when={tool.kind === "import" && tool}>
+              {(it) => <ImportResult report={it().report} onDone={closePlaylistTool} />}
+            </Match>
+            <Match when={tool.kind === "duplicates" && "playlist" in tool && tool}>
+              {(d) => <Duplicates playlist={d().playlist} />}
+            </Match>
+            <Match when={tool.kind === "merge" && "playlist" in tool && tool}>
+              {(m) => <Merge playlist={m().playlist} onDone={closePlaylistTool} />}
+            </Match>
+          </Switch>
         </Dynamic>
       )}
     </Show>
   );
+}
+
+/** Imports a playlist file and shows what happened. */
+export async function importPlaylistFile() {
+  try {
+    const report = await ipc.libPlaylistImport();
+    if (report) openPlaylistTool({ kind: "import", report });
+  } catch {
+    showToast(t("import.failed"), "error");
+  }
+}
+
+export async function exportAllPlaylists(format: import("../ipc").ExportFormat) {
+  try {
+    const path = await ipc.libExportAll(format);
+    if (path) showToast(t("export.done", { path }), "success");
+  } catch {
+    showToast(t("export.failed"), "error");
+  }
 }

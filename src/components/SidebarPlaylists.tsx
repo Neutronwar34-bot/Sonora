@@ -147,6 +147,18 @@ export function playlistMenu(
       label: t("merge.menu"),
       run: () => openPlaylistTool({ kind: "merge", playlist: p }),
     },
+    ...(["m3u8", "xspf", "csv", "json"] as const).map((format) => ({
+      id: `export:${format}`,
+      label: t("export.as", { format: format.toUpperCase() }),
+      run: async () => {
+        try {
+          const path = await ipc.libPlaylistExport(p.id, format);
+          if (path) showToast(t("export.done", { path }), "success");
+        } catch {
+          showToast(t("export.failed"), "error");
+        }
+      },
+    })),
     {
       id: "pin",
       label: t(p.pinned ? "playlist.unpin" : "playlist.pin"),

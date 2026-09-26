@@ -182,6 +182,22 @@ export const commands = {
 	searchHistoryList: (prefix: string, limit: number) => typedError<string[], AppError>(__TAURI_INVOKE("search_history_list", { prefix, limit })),
 	/**  Sidebar folders. */
 	libFolders: () => typedError<PlaylistFolder[], AppError>(__TAURI_INVOKE("lib_folders")),
+	/**  Exports a playlist (asks where to save). Returns the file, or `None` if cancelled. */
+	libPlaylistExport: (id: string, format: ExportFormat) => typedError<string | null, AppError>(__TAURI_INVOKE("lib_playlist_export", { id, format })),
+	/**  Exports every playlist into one ZIP (asks where to save). */
+	libExportAll: (format: ExportFormat) => typedError<string | null, AppError>(__TAURI_INVOKE("lib_export_all", { format })),
+	/**  Imports a playlist file (asks which). `None` if cancelled. */
+	libPlaylistImport: () => typedError<{
+	playlist_id: string,
+	name: string,
+	/**  Tracks added (direct, local and confident matches). */
+	added: number,
+	local: number,
+	matched: number,
+	review: ReviewItem[],
+	/**  Entries nothing was found for. */
+	unmatched: string[],
+} | null, AppError>(__TAURI_INVOKE("lib_playlist_import")),
 	/**  Exact and probable duplicates of a playlist. */
 	libPlaylistDuplicates: (id: string) => typedError<DuplicateReport, AppError>(__TAURI_INVOKE("lib_playlist_duplicates", { id })),
 	/**  A new playlist with the union of several (no repeats). Returns its id. */
@@ -454,6 +470,8 @@ export type ExactDuplicate = {
 	extra_item_ids: number[],
 };
 
+export type ExportFormat = "m3u8" | "xspf" | "csv" | "json";
+
 export type Field = "title" | "artist" | "album" | "year" | "duration_ms" | "play_count" | "skip_count" | "liked" | "downloaded" | "kind" | "added_at" | "last_played_at";
 
 /**
@@ -473,6 +491,18 @@ export type HomeShelf = {
 	/**  Small line above the title ("HITS OF EVERY DECADE"). */
 	strapline: string | null,
 	items: ShelfItem[],
+};
+
+export type ImportReport = {
+	playlist_id: string,
+	name: string,
+	/**  Tracks added (direct, local and confident matches). */
+	added: number,
+	local: number,
+	matched: number,
+	review: ReviewItem[],
+	/**  Entries nothing was found for. */
+	unmatched: string[],
 };
 
 export type Language = 
@@ -714,6 +744,14 @@ export type RegionSettings = {
 };
 
 export type RepeatMode = "off" | "all" | "one";
+
+/**  A doubtful match the user confirms (or not). */
+export type ReviewItem = {
+	/**  What the file said ("Artist - Title"). */
+	wanted: string,
+	candidate: Track,
+	score: number | null,
+};
 
 export type RouteStats = {
 	route: string,

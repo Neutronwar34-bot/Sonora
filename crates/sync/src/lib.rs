@@ -1,5 +1,7 @@
-//! Sync with other services (docs/specs/sync.md). F2: the song matcher.
+//! Sync with other services (docs/specs/sync.md). F2: the song matcher and
+//! playlist files.
 
+pub mod formats;
 pub mod matcher;
 
 /// Errors produced by this crate.
@@ -7,6 +9,9 @@ pub mod matcher;
 pub enum Error {
     #[error(transparent)]
     Common(#[from] sonora_common::Error),
+    /// A playlist file that can't be written or read.
+    #[error("playlist file: {0}")]
+    Format(String),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;

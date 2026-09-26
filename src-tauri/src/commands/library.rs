@@ -761,3 +761,43 @@ pub async fn lib_playlist_merge(
     changed(&app, LibraryScope::Playlists, Some(&id));
     Ok(id)
 }
+
+/// Exports a playlist (asks where to save). Returns the file, or `None` if cancelled.
+#[tauri::command]
+#[specta::specta]
+pub async fn lib_playlist_export(
+    app: AppHandle,
+    id: String,
+    format: crate::playlist_files::ExportFormat,
+) -> AppResult<Option<String>> {
+    crate::playlist_files::export_one(&app, &id, format)
+        .await
+        .map_err(AppError::internal)
+}
+
+/// Exports every playlist into one ZIP (asks where to save).
+#[tauri::command]
+#[specta::specta]
+pub async fn lib_export_all(
+    app: AppHandle,
+    format: crate::playlist_files::ExportFormat,
+) -> AppResult<Option<String>> {
+    crate::playlist_files::export_all(&app, format)
+        .await
+        .map_err(AppError::internal)
+}
+
+/// Imports a playlist file (asks which). `None` if cancelled.
+#[tauri::command]
+#[specta::specta]
+pub async fn lib_playlist_import(
+    app: AppHandle,
+) -> AppResult<Option<crate::playlist_files::ImportReport>> {
+    let report = crate::playlist_files::import(&app)
+        .await
+        .map_err(|e| AppError::new(ErrorCode::InvalidInput, e))?;
+    if let Some(r) = &report {
+        changed(&app, LibraryScope::Playlists, Some(&r.playlist_id));
+    }
+    Ok(report)
+}

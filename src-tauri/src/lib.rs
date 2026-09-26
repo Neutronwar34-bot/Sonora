@@ -10,6 +10,7 @@ mod lyrics;
 mod media;
 pub mod perf;
 mod player;
+mod playlist_files;
 mod protocols;
 mod scrobble;
 mod secrets;
