@@ -115,10 +115,14 @@ Fases: **F1** = MVP, **F2** = segunda versión, **F3** = tercera versión. El de
 | Punk Zine, Ma, Terminal, Hi-Fi, Suizo | F2 | themes/03–07 |
 | Win95, Vaporwave, Aurora | F3 | themes/08–10 |
 
+## Plataformas
+
+Escritorio (Windows, macOS, Linux) en las fases 1–3 y **Android** en la fase 4 (`tasks/fase-4-android.md`): todas las funciones, banner de reproducción en la pantalla de bloqueo y widgets. En Android no hay yt-dlp: se usa solo la ruta Innertube.
+
 ## Fuera de alcance (por ahora)
 
 - Funciones sociales (Jam, Blend, actividad de amigos): requieren servidor.
 - Spotify Connect.
 - Audio lossless: no existe en YouTube.
-- Versión móvil: posterior, requiere otra estrategia de extracción.
+- iOS.
 - Podcasts: posible en el futuro vía YouTube, no planificado.

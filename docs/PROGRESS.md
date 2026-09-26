@@ -79,6 +79,18 @@ T1.11
 - [ ] T3.15 THIRD_PARTY.md completo
 - [ ] T3.16 Cierre final
 
+## Fase 4 — Android (añadida por decisión del usuario, 2026-09-26)
+- [ ] T4.1 Toolchain Android y compilación
+- [ ] T4.2 Audio en Android
+- [ ] T4.3 Resolución de streams sin yt-dlp
+- [ ] T4.4 Servicio de reproducción en segundo plano
+- [ ] T4.5 Banner en pantalla de bloqueo y notificación multimedia
+- [ ] T4.6 Widgets de la pantalla de inicio
+- [ ] T4.7 Interfaz táctil (shell mobile)
+- [ ] T4.8 Todas las funciones en Android
+- [ ] T4.9 Rendimiento en Android
+- [ ] T4.10 Empaquetado APK/AAB
+
 ## Bloqueos
 - **Arranque por encima del techo de 800 ms en esta máquina (decisión del usuario).** La mediana es 2.8 s: 2.66 s los consume la creación de la ventana con WebView2 (lanzar Edge embebido) y solo 175 ms nuestra interfaz. El repo, el binario y el perfil de WebView2 están en D:, que es un **disco duro mecánico**; en una instalación normal irían en C: (SSD). Opciones: (a) permitir una medición temporal con binario y perfil en C: para tener la cifra realista, (b) aceptar el presupuesto de arranque solo para la parte controlable (interfaz ≤ 300 ms) en esta máquina, (c) medir en otra máquina de referencia. No bloquea el desarrollo de la fase 1.
 
