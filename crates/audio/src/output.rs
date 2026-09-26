@@ -14,7 +14,9 @@ use crate::gain::{AtomicF32, Ramp};
 use crate::{AudioError, Result};
 
 /// Ring buffer length between the engine and the callback.
-pub const RING_SECONDS: f32 = 0.2;
+/// Half a second absorbs a slow decode burst or a busy CPU without dropouts;
+/// pause, seek and volume don't wait for it (they act in the callback or flush).
+pub const RING_SECONDS: f32 = 0.5;
 
 /// State shared with the real-time callback (atomics only).
 #[derive(Debug)]
