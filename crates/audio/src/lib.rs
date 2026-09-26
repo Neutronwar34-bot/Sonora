@@ -101,6 +101,14 @@ pub trait SourceCache: Send + Sync {
     fn store_complete(&self, id: &str, ext: &str, bytes: Vec<u8>);
 }
 
+/// An audio output the user can pick.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, specta::Type)]
+pub struct OutputDevice {
+    pub id: String,
+    pub name: String,
+    pub is_default: bool,
+}
+
 #[derive(Clone)]
 pub struct EngineConfig {
     pub output: OutputTarget,
@@ -183,6 +191,32 @@ impl AudioEngine {
     /// 0–1; applied by the callback with a 10 ms ramp (no clicks).
     pub fn set_volume(&self, v: f32) {
         self.shared.volume.store(gain::volume_curve(v));
+    }
+
+    /// Available output devices (`id` is what `set_output_device` takes).
+    pub fn output_devices() -> Vec<OutputDevice> {
+        use cpal::traits::{DeviceTrait, HostTrait};
+        let host = cpal::default_host();
+        let default_id = host
+            .default_output_device()
+            .and_then(|d| d.id().ok())
+            .map(|id| id.to_string());
+        let Ok(devices) = host.output_devices() else {
+            return Vec::new();
+        };
+        devices
+            .filter_map(|d| {
+                let id = d.id().ok()?.to_string();
+                let name = d
+                    .description()
+                    .map_or_else(|_| id.clone(), |desc| desc.name().to_owned());
+                Some(OutputDevice {
+                    is_default: default_id.as_deref() == Some(id.as_str()),
+                    id,
+                    name,
+                })
+            })
+            .collect()
     }
 
     pub fn set_output_device(&self, id: Option<String>) {

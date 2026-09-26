@@ -1,4 +1,5 @@
 use sonora_common::settings::{Settings, SettingsPatch};
+use tauri::Manager;
 use tauri::{AppHandle, State};
 use tauri_specta::Event;
 
@@ -41,6 +42,11 @@ pub async fn settings_set(
     }
     if changed.contains(&"storage") {
         state.apply_storage(&settings);
+    }
+    if changed.contains(&"playback")
+        && let Some(player) = app.try_state::<std::sync::Arc<crate::player::Player>>()
+    {
+        player.set_output_device(settings.playback.output_device.clone());
     }
     if changed.contains(&"shortcuts") {
         crate::shortcuts::apply(&app, &settings.shortcuts);

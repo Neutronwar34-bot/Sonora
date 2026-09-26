@@ -242,7 +242,9 @@ impl YtDlp {
         if !self.is_installed() {
             return Err(ResolveError::YtDlp("yt-dlp not installed".into()));
         }
-        let format = if prefs.prefer_opus {
+        let format = if prefs.low_bitrate {
+            "139/worstaudio[ext=m4a]/140/bestaudio"
+        } else if prefs.prefer_opus {
             "251/141/140/bestaudio"
         } else {
             "bestaudio[ext=m4a]/bestaudio"

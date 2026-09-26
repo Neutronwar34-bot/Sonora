@@ -142,6 +142,16 @@ export const commands = {
 	dlFolder: () => __TAURI_INVOKE<string | null>("dl_folder"),
 	/**  Downloads a whole local playlist and (with `keep`) every track added later. */
 	libPlaylistSetKeepDownloaded: (id: string, keep: boolean) => typedError<number, AppError>(__TAURI_INVOKE("lib_playlist_set_keep_downloaded", { id, keep })),
+	/**  Output devices; the one marked default is what "system default" uses now. */
+	audioOutputDevices: () => typedError<OutputDevice[], AppError>(__TAURI_INVOKE("audio_output_devices")),
+	cacheUsage: () => typedError<CacheUsage, AppError>(__TAURI_INVOKE("cache_usage")),
+	/**  Empties a cache (the track playing now is kept). */
+	cacheClear: (kind: CacheKind) => typedError<null, AppError>(__TAURI_INVOKE("cache_clear", { kind })),
+	/**  Opens the system folder picker; `None` if cancelled. */
+	pickFolder: () => __TAURI_INVOKE<string | null>("pick_folder"),
+	/**  Small persistent UI flags (stored in `app_state`). */
+	appFlagGet: (key: string) => typedError<string | null, AppError>(__TAURI_INVOKE("app_flag_get", { key })),
+	appFlagSet: (key: string, value: string) => typedError<null, AppError>(__TAURI_INVOKE("app_flag_set", { key, value })),
 };
 
 /** Events */
@@ -244,6 +254,13 @@ export type BrowseLink = {
 	params: string | null,
 };
 
+export type CacheKind = "audio" | "images";
+
+export type CacheUsage = {
+	audio_bytes: number,
+	image_bytes: number,
+};
+
 export type Diagnostics = {
 	version: string,
 	startup_ms: number | null,
@@ -344,6 +361,13 @@ export type NewDownload = {
 };
 
 export type Normalization = "off" | "track" | "album";
+
+/**  An audio output the user can pick. */
+export type OutputDevice = {
+	id: string,
+	name: string,
+	is_default: boolean,
+};
 
 /**  Where playback came from. */
 export type PlayContext = { kind: "playlist"; id: string; name: string } | { kind: "album"; id: string; title: string } | { kind: "artist"; id: string; name: string } | { kind: "search"; query: string } | { kind: "radio"; seed: string } | { kind: "liked" } | { kind: "local" } | 

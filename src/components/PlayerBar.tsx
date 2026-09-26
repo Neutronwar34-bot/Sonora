@@ -11,7 +11,7 @@ import { slot } from "../themes/registry";
 import { Icon } from "./Icon";
 
 /** Smoothly advancing position, only while playing and the window is visible. */
-function useSmoothPosition() {
+export function useSmoothPosition() {
   const [ms, setMs] = createSignal(interpolatedPosition());
   let raf = 0;
   const tick = () => {

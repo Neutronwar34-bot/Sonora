@@ -129,7 +129,7 @@ pub struct Palette {
 pub struct ImageCache {
     dir: PathBuf,
     http: reqwest::Client,
-    limit: u64,
+    limit: AtomicU64,
     written: AtomicU64,
 }
 
@@ -139,7 +139,7 @@ impl ImageCache {
         Ok(Self {
             dir: dir.to_owned(),
             http,
-            limit,
+            limit: AtomicU64::new(limit),
             written: AtomicU64::new(0),
         })
     }
@@ -195,6 +195,25 @@ impl ImageCache {
     async fn download(&self, url: &str) -> Result<Vec<u8>> {
         let res = self.http.get(url).send().await?.error_for_status()?;
         Ok(res.bytes().await?.to_vec())
+    }
+
+    /// Changes the size limit (bytes) and trims the cache if needed.
+    pub fn set_limit(&self, limit: u64) {
+        self.limit.store(limit, Ordering::Relaxed);
+        self.sweep();
+    }
+
+    /// Bytes used on disk.
+    pub fn total_size(&self) -> u64 {
+        std::fs::read_dir(&self.dir)
+            .map(|entries| {
+                entries
+                    .filter_map(|e| e.ok()?.metadata().ok())
+                    .filter(|m| m.is_file())
+                    .map(|m| m.len())
+                    .sum()
+            })
+            .unwrap_or(0)
     }
 
     /// Disk path of `url` at `px`, downloading it first if needed (for the OS
@@ -268,11 +287,12 @@ impl ImageCache {
             })
             .collect();
         let mut total: u64 = files.iter().map(|f| f.1).sum();
-        if total <= self.limit {
+        let limit = self.limit.load(Ordering::Relaxed);
+        if total <= limit {
             return;
         }
         files.sort_by_key(|f| f.2);
-        let target = self.limit / 10 * 9;
+        let target = limit / 10 * 9;
         for (path, size, _) in files {
             if total <= target {
                 break;

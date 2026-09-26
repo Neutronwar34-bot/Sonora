@@ -145,6 +145,16 @@ export const ipc = {
   dlDownloadedIds: () => call(commands.dlDownloadedIds()),
   dlFolder: () => commands.dlFolder(),
 
+  toolsStatus: () => commands.toolsStatus(),
+  toolsUpdate: () => call(commands.toolsUpdate()),
+  diagnostics: () => commands.diagnostics(),
+  audioOutputDevices: () => call(commands.audioOutputDevices()),
+  cacheUsage: () => call(commands.cacheUsage()),
+  cacheClear: (kind: Args<typeof commands.cacheClear>[0]) => call(commands.cacheClear(kind)),
+  pickFolder: () => commands.pickFolder(),
+  appFlagGet: (key: string) => call(commands.appFlagGet(key)),
+  appFlagSet: (key: string, value: string) => call(commands.appFlagSet(key, value)),
+
   playerPlay: (...a: Args<typeof commands.playerPlay>) => call(commands.playerPlay(...a)),
   playerToggle: () => commands.playerToggle(),
   playerPause: () => commands.playerPause(),

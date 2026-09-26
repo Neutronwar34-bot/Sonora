@@ -1,35 +1,473 @@
-import { For } from "solid-js";
-import { type LanguagePref, t } from "../i18n";
-import type { AppearanceSettings } from "../ipc";
+// Settings (phase 1): appearance, playback, downloads, storage, region,
+// shortcuts and advanced. Every change applies immediately (no restart).
+import { createResource, createSignal, For, type JSX, onMount, Show } from "solid-js";
+import { Dynamic } from "solid-js/web";
+import { DEFAULT_SHORTCUTS, type ShortcutAction } from "../hooks/shortcuts";
+import { type LanguagePref, type MessageKey, t } from "../i18n";
+import { ipc, type Settings, type SettingsPatch } from "../ipc";
 import { settings, updateSettings } from "../stores/settings";
+import { showToast } from "../stores/ui";
+import { slot, THEMES } from "../themes/registry";
 
-const LANGUAGES: { value: LanguagePref; key: Parameters<typeof t>[0] }[] = [
-  { value: "system", key: "settings.language.system" },
-  { value: "es", key: "settings.language.es" },
-  { value: "en", key: "settings.language.en" },
+type Section = keyof Settings;
+
+/** Replaces some fields of one section (sections are saved whole). */
+function patch<S extends Section>(section: S, changes: Partial<Settings[S]>) {
+  const current = settings.value?.[section];
+  if (!current) return;
+  void updateSettings({ [section]: { ...current, ...changes } } as SettingsPatch).catch(() =>
+    showToast(t("errors.saveFailed"), "error"),
+  );
+}
+
+function formatBytes(n: number): string {
+  if (n < 1024 * 1024) return `${Math.round(n / 1024)} KB`;
+  if (n < 1024 * 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(0)} MB`;
+  return `${(n / (1024 * 1024 * 1024)).toFixed(1)} GB`;
+}
+
+function Row(p: { label: string; hint?: string; children: JSX.Element }) {
+  return (
+    <div data-ui="setting-row">
+      <div data-ui="setting-text">
+        <span data-ui="setting-label">{p.label}</span>
+        <Show when={p.hint}>
+          <span data-ui="setting-hint">{p.hint}</span>
+        </Show>
+      </div>
+      <div data-ui="setting-control">{p.children}</div>
+    </div>
+  );
+}
+
+function Group(p: { id: string; title: string; children: JSX.Element }) {
+  return (
+    <section data-ui="settings-section" id={`settings-${p.id}`} aria-labelledby={`h-${p.id}`}>
+      <h2 id={`h-${p.id}`} data-ui="section-title">
+        {p.title}
+      </h2>
+      {p.children}
+    </section>
+  );
+}
+
+function Select<T extends string>(p: {
+  label: string;
+  value: T;
+  options: { value: T; label: string }[];
+  onChange: (v: T) => void;
+}) {
+  return (
+    <select
+      data-ui="select"
+      aria-label={p.label}
+      value={p.value}
+      onChange={(e) => p.onChange(e.currentTarget.value as T)}
+    >
+      <For each={p.options}>{(o) => <option value={o.value}>{o.label}</option>}</For>
+    </select>
+  );
+}
+
+function Check(p: { label: string; checked: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <input
+      type="checkbox"
+      aria-label={p.label}
+      checked={p.checked}
+      onChange={(e) => p.onChange(e.currentTarget.checked)}
+    />
+  );
+}
+
+const COUNTRIES = [
+  "AR",
+  "BO",
+  "BR",
+  "CA",
+  "CL",
+  "CO",
+  "CR",
+  "DE",
+  "EC",
+  "ES",
+  "FR",
+  "GB",
+  "GT",
+  "IT",
+  "JP",
+  "MX",
+  "PA",
+  "PE",
+  "PR",
+  "PT",
+  "PY",
+  "US",
+  "UY",
+  "VE",
 ];
+const CONTENT_LANGUAGES = ["es", "en", "pt", "fr", "de", "it", "ja"];
+
+function Appearance(p: { s: Settings }) {
+  const [themes] = createResource(async () =>
+    Promise.all(
+      Object.entries(THEMES).map(async ([id, mod]) => ({
+        id,
+        name: (await mod.manifest()).default.name,
+      })),
+    ),
+  );
+  const lang = () => (p.s.appearance.language === "en" ? "en" : "es");
+  return (
+    <Group id="appearance" title={t("settings.section.appearance")}>
+      <Row label={t("settings.language")}>
+        <Select<LanguagePref>
+          label={t("settings.language")}
+          value={p.s.appearance.language}
+          options={[
+            { value: "system", label: t("settings.language.system") },
+            { value: "es", label: t("settings.language.es") },
+            { value: "en", label: t("settings.language.en") },
+          ]}
+          onChange={(language) => patch("appearance", { language })}
+        />
+      </Row>
+      <Row label={t("settings.theme")} hint={t("settings.themeHint")}>
+        <Select
+          label={t("settings.theme")}
+          value={p.s.appearance.theme}
+          options={(themes() ?? []).map((th) => ({ value: th.id, label: th.name[lang()] }))}
+          onChange={(theme) => patch("appearance", { theme })}
+        />
+      </Row>
+    </Group>
+  );
+}
+
+function Playback(p: { s: Settings }) {
+  const [devices, { refetch }] = createResource(() => ipc.audioOutputDevices().catch(() => []));
+  return (
+    <Group id="playback" title={t("settings.section.playback")}>
+      <Row label={t("settings.quality")} hint={t("settings.qualityHint")}>
+        <Select
+          label={t("settings.quality")}
+          value={p.s.playback.quality}
+          options={[
+            { value: "auto", label: t("settings.quality.auto") },
+            { value: "high", label: t("settings.quality.high") },
+            { value: "saver", label: t("settings.quality.saver") },
+          ]}
+          onChange={(quality) => patch("playback", { quality })}
+        />
+      </Row>
+      <Row label={t("settings.outputDevice")}>
+        <select
+          data-ui="select"
+          aria-label={t("settings.outputDevice")}
+          value={p.s.playback.output_device ?? ""}
+          onFocus={() => void refetch()}
+          onChange={(e) => patch("playback", { output_device: e.currentTarget.value || null })}
+        >
+          <option value="">{t("settings.outputDevice.default")}</option>
+          <For each={devices() ?? []}>{(d) => <option value={d.id}>{d.name}</option>}</For>
+        </select>
+      </Row>
+    </Group>
+  );
+}
+
+function Downloads(p: { s: Settings }) {
+  const [folder, { refetch }] = createResource(() => ipc.dlFolder().catch(() => null));
+  const choose = async () => {
+    const picked = await ipc.pickFolder();
+    if (picked) {
+      patch("downloads", { folder: picked });
+      setTimeout(() => void refetch(), 300);
+    }
+  };
+  return (
+    <Group id="downloads" title={t("settings.section.downloads")}>
+      <Row label={t("settings.downloadFolder")} hint={folder() ?? ""}>
+        <Dynamic component={slot("Button")} onClick={() => void choose()}>
+          {t("settings.chooseFolder")}
+        </Dynamic>
+        <Show when={p.s.downloads.folder}>
+          <Dynamic
+            component={slot("Button")}
+            variant="ghost"
+            onClick={() => {
+              patch("downloads", { folder: null });
+              setTimeout(() => void refetch(), 300);
+            }}
+          >
+            {t("settings.defaultFolder")}
+          </Dynamic>
+        </Show>
+      </Row>
+      <Row label={t("settings.concurrent")}>
+        <input
+          data-ui="input"
+          type="number"
+          min={1}
+          max={6}
+          aria-label={t("settings.concurrent")}
+          value={p.s.downloads.concurrent}
+          onChange={(e) => {
+            const n = Math.min(6, Math.max(1, Number(e.currentTarget.value) || 3));
+            patch("downloads", { concurrent: n });
+          }}
+        />
+      </Row>
+      <Row label={t("settings.embedCover")}>
+        <Check
+          label={t("settings.embedCover")}
+          checked={p.s.downloads.embed_cover}
+          onChange={(embed_cover) => patch("downloads", { embed_cover })}
+        />
+      </Row>
+    </Group>
+  );
+}
+
+function Storage(p: { s: Settings }) {
+  const [usage, { refetch }] = createResource(() => ipc.cacheUsage().catch(() => null));
+  const clear = async (kind: "audio" | "images") => {
+    await ipc.cacheClear(kind);
+    showToast(t("settings.cacheCleared"), "success");
+    void refetch();
+  };
+  const limit = (key: "audio_cache_limit_mb" | "image_cache_limit_mb", label: string) => (
+    <input
+      data-ui="input"
+      type="number"
+      min={0}
+      step={128}
+      aria-label={label}
+      value={p.s.storage[key]}
+      onChange={(e) =>
+        patch("storage", { [key]: Math.max(0, Math.round(Number(e.currentTarget.value) || 0)) })
+      }
+    />
+  );
+  return (
+    <Group id="storage" title={t("settings.section.storage")}>
+      <Row
+        label={t("settings.audioCache")}
+        hint={t("settings.cacheUsage", { size: formatBytes(usage()?.audio_bytes ?? 0) })}
+      >
+        {limit("audio_cache_limit_mb", t("settings.audioCache"))}
+        <span data-ui="unit">MB</span>
+        <Dynamic component={slot("Button")} variant="ghost" onClick={() => void clear("audio")}>
+          {t("settings.clear")}
+        </Dynamic>
+      </Row>
+      <Row
+        label={t("settings.imageCache")}
+        hint={t("settings.cacheUsage", { size: formatBytes(usage()?.image_bytes ?? 0) })}
+      >
+        {limit("image_cache_limit_mb", t("settings.imageCache"))}
+        <span data-ui="unit">MB</span>
+        <Dynamic component={slot("Button")} variant="ghost" onClick={() => void clear("images")}>
+          {t("settings.clear")}
+        </Dynamic>
+      </Row>
+      <Row label={t("downloads.offlineMode")} hint={t("settings.offlineHint")}>
+        <Check
+          label={t("downloads.offlineMode")}
+          checked={p.s.storage.offline_mode}
+          onChange={(offline_mode) => patch("storage", { offline_mode })}
+        />
+      </Row>
+    </Group>
+  );
+}
+
+function Region(p: { s: Settings }) {
+  const auto = t("settings.auto");
+  return (
+    <Group id="region" title={t("settings.section.region")}>
+      <Row label={t("settings.country")} hint={t("settings.countryHint")}>
+        <Select
+          label={t("settings.country")}
+          value={p.s.region.country ?? ""}
+          options={[{ value: "", label: auto }, ...COUNTRIES.map((c) => ({ value: c, label: c }))]}
+          onChange={(c) => patch("region", { country: c || null })}
+        />
+      </Row>
+      <Row label={t("settings.contentLanguage")}>
+        <Select
+          label={t("settings.contentLanguage")}
+          value={p.s.region.content_language ?? ""}
+          options={[
+            { value: "", label: auto },
+            ...CONTENT_LANGUAGES.map((l) => ({ value: l, label: l })),
+          ]}
+          onChange={(l) => patch("region", { content_language: l || null })}
+        />
+      </Row>
+    </Group>
+  );
+}
+
+const SHORTCUT_LABELS: Record<ShortcutAction, MessageKey> = {
+  toggle: "shortcut.toggle",
+  next: "shortcut.next",
+  previous: "shortcut.previous",
+  seekForward: "shortcut.seekForward",
+  seekBackward: "shortcut.seekBackward",
+  volumeUp: "shortcut.volumeUp",
+  volumeDown: "shortcut.volumeDown",
+  mute: "shortcut.mute",
+  like: "shortcut.like",
+  shuffle: "shortcut.shuffle",
+  repeat: "shortcut.repeat",
+  search: "shortcut.search",
+  searchSlash: "shortcut.search",
+  queue: "shortcut.queue",
+  nowPlaying: "shortcut.nowPlaying",
+  back: "shortcut.back",
+  forward: "shortcut.forward",
+  settings: "shortcut.settings",
+};
+
+function Shortcuts(p: { s: Settings }) {
+  const set = (action: string, value: string) => {
+    const overrides = { ...p.s.shortcuts.overrides };
+    if (value === DEFAULT_SHORTCUTS[action as ShortcutAction]) delete overrides[action];
+    else overrides[action] = value;
+    patch("shortcuts", { overrides });
+  };
+  return (
+    <Group id="shortcuts" title={t("settings.section.shortcuts")}>
+      <Row label={t("settings.globalShortcuts")} hint={t("settings.globalShortcutsHint")}>
+        <Check
+          label={t("settings.globalShortcuts")}
+          checked={p.s.shortcuts.global_enabled}
+          onChange={(global_enabled) => patch("shortcuts", { global_enabled })}
+        />
+      </Row>
+      <table data-ui="shortcut-table">
+        <tbody>
+          <For each={Object.keys(DEFAULT_SHORTCUTS) as ShortcutAction[]}>
+            {(action) => (
+              <tr>
+                <th scope="row">{t(SHORTCUT_LABELS[action])}</th>
+                <td>
+                  <input
+                    data-ui="input"
+                    aria-label={t(SHORTCUT_LABELS[action])}
+                    value={p.s.shortcuts.overrides[action] ?? DEFAULT_SHORTCUTS[action]}
+                    placeholder={t("settings.shortcutDisabled")}
+                    onChange={(e) => set(action, e.currentTarget.value.trim())}
+                  />
+                </td>
+              </tr>
+            )}
+          </For>
+        </tbody>
+      </table>
+    </Group>
+  );
+}
+
+function Advanced() {
+  const [diag, { refetch }] = createResource(() => ipc.diagnostics().catch(() => null));
+  const [updating, setUpdating] = createSignal(false);
+  const update = async () => {
+    setUpdating(true);
+    try {
+      await ipc.toolsUpdate();
+      showToast(t("settings.ytdlpUpdated"), "success");
+    } catch {
+      showToast(t("settings.ytdlpUpdateFailed"), "error");
+    } finally {
+      setUpdating(false);
+      void refetch();
+    }
+  };
+  const ytdlp = () => diag()?.tools.yt_dlp;
+  return (
+    <Group id="advanced" title={t("settings.section.advanced")}>
+      <Row
+        label="yt-dlp"
+        hint={
+          ytdlp()?.installed
+            ? t("settings.ytdlpVersion", { version: ytdlp()?.version ?? "?" })
+            : t("settings.ytdlpMissing")
+        }
+      >
+        <Dynamic component={slot("Button")} disabled={updating()} onClick={() => void update()}>
+          {t(ytdlp()?.installed ? "settings.update" : "settings.install")}
+        </Dynamic>
+      </Row>
+      <Row label={t("settings.diagnostics")} hint={`Sonora ${diag()?.version ?? ""}`}>
+        <Dynamic component={slot("Button")} variant="ghost" onClick={() => void refetch()}>
+          {t("settings.refresh")}
+        </Dynamic>
+      </Row>
+      <Show when={diag()}>
+        {(d) => (
+          <table data-ui="diagnostics-table">
+            <thead>
+              <tr>
+                <th scope="col">{t("settings.diag.route")}</th>
+                <th scope="col">{t("settings.diag.avg")}</th>
+                <th scope="col">{t("settings.diag.ok")}</th>
+                <th scope="col">{t("settings.diag.failed")}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <Show when={d().startup_ms != null}>
+                <tr>
+                  <th scope="row">{t("settings.diag.startup")}</th>
+                  <td>{d().startup_ms} ms</td>
+                  <td />
+                  <td />
+                </tr>
+              </Show>
+              <For each={d().routes}>
+                {(r) => (
+                  <tr data-skipped={r.skipped || undefined}>
+                    <th scope="row">{r.route}</th>
+                    <td>{r.avg_ms != null ? `${Math.round(r.avg_ms)} ms` : "–"}</td>
+                    <td>{r.successes}</td>
+                    <td>{r.failures}</td>
+                  </tr>
+                )}
+              </For>
+            </tbody>
+          </table>
+        )}
+      </Show>
+    </Group>
+  );
+}
 
 export default function SettingsView() {
-  const appearance = () => settings.value?.appearance;
-
-  const setLanguage = (language: AppearanceSettings["language"]) => {
-    const current = appearance();
-    if (current) void updateSettings({ appearance: { ...current, language } });
-  };
-
+  onMount(() => {
+    // /settings/<section> scrolls to that section.
+    const section = location.pathname.split("/")[2];
+    if (section) document.getElementById(`settings-${section}`)?.scrollIntoView();
+  });
   return (
     <section data-ui="view" data-view="settings">
       <h1 data-ui="page-title">{t("nav.settings")}</h1>
-      <label data-ui="field">
-        <span>{t("settings.language")}</span>
-        <select
-          value={appearance()?.language ?? "system"}
-          disabled={!appearance()}
-          onChange={(e) => setLanguage(e.currentTarget.value as AppearanceSettings["language"])}
-        >
-          <For each={LANGUAGES}>{(l) => <option value={l.value}>{t(l.key)}</option>}</For>
-        </select>
-      </label>
+      <Show
+        when={settings.value}
+        fallback={<Dynamic component={slot("Loading")} label={t("common.loading")} />}
+      >
+        {(s) => (
+          <div data-ui="settings">
+            <Appearance s={s()} />
+            <Playback s={s()} />
+            <Downloads s={s()} />
+            <Storage s={s()} />
+            <Region s={s()} />
+            <Shortcuts s={s()} />
+            <Advanced />
+          </div>
+        )}
+      </Show>
     </section>
   );
 }

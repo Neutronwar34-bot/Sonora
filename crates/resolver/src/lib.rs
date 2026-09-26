@@ -28,12 +28,18 @@ const PREFETCH_CONCURRENCY: usize = 2;
 pub struct AudioPrefs {
     /// F2+: prefer Opus (251) over AAC.
     pub prefer_opus: bool,
+    /// Data saver: AAC 48 kbps (itag 139) when available.
+    pub low_bitrate: bool,
 }
 
 impl AudioPrefs {
     /// Format family used as cache key.
     pub fn family(&self) -> &'static str {
-        if self.prefer_opus { "opus" } else { "m4a" }
+        match (self.prefer_opus, self.low_bitrate) {
+            (_, true) => "m4a-low",
+            (true, false) => "opus",
+            (false, false) => "m4a",
+        }
     }
 }
 

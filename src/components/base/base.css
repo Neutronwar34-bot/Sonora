@@ -785,3 +785,207 @@ button:disabled {
   background: var(--bg-elevated);
   color: var(--fg-muted);
 }
+
+/* Settings */
+[data-ui="settings"] {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--space-unit) * 8);
+  max-width: 860px;
+}
+
+[data-ui="settings-section"] {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--space-unit) * 1);
+}
+
+[data-ui="setting-row"] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(var(--space-unit) * 6);
+  padding: calc(var(--space-unit) * 3) 0;
+  border-bottom: 1px solid var(--border);
+}
+
+[data-ui="setting-text"] {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+[data-ui="setting-hint"] {
+  color: var(--fg-muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+[data-ui="setting-control"] {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--space-unit) * 2);
+  flex-shrink: 0;
+}
+
+[data-ui="setting-control"] [data-ui="input"][type="number"] {
+  width: 96px;
+}
+
+[data-ui="unit"] {
+  color: var(--fg-muted);
+  font-size: 13px;
+}
+
+[data-ui="shortcut-table"],
+[data-ui="diagnostics-table"] {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+[data-ui="shortcut-table"] th,
+[data-ui="diagnostics-table"] th,
+[data-ui="diagnostics-table"] td {
+  padding: 6px 0;
+  text-align: left;
+  font-weight: 400;
+}
+
+[data-ui="diagnostics-table"] thead th {
+  color: var(--fg-muted);
+  font-size: 12px;
+}
+
+[data-ui="shortcut-table"] td {
+  text-align: right;
+}
+
+/* Now playing */
+[data-ui="now-playing"] {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(200px, 44%) minmax(0, 1fr);
+  align-items: center;
+  gap: calc(var(--space-unit) * 10);
+  min-height: 100%;
+  isolation: isolate;
+}
+
+[data-ui="now-playing-backdrop"] {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background-size: cover;
+  background-position: center;
+  opacity: 0.35;
+  pointer-events: none;
+}
+
+[data-view="now-playing"] [data-ui="now-playing"] [data-ui="now-playing-cover"] [data-ui="cover"] {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+  border-radius: var(--radius-md);
+  box-shadow: 0 16px 48px rgb(0 0 0 / 0.45);
+}
+
+[data-ui="now-playing-info"] {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--space-unit) * 3);
+  min-width: 0;
+}
+
+[data-ui="eyebrow"] {
+  margin: 0;
+  color: var(--fg-muted);
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+[data-ui="now-playing-title"] {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: clamp(28px, 4vw, 48px);
+  line-height: 1.1;
+}
+
+[data-ui="now-playing-artists"],
+[data-ui="now-playing-album"] {
+  margin: 0;
+  color: var(--fg-muted);
+}
+
+[data-ui="now-playing-controls"] {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--space-unit) * 4);
+}
+
+[data-ui="now-playing-next"] {
+  margin: 0;
+  padding-left: 1.2em;
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--space-unit) * 2);
+}
+
+[data-ui="now-playing-next"] li {
+  display: flex;
+  flex-direction: column;
+}
+
+/* Home */
+[data-ui="quick-grid"] {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: calc(var(--space-unit) * 3);
+  margin: calc(var(--space-unit) * 4) 0 calc(var(--space-unit) * 6);
+}
+
+[data-ui="quick-tile"] {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--space-unit) * 3);
+  height: 56px;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  color: var(--fg);
+  text-decoration: none;
+  font-weight: 600;
+}
+
+[data-ui="quick-tile"]:hover {
+  background: color-mix(in srgb, var(--fg) 10%, var(--bg-elevated));
+}
+
+[data-ui="quick-tile"] img,
+[data-ui="quick-icon"] {
+  width: 56px;
+  height: 56px;
+  flex-shrink: 0;
+  object-fit: cover;
+}
+
+[data-ui="quick-icon"] {
+  display: grid;
+  place-items: center;
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+
+[data-ui="quick-title"] {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 900px) {
+  [data-ui="now-playing"] {
+    grid-template-columns: 1fr;
+  }
+}

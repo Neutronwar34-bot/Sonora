@@ -438,7 +438,7 @@ impl Player {
             .as_ref()
             .ok_or("stream resolver unavailable")?;
         let s = resolver
-            .resolve(&track.video_id, &AudioPrefs::default())
+            .resolve(&track.video_id, &self.prefs())
             .await
             .map_err(|e| e.to_string())?;
         Ok(PlayableItem {
@@ -467,6 +467,25 @@ impl Player {
 
     /// Resolves the next tracks and caches their first seconds, so pressing
     /// "next" starts without waiting for the network.
+    /// Stream preferences from the playback settings.
+    fn prefs(&self) -> AudioPrefs {
+        let saver = self
+            .app
+            .state::<crate::state::AppState>()
+            .settings
+            .lock()
+            .is_ok_and(|s| s.playback.quality == sonora_common::settings::StreamingQuality::Saver);
+        AudioPrefs {
+            prefer_opus: false,
+            low_bitrate: saver,
+        }
+    }
+
+    /// Switches the output device (`None` = system default) without stopping.
+    pub fn set_output_device(&self, id: Option<String>) {
+        self.engine.set_output_device(id);
+    }
+
     /// Offline mode: never touch the network (downloads and cache only).
     fn offline(&self) -> bool {
         self.app
@@ -493,8 +512,9 @@ impl Player {
         if ids.is_empty() {
             return;
         }
+        let prefs = self.prefs();
         tauri::async_runtime::spawn(async move {
-            resolver.prefetch(&ids, AudioPrefs::default()).await;
+            resolver.prefetch(&ids, prefs).await;
             let Some(cache) = cache else { return };
             let Ok(http) = sonora_common::http::shared() else {
                 return;
@@ -503,7 +523,7 @@ impl Player {
                 if cache.has_head(&id) {
                     continue;
                 }
-                let Ok(s) = resolver.resolve(&id, &AudioPrefs::default()).await else {
+                let Ok(s) = resolver.resolve(&id, &prefs).await else {
                     continue;
                 };
                 if let Err(e) = prefetch_head(http, &cache, &id, &s).await {

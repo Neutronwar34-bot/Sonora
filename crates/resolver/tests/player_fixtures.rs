@@ -21,8 +21,14 @@ fn client() -> PlayerClient {
     serde_json::from_value(cfg["player"][0].clone()).unwrap()
 }
 
-const AAC: AudioPrefs = AudioPrefs { prefer_opus: false };
-const OPUS: AudioPrefs = AudioPrefs { prefer_opus: true };
+const AAC: AudioPrefs = AudioPrefs {
+    prefer_opus: false,
+    low_bitrate: false,
+};
+const OPUS: AudioPrefs = AudioPrefs {
+    prefer_opus: true,
+    low_bitrate: false,
+};
 
 #[test]
 fn ok_response_yields_aac_stream() {

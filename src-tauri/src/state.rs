@@ -70,6 +70,11 @@ impl AppState {
             let mb = u64::from(settings.storage.audio_cache_limit_mb);
             c.set_limit((mb > 0).then_some(mb * 1024 * 1024));
         }
+        if let Some(images) = &self.images {
+            let mb = u64::from(settings.storage.image_cache_limit_mb);
+            // 0 = unlimited.
+            images.set_limit(if mb > 0 { mb * 1024 * 1024 } else { u64::MAX });
+        }
     }
 
     /// A receiver that tracks the database lifecycle.

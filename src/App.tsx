@@ -1,6 +1,7 @@
 import { Router, type RouteSectionProps } from "@solidjs/router";
 import { type Component, createEffect, lazy, on, onMount } from "solid-js";
 import { Dynamic } from "solid-js/web";
+import LegalNotice from "./components/LegalNotice";
 import MainNav from "./components/MainNav";
 import { ContextMenuHost, Toasts } from "./components/Overlays";
 import PlayerBar from "./components/PlayerBar";
@@ -37,6 +38,7 @@ function Layout(props: RouteSectionProps) {
       </Dynamic>
       <ContextMenuHost />
       <Shortcuts />
+      <LegalNotice />
     </>
   );
 }

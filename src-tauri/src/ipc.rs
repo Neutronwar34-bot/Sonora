@@ -5,7 +5,7 @@ use std::path::Path;
 
 use tauri_specta::{Builder, collect_commands, collect_events};
 
-use crate::commands::{app, catalog, downloads, library, player, settings, tools};
+use crate::commands::{app, catalog, downloads, library, player, settings, system, tools};
 use crate::events::{DownloadsChanged, DownloadsProgress, LibraryChanged, SettingsChanged};
 use crate::player::{PlayerStateChanged, QueueChanged};
 
@@ -84,7 +84,13 @@ pub fn builder() -> Builder<tauri::Wry> {
             downloads::dl_remove,
             downloads::dl_downloaded_ids,
             downloads::dl_folder,
-            downloads::lib_playlist_set_keep_downloaded
+            downloads::lib_playlist_set_keep_downloaded,
+            system::audio_output_devices,
+            system::cache_usage,
+            system::cache_clear,
+            system::pick_folder,
+            system::app_flag_get,
+            system::app_flag_set
         ])
         .events(collect_events![
             SettingsChanged,
