@@ -2,7 +2,9 @@
 // Updated by `player-state-changed` events and the 4 Hz position channel.
 import { createSignal } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
+import { t } from "../i18n";
 import { events, ipc, type PlayerStateView, type QueueView } from "../ipc";
+import { showToast } from "./ui";
 
 const [player, setPlayer] = createStore<{ value: PlayerStateView | null }>({ value: null });
 const [queue, setQueue] = createStore<{ value: QueueView | null }>({ value: null });
@@ -23,6 +25,7 @@ export async function loadPlayer(): Promise<void> {
     setPosition({ ms: e.payload.position_ms, durMs: e.payload.duration_ms, at: performance.now() });
   });
   await events.queueChanged.listen((e) => setQueue("value", reconcile(e.payload)));
+  await events.segmentSkipped.listen(() => showToast(t("player.segmentSkipped")));
   await ipc.playerSubscribePosition((p) =>
     setPosition({ ms: p.pos_ms, durMs: p.dur_ms, at: performance.now() }),
   );

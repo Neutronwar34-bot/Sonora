@@ -69,12 +69,18 @@ function Select<T extends string>(p: {
   );
 }
 
-function Check(p: { label: string; checked: boolean; onChange: (v: boolean) => void }) {
+function Check(p: {
+  label: string;
+  checked: boolean;
+  disabled?: boolean;
+  onChange: (v: boolean) => void;
+}) {
   return (
     <input
       type="checkbox"
       aria-label={p.label}
       checked={p.checked}
+      disabled={p.disabled}
       onChange={(e) => p.onChange(e.currentTarget.checked)}
     />
   );
@@ -231,6 +237,21 @@ function Playback(p: { s: Settings }) {
           label={t("settings.preferAudio")}
           checked={p.s.playback.prefer_audio_versions}
           onChange={(prefer_audio_versions) => patch("playback", { prefer_audio_versions })}
+        />
+      </Row>
+      <Row label={t("settings.sponsorblock")} hint={t("settings.sponsorblockHint")}>
+        <Check
+          label={t("settings.sponsorblock")}
+          checked={p.s.segments.sponsorblock}
+          onChange={(sponsorblock) => patch("segments", { sponsorblock })}
+        />
+      </Row>
+      <Row label={t("settings.skipNotice")}>
+        <Check
+          label={t("settings.skipNotice")}
+          checked={p.s.segments.notify_on_skip}
+          disabled={!p.s.segments.sponsorblock}
+          onChange={(notify_on_skip) => patch("segments", { notify_on_skip })}
         />
       </Row>
       <Row label={t("settings.streamFormat")} hint={t("settings.streamFormatHint")}>

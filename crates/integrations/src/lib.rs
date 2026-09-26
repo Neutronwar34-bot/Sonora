@@ -3,6 +3,7 @@
 //! macOS) through `souvlaki`.
 
 pub mod media;
+pub mod sponsorblock;
 
 /// Errors produced by this crate.
 #[derive(Debug, thiserror::Error)]

@@ -6,6 +6,9 @@
 //! the same ring buffer with no gap. Crossfade: during the last N seconds both
 //! decks are mixed with a constant-power (cos/sin) curve. Either way the
 //! transition is announced when the device reaches it, not when it's decoded.
+//!
+//! Skip segments (SponsorBlock): the deck fades out just before a segment,
+//! jumps over it and fades back in; the jump is announced when it's audible.
 
 use std::f32::consts::FRAC_PI_2;
 use std::sync::Arc;
@@ -20,7 +23,10 @@ use crate::loudness::soft_limit;
 use crate::output::{Output, OutputTarget, Shared};
 use crate::resample::StreamResampler;
 use crate::source::{HttpRangeSource, open_file};
-use crate::{AudioError, EngineEvent, PlayableItem, PlaybackState, Result, Source, SourceCache};
+use crate::{
+    AudioError, EngineEvent, PlayableItem, PlaybackState, Result, SkipSegment, Source,
+    SourceCache,
+};
 
 pub(crate) enum Command {
     Load {
@@ -40,6 +46,10 @@ pub(crate) enum Command {
         preamp: f32,
     },
     SetSpeed(f32),
+    SetSkips {
+        id: String,
+        skips: Vec<SkipSegment>,
+    },
     Play,
     Pause,
     Seek(Duration),
@@ -49,6 +59,10 @@ pub(crate) enum Command {
 }
 
 const POSITION_EVERY: Duration = Duration::from_millis(250);
+/// Fade around a skipped segment.
+const SKIP_FADE: Duration = Duration::from_millis(150);
+/// A segment ending this close to the end of the track cuts the track there.
+const TAIL: Duration = Duration::from_secs(1);
 /// `NearEnd` fires this long before the current track ends.
 pub(crate) const NEAR_END: Duration = Duration::from_secs(15);
 
@@ -81,6 +95,13 @@ pub(crate) struct Deck {
     scratch: Vec<f32>,
     buf: Vec<f32>,
     at: usize,
+    /// Segments to jump over, sorted; `skip_at` is the next one to consider.
+    skips: Vec<SkipSegment>,
+    skip_at: usize,
+    /// Output frames left of the fade-in after a jump.
+    fade_in: u64,
+    /// An intro skipped before the deck started (announced with the transition).
+    intro_skipped: Option<SkipSegment>,
 }
 
 impl Deck {
@@ -117,7 +138,72 @@ impl Deck {
             scratch: Vec::with_capacity(8192),
             buf: Vec::with_capacity(16_384),
             at: 0,
+            skips: Vec::new(),
+            skip_at: 0,
+            fade_in: 0,
+            intro_skipped: None,
         })
+    }
+
+    /// Track position of the next frame to be produced.
+    fn write_pos(&self) -> Duration {
+        self.start_pos
+            + Duration::from_secs_f64(self.produced as f64 * self.speed / f64::from(self.out_rate))
+    }
+
+    /// Where the track ends for us: its duration, or the start of a segment
+    /// that runs to the end (an outro).
+    fn end(&self) -> Option<Duration> {
+        let d = self.duration?;
+        let cut = self
+            .skips
+            .last()
+            .filter(|s| s.end + TAIL >= d)
+            .map_or(d, |s| s.start);
+        Some(cut.min(d))
+    }
+
+    fn is_tail(&self, s: &SkipSegment) -> bool {
+        self.duration.is_some_and(|d| s.end + TAIL >= d)
+    }
+
+    fn set_skips(&mut self, skips: Vec<SkipSegment>) {
+        self.skips = skips;
+        let pos = self.write_pos();
+        self.skip_at = self.skips.iter().take_while(|s| s.end <= pos).count();
+    }
+
+    /// Output frames until the next segment starts (0 = inside it now).
+    fn frames_to_skip(&self) -> Option<u64> {
+        let s = self.skips.get(self.skip_at)?;
+        let ahead = s.start.saturating_sub(self.write_pos());
+        Some((ahead.as_secs_f64() * f64::from(self.out_rate) / self.speed) as u64)
+    }
+
+    /// Fade-out before the next segment and fade-in after a jump, applied to
+    /// the `n` samples about to be written.
+    fn apply_skip_fades(&mut self, n: usize, to_skip: Option<u64>) {
+        let ch = self.out_channels;
+        let fade = (SKIP_FADE.as_secs_f64() * f64::from(self.out_rate)) as u64;
+        let frames = &mut self.buf[self.at..self.at + n];
+        for (f, frame) in frames.chunks_mut(ch).enumerate() {
+            let f = f as u64;
+            let mut g = 1.0f32;
+            if let Some(to) = to_skip
+                && to.saturating_sub(f) < fade
+            {
+                g *= to.saturating_sub(f) as f32 / fade as f32;
+            }
+            if self.fade_in > f {
+                g *= 1.0 - (self.fade_in - f - 1) as f32 / fade as f32;
+            }
+            if g < 1.0 {
+                for s in frame {
+                    *s *= g;
+                }
+            }
+        }
+        self.fade_in = self.fade_in.saturating_sub((n / ch) as u64);
     }
 
     fn available(&self) -> usize {
@@ -130,7 +216,7 @@ impl Deck {
 
     /// Output frames left until the end of the track, if its duration is known.
     fn remaining_frames(&self, rate: u32) -> Option<u64> {
-        let d = self.duration?.checked_sub(self.start_pos)?;
+        let d = self.end()?.checked_sub(self.start_pos)?;
         let total = (d.as_secs_f64() * f64::from(rate) / self.speed) as u64;
         Some(total.saturating_sub(self.produced))
     }
@@ -213,8 +299,18 @@ impl Deck {
         self.eof = false;
         self.start_pos = at;
         self.produced = 0;
+        self.fade_in = 0;
+        self.skip_at = self.skips.iter().take_while(|s| s.end <= at).count();
         Ok(at)
     }
+}
+
+/// Something that happens when the device reaches a frame: a jump over a
+/// segment (new clock for the audible track) and its event.
+struct Scheduled {
+    at: u64,
+    timing: Option<Timing>,
+    event: EngineEvent,
 }
 
 /// What the listener hears: the position clock of the audible track.
@@ -265,6 +361,9 @@ pub(crate) struct Engine {
     /// which it becomes audible, timing of the new track).
     pending: Option<(u64, Timing)>,
     near_end_sent: bool,
+    scheduled: Vec<Scheduled>,
+    /// Skip segments that arrived before their deck was opened.
+    early_skips: Vec<(String, Vec<SkipSegment>)>,
     mix: Vec<f32>,
     eq: crate::eq::Equalizer,
     speed: f64,
@@ -294,6 +393,8 @@ impl Engine {
             playing: None,
             pending: None,
             near_end_sent: false,
+            scheduled: Vec::new(),
+            early_skips: Vec::new(),
             mix: Vec::with_capacity(8192),
             eq: crate::eq::Equalizer::new(48_000, 2),
             speed: 1.0,
@@ -414,6 +515,7 @@ impl Engine {
                 preamp,
             } => self.eq.set(enabled, bands, preamp),
             Command::SetSpeed(speed) => self.set_speed(f64::from(speed.clamp(0.5, 2.0))),
+            Command::SetSkips { id, skips } => self.set_skips(id, skips),
             Command::Play => {
                 if self.deck.is_some() {
                     self.shared.running.store(true, Ordering::Relaxed);
@@ -529,8 +631,12 @@ impl Engine {
         self.clear_next();
         self.pending = None;
         self.playing = None;
+        self.scheduled.clear();
 
-        let deck = self.open_deck(&item, start)?;
+        let mut deck = self.open_deck(&item, start)?;
+        if let Some(skips) = self.take_early_skips(&deck.id) {
+            deck.set_skips(skips);
+        }
         self.eq.reset();
         self.playing = Some(Timing {
             id: deck.id.clone(),
@@ -600,10 +706,63 @@ impl Engine {
                     fade_frames = self.fade_frames,
                     "next deck ready"
                 );
+                let mut deck = deck;
+                if let Some(skips) = self.take_early_skips(&deck.id) {
+                    deck.set_skips(skips);
+                    Self::skip_intro(&mut deck);
+                }
                 self.next = Some(deck);
             }
             // The track will just end; the player loads the next one normally.
             Err(e) => tracing::warn!(id = op.id, "cannot preload next track: {e}"),
+        }
+    }
+
+    fn take_early_skips(&mut self, id: &str) -> Option<Vec<SkipSegment>> {
+        let i = self.early_skips.iter().position(|(k, _)| k == id)?;
+        Some(self.early_skips.remove(i).1)
+    }
+
+    fn set_skips(&mut self, id: String, mut skips: Vec<SkipSegment>) {
+        skips.retain(|s| s.end > s.start);
+        skips.sort_by_key(|s| s.start);
+        let mut applied = false;
+        if let Some(d) = self.deck.as_mut().filter(|d| d.id == id) {
+            d.set_skips(skips.clone());
+            applied = true;
+        }
+        let transition_written = self.pending.is_some() || self.fading.is_some();
+        if let Some(n) = self.next.as_mut().filter(|n| n.id == id) {
+            n.set_skips(skips.clone());
+            if !transition_written {
+                Self::skip_intro(n);
+            }
+            applied = true;
+        }
+        if !applied {
+            self.early_skips.retain(|(k, _)| *k != id);
+            self.early_skips.push((id, skips));
+            if self.early_skips.len() > 4 {
+                self.early_skips.remove(0);
+            }
+        }
+    }
+
+    /// A preloaded deck that starts inside a segment jumps before it's heard,
+    /// so a crossfade doesn't bring the intro in.
+    fn skip_intro(deck: &mut Deck) {
+        if deck.produced > 0 || deck.frames_to_skip() != Some(0) {
+            return;
+        }
+        let Some(s) = deck.skips.get(deck.skip_at).cloned() else {
+            return;
+        };
+        if deck.is_tail(&s) {
+            return;
+        }
+        match deck.seek(s.end) {
+            Ok(_) => deck.intro_skipped = Some(s),
+            Err(e) => tracing::warn!(id = deck.id, "cannot skip intro: {e}"),
         }
     }
 
@@ -641,6 +800,7 @@ impl Engine {
         self.fading = None;
         self.opening = None;
         self.near_end_sent = false;
+        self.scheduled.clear();
         let Some(d) = &mut self.deck else {
             return Ok(());
         };
@@ -696,15 +856,28 @@ impl Engine {
         self.fading = None;
         self.pending = None;
         self.playing = None;
+        self.scheduled.clear();
         self.set_state(PlaybackState::Stopped);
     }
 
     /// Schedules the switch to the next deck at the current write position.
     fn schedule_transition(&mut self) {
-        let (Some(out), Some(next)) = (&self.output, &self.next) else {
+        let (Some(out), Some(next)) = (&self.output, &mut self.next) else {
             return;
         };
-        let at = self.frames_played() + out.queued_frames() as u64;
+        let at = self.shared.frames_played.load(Ordering::Relaxed) + out.queued_frames() as u64;
+        if let Some(s) = next.intro_skipped.take() {
+            self.scheduled.push(Scheduled {
+                at,
+                timing: None,
+                event: EngineEvent::SegmentSkipped {
+                    track_id: next.id.clone(),
+                    category: s.category,
+                    from_ms: s.start.as_millis() as u64,
+                    to_ms: s.end.as_millis() as u64,
+                },
+            });
+        }
         self.pending = Some((
             at,
             Timing {
@@ -828,8 +1001,49 @@ impl Engine {
                 continue;
             }
 
+            let to_skip = deck.frames_to_skip();
+            if to_skip == Some(0)
+                && let Some(s) = deck.skips.get(deck.skip_at).cloned()
+            {
+                // Reached a segment: jump over it (or end here if it's an outro).
+                deck.skip_at += 1;
+                let at = self.shared.frames_played.load(Ordering::Relaxed)
+                    + out.queued_frames() as u64;
+                let timing = if deck.is_tail(&s) {
+                    deck.buf.clear();
+                    deck.at = 0;
+                    deck.eof = true;
+                    None
+                } else {
+                    let landed = deck.seek(s.end)?;
+                    deck.fade_in = (SKIP_FADE.as_secs_f64() * f64::from(rate)) as u64;
+                    Some(Timing {
+                        id: deck.id.clone(),
+                        base_pos: landed,
+                        base_frames: at,
+                        duration: deck.duration,
+                        speed: deck.speed,
+                    })
+                };
+                self.scheduled.push(Scheduled {
+                    at,
+                    timing,
+                    event: EngineEvent::SegmentSkipped {
+                        track_id: deck.id.clone(),
+                        category: s.category,
+                        from_ms: s.start.as_millis() as u64,
+                        to_ms: s.end.as_millis() as u64,
+                    },
+                });
+                continue;
+            }
+
             if deck.available() > 0 {
-                let n = free.min(deck.available()) / ch * ch;
+                let mut n = free.min(deck.available()) / ch * ch;
+                if let Some(to) = to_skip {
+                    n = n.min(to as usize * ch);
+                }
+                deck.apply_skip_fades(n, to_skip);
                 // n ≤ free slots, so everything processed here is written.
                 self.eq.process(&mut deck.buf[deck.at..deck.at + n]);
                 let written = Self::push(out, &deck.buf[deck.at..deck.at + n]) / ch * ch;
@@ -909,6 +1123,19 @@ impl Engine {
                 to: timing.id.clone(),
             });
             self.emit(EngineEvent::TrackStarted(timing.id));
+            self.report_position(true);
+        }
+
+        // Jumps over skipped segments that have reached the speakers.
+        let now = self.frames_played();
+        while let Some(i) = self.scheduled.iter().position(|s| now >= s.at) {
+            let s = self.scheduled.remove(i);
+            if let Some(t) = s.timing
+                && self.playing.as_ref().is_some_and(|p| p.id == t.id)
+            {
+                self.playing = Some(t);
+            }
+            self.emit(s.event);
             self.report_position(true);
         }
 

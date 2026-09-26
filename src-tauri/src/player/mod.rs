@@ -8,7 +8,8 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use sonora_audio::{
-    AudioEngine, EngineConfig, EngineEvent, PlayableItem, PlaybackState, Source, SourceCache,
+    AudioEngine, EngineConfig, EngineEvent, PlayableItem, PlaybackState, SkipSegment, Source,
+    SourceCache,
 };
 use sonora_cache::AudioCache;
 use sonora_common::Track;
@@ -84,6 +85,18 @@ pub struct PlayerStateChanged(pub PlayerStateView);
 /// Emitted when the queue changes (Rust → UI only).
 #[derive(Debug, Clone, Serialize, Type, tauri_specta::Event)]
 pub struct QueueChanged(pub QueueView);
+
+/// A non-music part of a video was skipped (only when the user wants to know).
+#[derive(Debug, Clone, Serialize, Type, tauri_specta::Event)]
+pub struct SegmentSkipped {
+    pub track_id: String,
+    pub category: String,
+    pub from_ms: u64,
+    pub to_ms: u64,
+}
+
+/// SponsorBlock answers are cached this long.
+const SEGMENTS_TTL: i64 = 7 * 24 * 3600;
 
 /// Lets the engine read cached heads and store completed streams.
 struct EngineCache(Arc<AudioCache>);
@@ -369,6 +382,30 @@ impl Player {
             }
             EngineEvent::NearEnd(id) => self.preload_next(&id),
             EngineEvent::Transition { to, .. } => self.on_transition(&to),
+            EngineEvent::SegmentSkipped {
+                track_id,
+                category,
+                from_ms,
+                to_ms,
+            } => {
+                let notify = self
+                    .app
+                    .state::<crate::state::AppState>()
+                    .settings
+                    .lock()
+                    .is_ok_and(|s| s.segments.notify_on_skip);
+                if notify {
+                    let ev = SegmentSkipped {
+                        track_id,
+                        category,
+                        from_ms,
+                        to_ms,
+                    };
+                    if let Err(e) = ev.emit(&self.app) {
+                        tracing::debug!("cannot emit segment skipped: {e}");
+                    }
+                }
+            }
             EngineEvent::Error {
                 message,
                 recoverable,
@@ -426,6 +463,7 @@ impl Player {
         };
         self.emit_state();
         self.emit_queue();
+        self.send_skips(entry.track.clone());
         let this = self.clone();
         tauri::async_runtime::spawn(async move {
             let item = match this.playable(&entry.track).await {
@@ -714,6 +752,72 @@ impl Player {
         });
     }
 
+    /// Fetches the SponsorBlock segments of `track` and hands them to the engine.
+    fn send_skips(self: &Arc<Self>, track: Track) {
+        let this = self.clone();
+        tauri::async_runtime::spawn(async move {
+            if let Some(skips) = this.skip_segments(&track).await {
+                this.engine.set_skips(track.video_id, skips);
+            }
+        });
+    }
+
+    /// Non-music parts of a music video (docs/specs/integrations.md). Only for
+    /// videos that play as themselves (not replaced by their audio version).
+    async fn skip_segments(&self, track: &Track) -> Option<Vec<SkipSegment>> {
+        use sonora_common::TrackKind;
+        use sonora_common::cache::KvCache;
+        use sonora_integrations::sponsorblock::{self, Segment};
+        if track.kind != TrackKind::Video {
+            return None;
+        }
+        let seg = self
+            .app
+            .state::<crate::state::AppState>()
+            .settings
+            .lock()
+            .ok()
+            .map(|s| s.segments.clone())?;
+        if !seg.sponsorblock || seg.categories.is_empty() || self.offline() {
+            return None;
+        }
+        if self.audio_version_of(track).await.is_some() {
+            return None;
+        }
+        let key = format!("sponsorblock:{}", track.video_id);
+        let cache = self
+            .database()
+            .map(sonora_library::api_cache::ApiCache::new);
+        let cached = cache
+            .as_ref()
+            .and_then(|c| c.get(&key))
+            .and_then(|e| serde_json::from_slice::<Vec<Segment>>(&e.value).ok());
+        let segments = match cached {
+            Some(s) => s,
+            None => {
+                let http = sonora_common::http::shared().ok()?;
+                let s = sponsorblock::fetch(http, &track.video_id, &seg.categories)
+                    .await
+                    .inspect_err(|e| tracing::debug!(id = track.video_id, "{e}"))
+                    .ok()?;
+                if let (Some(c), Ok(bytes)) = (&cache, serde_json::to_vec(&s)) {
+                    c.put(&key, bytes, SEGMENTS_TTL);
+                }
+                s
+            }
+        };
+        let skips: Vec<SkipSegment> = segments
+            .into_iter()
+            .filter(|s| seg.categories.contains(&s.category))
+            .map(|s| SkipSegment {
+                start: Duration::from_millis(s.start_ms),
+                end: Duration::from_millis(s.end_ms),
+                category: s.category,
+            })
+            .collect();
+        (!skips.is_empty()).then_some(skips)
+    }
+
     fn autoplay_enabled(&self) -> bool {
         self.app
             .state::<crate::state::AppState>()
@@ -897,6 +1001,9 @@ impl Player {
             let Ok(item) = this.playable(&next.track).await else {
                 return; // it will be loaded normally when the current one ends
             };
+            if let Some(skips) = this.skip_segments(&next.track).await {
+                this.engine.set_skips(next.track.video_id.clone(), skips);
+            }
             let mut i = lock(&this.inner);
             if i.token != token || i.queue.peek_auto_next().as_ref() != Some(&next) {
                 return; // the user moved on or the queue changed meanwhile

@@ -166,6 +166,7 @@ export const events = {
 	libraryChanged: makeEvent<LibraryChanged>("library-changed"),
 	playerStateChanged: makeEvent<PlayerStateChanged>("player-state-changed"),
 	queueChanged: makeEvent<QueueChanged>("queue-changed"),
+	segmentSkipped: makeEvent<SegmentSkipped>("segment-skipped"),
 	settingsChanged: makeEvent<SettingsChanged>("settings-changed"),
 };
 
@@ -544,6 +545,14 @@ export type SegmentSettings = {
 	sponsorblock: boolean,
 	categories: string[],
 	notify_on_skip: boolean,
+};
+
+/**  A non-music part of a video was skipped (only when the user wants to know). */
+export type SegmentSkipped = {
+	track_id: string,
+	category: string,
+	from_ms: number,
+	to_ms: number,
 };
 
 export type Settings = {

@@ -112,6 +112,11 @@ const en: Messages = {
   "errors.loadMessage": "Couldn't reach YouTube Music. Check your network and try again.",
   "errors.radioFailed": "Couldn't start the radio.",
   "common.retry": "Retry",
+  "settings.sponsorblock": "Skip non-music parts",
+  "settings.sponsorblockHint":
+    "In music videos, skip talking intros and outros marked by the community (SponsorBlock).",
+  "settings.skipNotice": "Tell me when skipping",
+  "player.segmentSkipped": "Skipped a non-music part",
   "settings.autoplay": "Autoplay",
   "settings.autoplayHint": "When the queue ends, keep going with a radio of the last song.",
   "settings.preferAudio": "Prefer audio versions",

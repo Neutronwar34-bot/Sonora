@@ -42,6 +42,15 @@ impl AudioError {
     }
 }
 
+/// A part of a track to jump over (SponsorBlock). A segment that reaches
+/// the end of the track ends it there.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SkipSegment {
+    pub start: Duration,
+    pub end: Duration,
+    pub category: String,
+}
+
 /// Kept for symmetry with the other crates.
 pub type Error = AudioError;
 pub type Result<T> = std::result::Result<T, AudioError>;
@@ -95,6 +104,13 @@ pub enum EngineEvent {
     Transition {
         from: String,
         to: String,
+    },
+    /// A skip segment was jumped over, when the jump became audible.
+    SegmentSkipped {
+        track_id: String,
+        category: String,
+        from_ms: u64,
+        to_ms: u64,
     },
     /// `recoverable`: the source failed (e.g. expired URL); re-resolve and reload.
     Error {
@@ -205,6 +221,15 @@ impl AudioEngine {
     /// Playback speed 0.5–2.0 by resampling (pitch follows).
     pub fn set_speed(&self, speed: f32) {
         self.send(Command::SetSpeed(speed));
+    }
+
+    /// Segments of track `id` to jump over; replaces earlier ones. May arrive
+    /// before the track is loaded or preloaded.
+    pub fn set_skips(&self, id: impl Into<String>, skips: Vec<SkipSegment>) {
+        self.send(Command::SetSkips {
+            id: id.into(),
+            skips,
+        });
     }
 
     pub fn play(&self) {
@@ -446,6 +471,51 @@ mod tests {
         let first = all.iter().position(|s| *s != 0.0).unwrap();
         let last = all.iter().rposition(|s| *s != 0.0).unwrap();
         (all[first..=last].to_vec(), events)
+    }
+
+    #[test]
+    fn skip_segments_are_jumped_with_a_fade() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = dc_wav(dir.path(), "a.wav", 3.0, 8_000);
+        let (eng, rx, sink) = capture_engine();
+        let seg = |s: f64, e: f64| SkipSegment {
+            start: Duration::from_secs_f64(s),
+            end: Duration::from_secs_f64(e),
+            category: "music_offtopic".into(),
+        };
+        // Arrives before the load; the last one is an outro (cuts the track).
+        eng.set_skips("a", vec![seg(1.0, 1.8), seg(2.5, 3.0)]);
+        eng.load(file_item("a", a), Duration::ZERO, true);
+        let events = next_matching(
+            &rx,
+            Duration::from_secs(10),
+            |e| matches!(e, EngineEvent::TrackEnded(id) if id == "a"),
+        );
+        std::thread::sleep(Duration::from_millis(50));
+        let all = sink.lock().unwrap().clone();
+        let first = all.iter().position(|s| *s != 0.0).unwrap();
+        let last = all.iter().rposition(|s| *s != 0.0).unwrap();
+        let audible = &all[first..=last];
+        // 1.0 s + 0.7 s heard, no silence at the jump.
+        let secs = audible.len() as f64 / 2.0 / 48_000.0;
+        assert!((secs - 1.7).abs() < 0.02, "{secs} s {events:?}");
+        assert!(audible.iter().all(|s| *s != 0.0));
+        // Faded to near silence right before the jump, full level in between.
+        let jump = 48_000 * 2;
+        assert!(audible[jump - 2].abs() < 0.01, "{}", audible[jump - 2]);
+        assert!(audible[jump / 2] > 0.2);
+        let skipped: Vec<_> = events
+            .iter()
+            .filter_map(|e| match e {
+                EngineEvent::SegmentSkipped { from_ms, to_ms, .. } => Some((*from_ms, *to_ms)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(skipped, [(1000, 1800), (2500, 3000)]);
+        // Positions after the jump continue from the segment's end.
+        assert!(events.iter().any(
+            |e| matches!(e, EngineEvent::Position { pos_ms, .. } if (1800..2500).contains(pos_ms))
+        ));
     }
 
     #[test]

@@ -10,6 +10,10 @@ souvlaki = "0.8"
 sonora-common.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
+sha2 = "0.10"
+serde_json.workspace = true
+serde = { workspace = true, features = ["derive"] }
+reqwest.workspace = true
 
 [lints]
 workspace = true

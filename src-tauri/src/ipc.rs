@@ -7,7 +7,7 @@ use tauri_specta::{Builder, collect_commands, collect_events};
 
 use crate::commands::{app, catalog, downloads, library, player, settings, system, tools};
 use crate::events::{DownloadsChanged, DownloadsProgress, LibraryChanged, SettingsChanged};
-use crate::player::{PlayerStateChanged, QueueChanged};
+use crate::player::{PlayerStateChanged, QueueChanged, SegmentSkipped};
 
 /// Bindings file, relative to the `src-tauri` crate root.
 pub const BINDINGS_PATH: &str = "../src/ipc/bindings.ts";
@@ -97,6 +97,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             SettingsChanged,
             PlayerStateChanged,
             QueueChanged,
+            SegmentSkipped,
             LibraryChanged,
             DownloadsChanged,
             DownloadsProgress

@@ -111,6 +111,11 @@ const es = {
   "errors.loadMessage": "Sin conexión con YouTube Music. Revisa tu red e inténtalo de nuevo.",
   "errors.radioFailed": "No se pudo iniciar la radio.",
   "common.retry": "Reintentar",
+  "settings.sponsorblock": "Saltar partes sin música",
+  "settings.sponsorblockHint":
+    "En videoclips, salta intros y finales hablados marcados por la comunidad (SponsorBlock).",
+  "settings.skipNotice": "Avisar al saltar",
+  "player.segmentSkipped": "Parte sin música saltada",
   "settings.autoplay": "Reproducción automática",
   "settings.autoplayHint": "Al acabarse la cola, sigue con una radio de la última canción.",
   "settings.preferAudio": "Preferir versiones de audio",
