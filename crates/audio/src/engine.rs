@@ -24,8 +24,7 @@ use crate::output::{Output, OutputTarget, Shared};
 use crate::resample::StreamResampler;
 use crate::source::{HttpRangeSource, open_file};
 use crate::{
-    AudioError, EngineEvent, PlayableItem, PlaybackState, Result, SkipSegment, Source,
-    SourceCache,
+    AudioError, EngineEvent, PlayableItem, PlaybackState, Result, SkipSegment, Source, SourceCache,
 };
 
 pub(crate) enum Command {
@@ -1007,8 +1006,8 @@ impl Engine {
             {
                 // Reached a segment: jump over it (or end here if it's an outro).
                 deck.skip_at += 1;
-                let at = self.shared.frames_played.load(Ordering::Relaxed)
-                    + out.queued_frames() as u64;
+                let at =
+                    self.shared.frames_played.load(Ordering::Relaxed) + out.queued_frames() as u64;
                 let timing = if deck.is_tail(&s) {
                     deck.buf.clear();
                     deck.at = 0;

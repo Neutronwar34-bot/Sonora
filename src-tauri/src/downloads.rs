@@ -13,7 +13,7 @@ use sonora_common::paths::AppPaths;
 use sonora_common::settings::Settings;
 use sonora_common::stream::Codec;
 use sonora_downloads::paths::{Placement, destination, unique};
-use sonora_downloads::tag::{TagInfo, write_tags};
+use sonora_downloads::tag::{TagInfo, write_lyrics, write_tags};
 use sonora_downloads::{Error as DlError, fetch};
 use sonora_library::Database;
 use sonora_library::downloads::{self as queue, DownloadJob};
@@ -188,6 +188,37 @@ impl Downloader {
         }
     }
 
+    /// Lyrics for a finished download, as the settings say: embedded as
+    /// plain text and/or saved as `.lrc` next to the file (synced only).
+    async fn attach_lyrics(&self, track: &sonora_common::Track, file: &Path) {
+        let s = self.settings().downloads;
+        if !s.embed_lyrics && !s.save_lrc {
+            return;
+        }
+        let lyrics = match crate::lyrics::get(&self.app.state::<AppState>(), track).await {
+            Ok(Some(l)) if !l.lines.is_empty() => l,
+            Ok(_) => return,
+            Err(e) => {
+                tracing::debug!(track = track.video_id, "no lyrics for download: {e}");
+                return;
+            }
+        };
+        if s.save_lrc
+            && let Some(lrc) = lyrics.to_lrc()
+            && let Err(e) = std::fs::write(file.with_extension("lrc"), lrc)
+        {
+            tracing::warn!(track = track.video_id, "cannot save .lrc: {e}");
+        }
+        if s.embed_lyrics {
+            let (file, text) = (file.to_owned(), lyrics.plain_text());
+            let written =
+                tauri::async_runtime::spawn_blocking(move || write_lyrics(&file, &text)).await;
+            if let Ok(Err(e)) = written {
+                tracing::warn!(track = track.video_id, "cannot embed lyrics: {e}");
+            }
+        }
+    }
+
     fn spawn_job(self: &Arc<Self>, db: Arc<Database>, job: DownloadJob) {
         let cancel = Arc::new(AtomicBool::new(false));
         lock(&self.active).insert(job.id, cancel.clone());
@@ -206,6 +237,11 @@ impl Downloader {
                     if let Err(e) = db.write(move |c| queue::complete(c, id, &tid, &path)).await {
                         tracing::warn!(id, "cannot record finished download: {e}");
                     }
+                    let lyrics_for = this.clone();
+                    let (track, lyrics_file) = (job.track.clone(), file.clone());
+                    tauri::async_runtime::spawn(async move {
+                        lyrics_for.attach_lyrics(&track, &lyrics_file).await;
+                    });
                     // EBU R128 loudness for normalization, in the background.
                     let (db2, tid) = (db.clone(), track_id.clone());
                     tauri::async_runtime::spawn_blocking(move || {

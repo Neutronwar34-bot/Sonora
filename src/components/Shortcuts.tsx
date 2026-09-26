@@ -55,6 +55,8 @@ export default function Shortcuts() {
         return void queueMicrotask(() => window.dispatchEvent(new Event(FOCUS_SEARCH_EVENT)));
       case "queue":
         return togglePanel("queue");
+      case "lyrics":
+        return togglePanel("lyrics");
       case "nowPlaying":
         return navigate("/now-playing");
       case "back":

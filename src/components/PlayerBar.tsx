@@ -171,6 +171,16 @@ export default function PlayerBar() {
         <button
           type="button"
           data-ui="icon-button"
+          aria-pressed={rightPanel() === "lyrics"}
+          aria-label={t("lyrics.title")}
+          title={t("lyrics.title")}
+          onClick={() => togglePanel("lyrics")}
+        >
+          <Icon name="lyrics" />
+        </button>
+        <button
+          type="button"
+          data-ui="icon-button"
           aria-pressed={rightPanel() === "queue"}
           aria-label={t("queue.title")}
           onClick={() => togglePanel("queue")}

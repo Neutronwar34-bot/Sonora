@@ -23,6 +23,27 @@ pub struct WatchPlaylist {
     pub related_id: Option<String>,
 }
 
+/// Lyrics from the lyrics tab (plain text; YouTube Music rarely syncs them here).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct YtLyrics {
+    pub text: String,
+    /// Provider credit, e.g. "Source: LyricFind".
+    pub source: Option<String>,
+}
+
+/// Parses the `browse` response of a lyrics tab.
+pub fn parse_lyrics(json: &Value) -> Option<YtLyrics> {
+    let shelf = find_key(json, "musicDescriptionShelfRenderer")?;
+    let text = runs_text(shelf.get("description"))?.replace("\r\n", "\n");
+    if text.trim().is_empty() {
+        return None;
+    }
+    Some(YtLyrics {
+        text,
+        source: runs_text(shelf.get("footer")),
+    })
+}
+
 fn panel_video(v: &Value) -> Option<Track> {
     let watch = nav!(v, "navigationEndpoint", "watchEndpoint");
     let video_id = v

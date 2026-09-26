@@ -8,7 +8,7 @@ use sonora_common::{AlbumKind, TrackKind};
 use sonora_ytm::browse::{
     parse_album, parse_artist, parse_discography, parse_playlist, parse_playlist_continuation,
 };
-use sonora_ytm::watch::parse_watch;
+use sonora_ytm::watch::{parse_lyrics, parse_watch};
 
 fn fixture(name: &str) -> Value {
     let path = format!(
@@ -17,6 +17,16 @@ fn fixture(name: &str) -> Value {
     );
     let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
     serde_json::from_str(&text).unwrap()
+}
+
+#[test]
+fn lyrics_tab() {
+    let l = parse_lyrics(&fixture("lyrics")).unwrap();
+    assert!(l.text.starts_with("Yeh, yeh"), "{}", &l.text[..40]);
+    assert!(!l.text.contains('\r'));
+    assert!(l.text.lines().count() > 40);
+    assert!(l.source.as_deref().is_some_and(|s| s.contains("LyricFind")));
+    assert_eq!(parse_lyrics(&serde_json::json!({})), None);
 }
 
 #[test]

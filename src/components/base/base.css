@@ -1432,3 +1432,91 @@ button:disabled {
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
+
+/* Lyrics */
+[data-ui="lyrics-panel"] {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--space-unit) * 3);
+  height: 100%;
+  min-height: 0;
+}
+
+[data-ui="lyrics"] {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 0 0 40%;
+  overflow-y: auto;
+  list-style: none;
+  font-size: 18px;
+  line-height: 1.45;
+  mask-image: linear-gradient(transparent, #000 8%, #000 88%, transparent);
+}
+
+[data-ui="lyric-line"] {
+  padding: calc(var(--space-unit) * 1) 0;
+  color: var(--fg);
+}
+
+[data-ui="lyrics"][data-synced] [data-ui="lyric-line"] {
+  color: var(--fg-muted);
+  font-weight: 600;
+  transition: color 0.2s;
+}
+
+[data-ui="lyrics"][data-synced] [data-ui="lyric-line"][data-state="past"] {
+  color: color-mix(in srgb, var(--fg-muted) 70%, transparent);
+}
+
+[data-ui="lyrics"][data-synced] [data-ui="lyric-line"][data-state="active"] {
+  color: var(--fg);
+}
+
+[data-ui="lyric-line"] button {
+  all: unset;
+  cursor: pointer;
+  border-radius: var(--radius-sm);
+}
+
+[data-ui="lyric-line"] button:hover {
+  text-decoration: underline;
+}
+
+[data-ui="lyric-line"] button:focus-visible {
+  outline: 2px solid var(--focus-ring);
+}
+
+[data-ui="lyrics-footer"] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(var(--space-unit) * 2);
+  font-size: 12px;
+  color: var(--fg-muted);
+}
+
+[data-ui="lyrics-offset"] {
+  display: flex;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  align-items: center;
+  gap: calc(var(--space-unit) * 2);
+}
+
+[data-ui="lyrics-offset"] output {
+  min-width: 5ch;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+[data-ui="lyrics-message"] {
+  color: var(--fg-muted);
+}
+
+[data-ui="now-playing-lyrics"] {
+  height: min(40vh, 420px);
+}

@@ -17,6 +17,8 @@ export type {
   EqualizerSettings,
   LibraryChanged,
   LibraryScope,
+  LyricLineView,
+  LyricsView,
   NewDownload,
   PlaybackState,
   PlayContext,
@@ -169,6 +171,9 @@ export const ipc = {
   playerSetShuffle: (on: boolean) => commands.playerSetShuffle(on),
   playerSetRepeat: (...a: Args<typeof commands.playerSetRepeat>) => commands.playerSetRepeat(...a),
   playerState: () => commands.playerState(),
+  lyricsGet: (...a: Args<typeof commands.lyricsGet>) => call(commands.lyricsGet(...a)),
+  lyricsSetOffset: (trackId: string, offsetMs: number) =>
+    call(commands.lyricsSetOffset(trackId, Math.round(offsetMs))),
   playerSetSleepTimer: (minutes: number | null, endOfTrack: boolean) =>
     commands.playerSetSleepTimer(minutes, endOfTrack),
   /** Opens the 4 Hz position stream; `onPosition` runs for every update. */

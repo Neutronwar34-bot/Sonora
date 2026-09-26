@@ -1,7 +1,8 @@
-//! Integrations (see `docs/specs/integrations.md`). Phase 1: the operating
-//! system's media session (SMTC on Windows, MPRIS on Linux, Now Playing on
-//! macOS) through `souvlaki`.
+//! Integrations (see `docs/specs/integrations.md`): the operating system's
+//! media session (SMTC on Windows, MPRIS on Linux, Now Playing on macOS)
+//! through `souvlaki`, SponsorBlock and lyrics.
 
+pub mod lyrics;
 pub mod media;
 pub mod sponsorblock;
 
@@ -12,6 +13,8 @@ pub enum Error {
     Common(#[from] sonora_common::Error),
     #[error("media controls: {0}")]
     Media(String),
+    #[error("network: {0}")]
+    Http(String),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;

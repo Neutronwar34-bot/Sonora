@@ -1,6 +1,6 @@
 // Base slot implementations (see src/themes/contracts.ts). They only use theme
 // tokens, so a theme that defines tokens alone is fully functional.
-import { createEffect, createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
 import { t } from "../../i18n";
 import { EQ_FREQUENCIES } from "../../lib/eqPresets";
 import { artistNames, formatDuration } from "../../lib/format";
@@ -480,6 +480,63 @@ function EmptyState(p: SlotProps["EmptyState"]) {
   );
 }
 
+function LyricsView(p: SlotProps["LyricsView"]) {
+  let list!: HTMLOListElement;
+  // Wheel or touch scrolling pauses following the song for a few seconds.
+  let manualUntil = 0;
+  const hold = () => {
+    manualUntil = performance.now() + 4000;
+  };
+  createEffect(
+    on(
+      () => p.lines,
+      () => list.scrollTo({ top: 0 }),
+      { defer: true },
+    ),
+  );
+  createEffect(
+    on(
+      () => p.activeIndex,
+      (i) => {
+        if (i < 0 || performance.now() < manualUntil) return;
+        const el = list.children[i] as HTMLElement | undefined;
+        if (!el) return;
+        const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+        list.scrollTo({
+          top: el.offsetTop - list.clientHeight / 2 + el.offsetHeight / 2,
+          behavior: reduce ? "auto" : "smooth",
+        });
+      },
+    ),
+  );
+  const synced = () => p.lines.some((l) => l.timeMs != null);
+  return (
+    <ol
+      data-ui="lyrics"
+      data-synced={synced() || undefined}
+      ref={list}
+      onWheel={hold}
+      onTouchMove={hold}
+    >
+      <For each={p.lines}>
+        {(line, i) => (
+          <li
+            data-ui="lyric-line"
+            data-state={i() === p.activeIndex ? "active" : i() < p.activeIndex ? "past" : undefined}
+            aria-current={i() === p.activeIndex ? "true" : undefined}
+          >
+            <Show when={line.timeMs != null} fallback={line.text || "\u00a0"}>
+              <button type="button" onClick={() => p.onSeek(line.timeMs ?? 0)}>
+                {line.text || "♪"}
+              </button>
+            </Show>
+          </li>
+        )}
+      </For>
+    </ol>
+  );
+}
+
 function Loading(p: SlotProps["Loading"]) {
   return (
     <div data-ui="loading" role="status" aria-live="polite">
@@ -579,6 +636,7 @@ export const baseSlots: Partial<SlotComponents> = {
   Dialog,
   Input,
   EqualizerPanel,
+  LyricsView,
   ContextMenu,
   Tabs,
   EmptyState,

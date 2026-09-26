@@ -4,6 +4,7 @@ mod downloads;
 mod error;
 mod events;
 pub mod ipc;
+mod lyrics;
 mod media;
 pub mod perf;
 mod player;

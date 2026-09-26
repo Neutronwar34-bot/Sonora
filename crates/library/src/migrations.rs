@@ -6,6 +6,7 @@ pub fn migrations() -> Migrations<'static> {
         M::up(include_str!("../migrations/001_initial.sql")),
         M::up(include_str!("../migrations/002_sort_indexes.sql")),
         M::up(include_str!("../migrations/003_downloads.sql")),
+        M::up(include_str!("../migrations/004_lyrics.sql")),
     ])
 }
 

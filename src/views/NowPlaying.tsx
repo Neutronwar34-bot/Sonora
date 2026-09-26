@@ -1,8 +1,9 @@
 // Full-screen "Now playing": large cover over a blurred backdrop, track info,
-// controls and what comes next. Lyrics arrive in phase 2.
+// controls, and lyrics or what comes next.
 import { A } from "@solidjs/router";
-import { For, Show } from "solid-js";
+import { createSignal, For, Show } from "solid-js";
 import { Dynamic } from "solid-js/web";
+import LyricsPanel from "../components/LyricsPanel";
 import { useSmoothPosition } from "../components/PlayerBar";
 import { t } from "../i18n";
 import { blurUrl } from "../lib/images";
@@ -14,6 +15,7 @@ export default function NowPlayingView() {
   const state = () => player.value;
   const track = () => state()?.current?.track ?? null;
   const pos = useSmoothPosition();
+  const [tab, setTab] = createSignal<"lyrics" | "next">("lyrics");
   const upNext = () => {
     const q = queue.value;
     return [...(q?.next_up ?? []), ...(q?.next_from_context ?? [])].slice(0, 8);
@@ -112,8 +114,21 @@ export default function NowPlayingView() {
                 />
               </div>
 
-              <Show when={upNext().length > 0}>
-                <h2 data-ui="section-title">{t("queue.nextUp")}</h2>
+              <Dynamic
+                component={slot("Tabs")}
+                tabs={[
+                  { id: "lyrics", label: t("lyrics.title") },
+                  { id: "next", label: t("queue.nextUp") },
+                ]}
+                active={tab()}
+                onChange={(id: string) => setTab(id === "next" ? "next" : "lyrics")}
+              />
+              <Show when={tab() === "lyrics"}>
+                <div data-ui="now-playing-lyrics">
+                  <LyricsPanel heading={false} />
+                </div>
+              </Show>
+              <Show when={tab() === "next" && upNext().length > 0}>
                 <ol data-ui="now-playing-next">
                   <For each={upNext()}>
                     {(e) => (

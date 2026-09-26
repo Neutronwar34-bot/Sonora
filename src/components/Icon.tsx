@@ -27,6 +27,7 @@ const PATHS = {
   close: "M6 6l12 12M18 6L6 18",
   plus: "M12 5v14M5 12h14",
   eq: "M6 4v16M12 4v16M18 4v16M4 9h4M10 15h4M16 7h4",
+  lyrics: "M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM6 11a6 6 0 0 0 12 0M12 17v4M9 21h6",
   moon: "M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z",
   edit: "M4 20h4L19 9l-4-4L4 16zM13 7l4 4",
   pin: "M9 4h6l-1 6 3 3H7l3-3zM12 13v7",

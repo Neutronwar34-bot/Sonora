@@ -3,6 +3,7 @@ import { type Component, createEffect, lazy, on, onMount } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import EqualizerPanel from "./components/EqualizerPanel";
 import LegalNotice from "./components/LegalNotice";
+import LyricsPanel from "./components/LyricsPanel";
 import MainNav from "./components/MainNav";
 import { ContextMenuHost, Toasts } from "./components/Overlays";
 import PlayerBar from "./components/PlayerBar";
@@ -37,6 +38,8 @@ function Layout(props: RouteSectionProps) {
         panel={
           rightPanel() === "queue" ? (
             <QueuePanel />
+          ) : rightPanel() === "lyrics" ? (
+            <LyricsPanel />
           ) : rightPanel() === "equalizer" ? (
             <EqualizerPanel />
           ) : undefined

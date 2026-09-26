@@ -223,6 +223,14 @@ const jobs = {
       enablePersistentPlaylistPanel: true,
       tunerSettingValue: "AUTOMIX_SETTING_NORMAL",
     }),
+  lyrics: async () => {
+    const next = await post("next", { videoId: "0rSFRaxzdkI", isAudioOnly: true });
+    const b = findAll(next, "browseEndpoint").find(
+      (x) => pageTypeOf(x) === "MUSIC_PAGE_TYPE_TRACK_LYRICS",
+    );
+    if (!b) throw new Error("no lyrics tab");
+    return post("browse", { browseId: b.browseId });
+  },
   player_ok: async () => postPlayer("0rSFRaxzdkI", { visitor: await visitorId() }),
   player_login_required: () => postPlayer("0rSFRaxzdkI"),
   player_unavailable: async () => postPlayer("xxxxxxxxxxx", { visitor: await visitorId() }),

@@ -157,6 +157,21 @@ export const commands = {
 	/**  Small persistent UI flags (stored in `app_state`). */
 	appFlagGet: (key: string) => typedError<string | null, AppError>(__TAURI_INVOKE("app_flag_get", { key })),
 	appFlagSet: (key: string, value: string) => typedError<null, AppError>(__TAURI_INVOKE("app_flag_set", { key, value })),
+	/**  Lyrics of `track` (cached, or fetched now). `None`: nobody has them. */
+	lyricsGet: (track: Track) => typedError<{
+	/**  `lrclib`, `ytm` or `file`. */
+	source: string,
+	synced: boolean,
+	/**  The track has no words (LRCLIB says so). */
+	instrumental: boolean,
+	lines: LyricLineView[],
+	/**  User correction in ms; positive shows lines later. */
+	offset_ms: number,
+	/**  Provider credit, e.g. "Source: LyricFind". */
+	credit: string | null,
+} | null, AppError>(__TAURI_INVOKE("lyrics_get", { track })),
+	/**  Manual sync correction for a track, in ms (±5000; positive = later). */
+	lyricsSetOffset: (trackId: string, offsetMs: number) => typedError<null, AppError>(__TAURI_INVOKE("lyrics_set_offset", { trackId, offsetMs })),
 };
 
 /** Events */
@@ -364,6 +379,25 @@ export type LibraryScope = "likes" |
 
 export type LibrarySettings = {
 	local_folders: string[],
+};
+
+export type LyricLineView = {
+	/**  `None` for unsynced lyrics. */
+	time_ms: number | null,
+	text: string,
+};
+
+export type LyricsView = {
+	/**  `lrclib`, `ytm` or `file`. */
+	source: string,
+	synced: boolean,
+	/**  The track has no words (LRCLIB says so). */
+	instrumental: boolean,
+	lines: LyricLineView[],
+	/**  User correction in ms; positive shows lines later. */
+	offset_ms: number,
+	/**  Provider credit, e.g. "Source: LyricFind". */
+	credit: string | null,
 };
 
 /**  A track to download, with what the album page tells about it. */

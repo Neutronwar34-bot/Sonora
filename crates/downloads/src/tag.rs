@@ -1,5 +1,5 @@
 //! Tags for downloaded files (title, artists, album artist, album, track
-//! number, year and front cover) written with `lofty`.
+//! number, year, front cover and lyrics) written with `lofty`.
 
 use std::path::Path;
 
@@ -35,6 +35,20 @@ fn embeddable(bytes: Vec<u8>) -> Result<(Vec<u8>, MimeType)> {
             Ok((out.into_inner(), MimeType::Jpeg))
         }
     }
+}
+
+/// Embeds unsynced lyrics (replacing earlier ones).
+pub fn write_lyrics(path: &Path, text: &str) -> Result<()> {
+    let mut file = Probe::open(path)?.guess_file_type()?.read()?;
+    let tag_type = file.primary_tag_type();
+    if file.tag(tag_type).is_none() {
+        file.insert_tag(Tag::new(tag_type));
+    }
+    if let Some(tag) = file.tag_mut(tag_type) {
+        tag.insert_text(ItemKey::Lyrics, text.to_owned());
+    }
+    file.save_to_path(path, WriteOptions::default())?;
+    Ok(())
 }
 
 /// Writes `info` into the file at `path`, replacing previous values.

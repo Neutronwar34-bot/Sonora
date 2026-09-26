@@ -17,6 +17,7 @@ export type ShortcutAction =
   | "search"
   | "searchSlash"
   | "queue"
+  | "lyrics"
   | "nowPlaying"
   | "back"
   | "forward"
@@ -37,6 +38,7 @@ export const DEFAULT_SHORTCUTS: Record<ShortcutAction, string> = {
   search: "Ctrl+F",
   searchSlash: "/",
   queue: "Ctrl+Shift+Q",
+  lyrics: "Ctrl+Shift+L",
   nowPlaying: "Ctrl+Shift+N",
   back: "Alt+ArrowLeft",
   forward: "Alt+ArrowRight",

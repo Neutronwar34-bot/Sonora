@@ -42,7 +42,7 @@ pub fn hash_prefix(video_id: &str) -> String {
 /// Picks `video_id`'s skip segments out of a hash-prefix response.
 pub fn parse(json: &str, video_id: &str) -> Result<Vec<Segment>> {
     let entries: Vec<VideoEntry> =
-        serde_json::from_str(json).map_err(|e| Error::Media(format!("sponsorblock: {e}")))?;
+        serde_json::from_str(json).map_err(|e| Error::Http(format!("sponsorblock: {e}")))?;
     let mut out: Vec<Segment> = entries
         .into_iter()
         .filter(|e| e.video_id == video_id)
@@ -70,21 +70,21 @@ pub async fn fetch(
         &format!("{API}/{}", hash_prefix(video_id)),
         &[("categories", cats)],
     )
-    .map_err(|e| Error::Media(format!("sponsorblock: {e}")))?;
+    .map_err(|e| Error::Http(format!("sponsorblock: {e}")))?;
     let res = http
         .get(url)
         .send()
         .await
-        .map_err(|e| Error::Media(format!("sponsorblock: {e}")))?;
+        .map_err(|e| Error::Http(format!("sponsorblock: {e}")))?;
     if res.status() == reqwest::StatusCode::NOT_FOUND {
         return Ok(Vec::new());
     }
     let body = res
         .error_for_status()
-        .map_err(|e| Error::Media(format!("sponsorblock: {e}")))?
+        .map_err(|e| Error::Http(format!("sponsorblock: {e}")))?
         .text()
         .await
-        .map_err(|e| Error::Media(format!("sponsorblock: {e}")))?;
+        .map_err(|e| Error::Http(format!("sponsorblock: {e}")))?;
     parse(&body, video_id)
 }
 

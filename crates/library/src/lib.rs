@@ -7,6 +7,7 @@ pub mod collection;
 mod db;
 pub mod downloads;
 pub mod likes;
+pub mod lyrics;
 mod migrations;
 pub mod playlists;
 pub mod query;

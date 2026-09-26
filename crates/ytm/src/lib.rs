@@ -305,6 +305,15 @@ impl Ytm {
     }
 }
 
+impl Ytm {
+    /// Lyrics behind a watch playlist's `lyrics_id` (not cached here: the
+    /// app keeps lyrics in its own table).
+    pub async fn get_lyrics(&self, browse_id: &str) -> Result<Option<watch::YtLyrics>> {
+        let json = Self::browse(&self.client, json!({ "browseId": browse_id })).await?;
+        Ok(watch::parse_lyrics(&json))
+    }
+}
+
 fn store<T: Serialize>(cache: &dyn KvCache, key: &str, value: &T, ttl_s: i64) {
     match serde_json::to_vec(value) {
         Ok(bytes) => cache.put(key, bytes, ttl_s),
