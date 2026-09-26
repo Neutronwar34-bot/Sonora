@@ -7,6 +7,7 @@ import { ContextMenuHost, Toasts } from "./components/Overlays";
 import PlayerBar from "./components/PlayerBar";
 import QueuePanel from "./components/QueuePanel";
 import Shortcuts from "./components/Shortcuts";
+import { useDynamicAccent } from "./hooks/dynamicAccent";
 import { type LanguagePref, setLanguage, storeLanguagePref } from "./i18n";
 import { ipc } from "./ipc";
 import { routes } from "./routes";
@@ -44,6 +45,7 @@ function Layout(props: RouteSectionProps) {
 }
 
 function App() {
+  useDynamicAccent();
   onMount(() => {
     // Two frames: the first schedules paint, the second runs after it.
     requestAnimationFrame(() =>

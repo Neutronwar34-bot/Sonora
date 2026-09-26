@@ -989,3 +989,13 @@ button:disabled {
     grid-template-columns: 1fr;
   }
 }
+
+/* Row number / play icon swap (themes decide whether to show it on hover). */
+[data-ui="row-play"] {
+  display: none;
+}
+
+/* Page color field: hidden unless a theme styles it. */
+[data-ui="page-field"] {
+  display: none;
+}

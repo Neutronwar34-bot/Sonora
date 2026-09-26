@@ -3,7 +3,7 @@
 import { createEffect, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { t } from "../../i18n";
 import { artistNames, formatDuration } from "../../lib/format";
-import { imgUrl } from "../../lib/images";
+import { blurUrl, imgUrl } from "../../lib/images";
 import type { SlotComponents, SlotProps } from "../../themes/contracts";
 import { Icon } from "../Icon";
 import "./base.css";
@@ -191,7 +191,17 @@ function TrackRow(p: SlotProps["TrackRow"]) {
       data-playing={p.playing || undefined}
     >
       <span data-ui="cell-index">
-        <Show when={p.playing} fallback={p.index + 1}>
+        <Show
+          when={p.playing}
+          fallback={
+            <>
+              <span data-ui="row-number">{p.index + 1}</span>
+              <span data-ui="row-play" aria-hidden="true">
+                <Icon name="play" size={16} />
+              </span>
+            </>
+          }
+        >
           <span data-ui="eq" role="img" aria-label={t("list.nowPlaying")}>
             <i />
             <i />
@@ -235,7 +245,7 @@ function TrackRow(p: SlotProps["TrackRow"]) {
             <Icon name="download" size={14} title={t("list.downloaded")} />
           </span>
         </Show>
-        <span>{formatDuration(p.track.durationMs)}</span>
+        <span>{p.track.durationMs != null ? formatDuration(p.track.durationMs) : ""}</span>
       </span>
     </div>
   );
@@ -302,6 +312,19 @@ function ShelfRow(p: SlotProps["ShelfRow"]) {
 function PageHeader(p: SlotProps["PageHeader"]) {
   return (
     <header data-ui="page-header" data-kind={p.kind}>
+      {/* Color field from the pre-blurred cover (themes that want it show it). */}
+      <Show when={blurUrl(p.thumbUrl)}>
+        {(bg) => (
+          <div data-ui="page-field" aria-hidden="true">
+            <img
+              src={bg()}
+              alt=""
+              decoding="async"
+              onLoad={(e) => e.currentTarget.classList.add("ready")}
+            />
+          </div>
+        )}
+      </Show>
       <div data-ui="page-cover" data-round={p.kind === "artist" || undefined}>
         <CoverArt url={p.thumbUrl} size={p.kind === "artist" ? 320 : 256} alt="" />
       </div>

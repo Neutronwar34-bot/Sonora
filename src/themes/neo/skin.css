@@ -1,1 +1,146 @@
-/* Neo component styles (T1.12). Selectors by [data-ui] under [data-theme="neo"]. */
+/* Neo component styles (docs/themes/01-neo.md). Selectors by [data-ui] under [data-theme="neo"]. */
+
+/* Typography: Onest for everything, Bricolage for big titles. Scale 12/13/14/16/20/28/48/72. */
+[data-theme="neo"] body {
+  font-family: var(--font-body);
+  font-size: 14px;
+}
+
+[data-theme="neo"] [data-ui="page-title"],
+[data-theme="neo"] [data-ui="now-playing-title"] {
+  font-family: var(--font-display);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+[data-theme="neo"] [data-view] > [data-ui="page-title"] {
+  font-size: 48px;
+  margin: 0 0 calc(var(--space-unit) * 4);
+}
+
+[data-theme="neo"] [data-ui="section-title"],
+[data-theme="neo"] [data-ui="shelf-title"] {
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+[data-theme="neo"] [data-ui="time"],
+[data-theme="neo"] [data-ui="cell-duration"],
+[data-theme="neo"] [data-ui="cell-index"] {
+  font-variant-numeric: tabular-nums;
+}
+
+/* The accent changes with each song: small elements fade to the new color. */
+[data-theme="neo"] [data-ui="play-button"],
+[data-theme="neo"] [data-ui="track-row"][data-playing] [data-ui="track-title"],
+[data-theme="neo"] [data-ui="eq"] i,
+[data-theme="neo"] [data-ui="icon-button"][aria-pressed="true"],
+[data-theme="neo"] [data-ui="button"][data-variant="primary"],
+[data-theme="neo"] [data-ui="quick-icon"] {
+  transition:
+    color 600ms var(--easing),
+    background-color 600ms var(--easing),
+    transform var(--duration-fast) var(--easing);
+}
+
+/* PlayButton: 48 px accent circle, triangle in --bg, grows 4% on hover. */
+[data-theme="neo"] [data-ui="play-button"] {
+  width: 48px;
+  height: 48px;
+  background: var(--accent);
+  color: var(--bg);
+}
+
+/* ProgressBar: 4 px line, played part in --fg; on hover 6 px, accent, thumb. */
+[data-theme="neo"] [data-ui="progress"] input::-webkit-slider-runnable-track {
+  height: 4px;
+  transition: height var(--duration-fast) var(--easing);
+}
+
+[data-theme="neo"] [data-ui="progress"] input:hover::-webkit-slider-runnable-track {
+  height: 6px;
+}
+
+[data-theme="neo"] [data-ui="progress"] input:hover::-webkit-slider-thumb {
+  margin-top: -3px;
+}
+
+/* TrackRow: 52 px; the number turns into a play icon on hover. */
+[data-theme="neo"] [data-ui="track-row"]:hover [data-ui="row-number"] {
+  display: none;
+}
+
+[data-theme="neo"] [data-ui="track-row"]:hover [data-ui="row-play"] {
+  display: inline-flex;
+  color: var(--fg);
+}
+
+[data-theme="neo"] [data-ui="cover"] {
+  border-radius: var(--radius-sm);
+}
+
+[data-theme="neo"] [data-ui="card"] {
+  border-radius: var(--radius-md);
+}
+
+/* Page header: ~320 px color field from the pre-blurred cover at 60% over --bg,
+   232 px cover and a big title. The field fades in (opacity only). */
+[data-theme="neo"] [data-ui="page-header"] {
+  position: relative;
+  isolation: isolate;
+  min-height: 320px;
+  margin: calc(var(--space-unit) * -6) calc(var(--space-unit) * -8) calc(var(--space-unit) * 6);
+  padding: calc(var(--space-unit) * 10) calc(var(--space-unit) * 8) calc(var(--space-unit) * 6);
+}
+
+[data-theme="neo"] [data-ui="page-field"] {
+  display: block;
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+}
+
+[data-theme="neo"] [data-ui="page-field"] img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+  transition: opacity 600ms var(--easing);
+}
+
+[data-theme="neo"] [data-ui="page-field"] img.ready {
+  opacity: 0.6;
+}
+
+[data-theme="neo"] [data-ui="page-field"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to bottom, transparent 40%, var(--bg));
+}
+
+[data-theme="neo"] [data-ui="page-header"] [data-ui="page-cover"] [data-ui="cover"] {
+  width: 232px;
+  border-radius: var(--radius-sm);
+  box-shadow: none;
+}
+
+[data-theme="neo"] [data-ui="page-header"] [data-ui="page-title"] {
+  font-size: clamp(48px, 6vw, 72px);
+}
+
+/* One shadow, for menus and dialogs only. */
+[data-theme="neo"] [data-ui="context-menu"],
+[data-theme="neo"] [data-ui="dialog"],
+[data-theme="neo"] [data-ui="suggestions"] {
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.5);
+  border-radius: var(--radius-md);
+}
+
+/* No shadows on covers (the base adds one). */
+[data-theme="neo"] [data-view="now-playing"] [data-ui="now-playing-cover"] [data-ui="cover"] {
+  box-shadow: none;
+}

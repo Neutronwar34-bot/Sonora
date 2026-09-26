@@ -47,3 +47,14 @@ Vite, vite-plugin-solid, TypeScript, Biome, Vitest, jsdom, @solidjs/testing-libr
   > ytmusicapi — MIT License — Copyright (c) 2026 sigma67
   >
   > Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions: The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED.
+
+## Añadidos en T1.7–T1.12
+
+| Proyecto | Uso | Licencia |
+|---|---|---|
+| [lofty](https://github.com/Serial-ATA/lofty-rs) | Etiquetas y carátula de los archivos descargados | MIT o Apache-2.0 |
+| [souvlaki](https://github.com/Sinono3/souvlaki) | Controles multimedia del sistema (SMTC, MPRIS, Now Playing) | MIT |
+| `tauri-plugin-global-shortcut`, `tauri-plugin-dialog` | Atajos globales y selector de carpeta | MIT o Apache-2.0 |
+| [criterion](https://github.com/bheisler/criterion.rs) (solo benchmarks) | Benchmarks de la biblioteca | MIT o Apache-2.0 |
+| [Bricolage Grotesque](https://github.com/ateliertriay/bricolage) (vía [Fontsource](https://fontsource.org)) | Tipografía de títulos del tema Neo (archivos en `src/themes/neo/fonts`) | SIL OFL 1.1 |
+| [Onest](https://github.com/simpals/onest) (vía Fontsource) | Tipografía de texto del tema Neo | SIL OFL 1.1 |
