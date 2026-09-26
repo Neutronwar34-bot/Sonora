@@ -18,7 +18,7 @@ use serde_json::json;
 use sonora_common::cache::{KvCache, unix_now};
 use sonora_common::{Album, AlbumSummary, Artist, BrowseLink, Playlist, WatchSeed};
 
-pub use browse::{HomePage, HomeShelf, PlaylistPage};
+pub use browse::{HomePage, HomeShelf, MoodCategory, MoodSection, PlaylistPage};
 pub use client::{InnertubeClient, Locale};
 pub use search::{SearchFilter, SearchPage, Suggestions};
 pub use watch::WatchPlaylist;
@@ -47,6 +47,9 @@ pub mod ttl {
     pub const ALBUM: i64 = 24 * 3600;
     pub const PLAYLIST: i64 = 6 * 3600;
     pub const HOME: i64 = 3600;
+    pub const CHARTS: i64 = 6 * 3600;
+    pub const NEW_RELEASES: i64 = 6 * 3600;
+    pub const MOODS: i64 = 24 * 3600;
 }
 
 /// Catalog facade: Innertube client plus the response cache.
@@ -337,6 +340,62 @@ impl Ytm {
                 page.continuation = more.continuation;
             }
             Ok(page)
+        })
+        .await
+    }
+
+    /// Charts for the configured country (`gl`): top videos, artists…
+    pub async fn get_charts(&self) -> Result<browse::HomePage> {
+        let key = self.locale_key("charts", "");
+        let country = self.client.locale().gl;
+        self.cached(key, ttl::CHARTS, move |client| {
+            let country = country.clone();
+            async move {
+                let body = json!({
+                    "browseId": "FEmusic_charts",
+                    "formData": { "selectedValues": [country] },
+                });
+                Ok(browse::parse_home(&Self::browse(&client, body).await?))
+            }
+        })
+        .await
+    }
+
+    /// New albums, singles and music videos.
+    pub async fn get_new_releases(&self) -> Result<browse::HomePage> {
+        let key = self.locale_key("new_releases", "");
+        self.cached(key, ttl::NEW_RELEASES, move |client| async move {
+            let json = Self::browse(&client, json!({ "browseId": "FEmusic_new_releases" })).await?;
+            Ok(browse::parse_home(&json))
+        })
+        .await
+    }
+
+    /// Mood and genre buttons.
+    pub async fn get_mood_categories(&self) -> Result<Vec<browse::MoodSection>> {
+        let key = self.locale_key("moods", "");
+        self.cached(key, ttl::MOODS, move |client| async move {
+            let body = json!({ "browseId": "FEmusic_moods_and_genres" });
+            Ok(browse::parse_mood_categories(
+                &Self::browse(&client, body).await?,
+            ))
+        })
+        .await
+    }
+
+    /// Playlists of one mood or genre (`params` from [`browse::MoodCategory`]).
+    pub async fn get_mood_playlists(&self, params: &str) -> Result<browse::HomePage> {
+        let params = params.to_owned();
+        let key = self.locale_key("mood", &params);
+        self.cached(key, ttl::MOODS, move |client| {
+            let params = params.clone();
+            async move {
+                let body = json!({
+                    "browseId": "FEmusic_moods_and_genres_category",
+                    "params": params,
+                });
+                Ok(browse::parse_home(&Self::browse(&client, body).await?))
+            }
         })
         .await
     }

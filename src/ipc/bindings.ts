@@ -164,6 +164,14 @@ export const commands = {
 	appFlagSet: (key: string, value: string) => typedError<null, AppError>(__TAURI_INVOKE("app_flag_set", { key, value })),
 	/**  Home shelves (cached one hour, revalidated in the background). */
 	ytmHome: () => typedError<HomePage, AppError>(__TAURI_INVOKE("ytm_home")),
+	/**  Charts for the country set in Region. */
+	ytmCharts: () => typedError<HomePage, AppError>(__TAURI_INVOKE("ytm_charts")),
+	/**  New albums, singles and videos. */
+	ytmNewReleases: () => typedError<HomePage, AppError>(__TAURI_INVOKE("ytm_new_releases")),
+	/**  Mood and genre categories. */
+	ytmMoodCategories: () => typedError<MoodSection[], AppError>(__TAURI_INVOKE("ytm_mood_categories")),
+	/**  Playlists of one mood or genre. */
+	ytmMoodPlaylists: (params: string) => typedError<HomePage, AppError>(__TAURI_INVOKE("ytm_mood_playlists", { params })),
 	/**  Daily mixes, weekly discovery and release radar (read-only playlists). */
 	discoveryMixes: () => typedError<PlaylistInfo[], AppError>(__TAURI_INVOKE("discovery_mixes")),
 	/**  Releases from followed and most played artists, first seen in the last two weeks. */
@@ -454,6 +462,20 @@ export type LyricsView = {
 	offset_ms: number,
 	/**  Provider credit, e.g. "Source: LyricFind". */
 	credit: string | null,
+};
+
+/**  A genre or mood button on the explore page. */
+export type MoodCategory = {
+	title: string,
+	/**  `params` for [`crate::Ytm::get_mood_playlists`]. */
+	params: string,
+	/**  Stripe color as `#rrggbb`. */
+	color: string | null,
+};
+
+export type MoodSection = {
+	title: string,
+	categories: MoodCategory[],
 };
 
 /**  A track to download, with what the album page tells about it. */

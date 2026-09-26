@@ -94,6 +94,39 @@ pub async fn ytm_watch_playlist(
         .await?)
 }
 
+/// Charts for the country set in Region.
+#[tauri::command]
+#[specta::specta]
+pub async fn ytm_charts(state: State<'_, AppState>) -> AppResult<sonora_ytm::HomePage> {
+    Ok(ytm(&state)?.get_charts().await?)
+}
+
+/// New albums, singles and videos.
+#[tauri::command]
+#[specta::specta]
+pub async fn ytm_new_releases(state: State<'_, AppState>) -> AppResult<sonora_ytm::HomePage> {
+    Ok(ytm(&state)?.get_new_releases().await?)
+}
+
+/// Mood and genre categories.
+#[tauri::command]
+#[specta::specta]
+pub async fn ytm_mood_categories(
+    state: State<'_, AppState>,
+) -> AppResult<Vec<sonora_ytm::MoodSection>> {
+    Ok(ytm(&state)?.get_mood_categories().await?)
+}
+
+/// Playlists of one mood or genre.
+#[tauri::command]
+#[specta::specta]
+pub async fn ytm_mood_playlists(
+    state: State<'_, AppState>,
+    params: String,
+) -> AppResult<sonora_ytm::HomePage> {
+    Ok(ytm(&state)?.get_mood_playlists(&params).await?)
+}
+
 /// Home shelves (cached one hour, revalidated in the background).
 #[tauri::command]
 #[specta::specta]

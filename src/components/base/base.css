@@ -1538,3 +1538,34 @@ button:disabled {
   margin: 0;
   text-align: right;
 }
+
+/* Explore */
+[data-ui="mood-section"] {
+  margin-bottom: calc(var(--space-unit) * 6);
+}
+
+[data-ui="mood-grid"] {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: calc(var(--space-unit) * 3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+[data-ui="mood-tile"] {
+  display: flex;
+  align-items: center;
+  height: 48px;
+  padding: 0 calc(var(--space-unit) * 4);
+  border-left: 6px solid var(--mood-color, var(--accent));
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  color: var(--fg);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+[data-ui="mood-tile"]:hover {
+  background: color-mix(in srgb, var(--fg) 10%, var(--bg-elevated));
+}

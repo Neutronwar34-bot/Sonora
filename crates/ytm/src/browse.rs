@@ -175,6 +175,50 @@ pub fn parse_home(json: &Value) -> HomePage {
     home_from(find_key(json, "sectionListRenderer"))
 }
 
+/// A genre or mood button on the explore page.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct MoodCategory {
+    pub title: String,
+    /// `params` for [`crate::Ytm::get_mood_playlists`].
+    pub params: String,
+    /// Stripe color as `#rrggbb`.
+    pub color: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct MoodSection {
+    pub title: String,
+    pub categories: Vec<MoodCategory>,
+}
+
+/// "Moods and genres": grids of category buttons.
+pub fn parse_mood_categories(json: &Value) -> Vec<MoodSection> {
+    let Some(list) = find_key(json, "sectionListRenderer") else {
+        return Vec::new();
+    };
+    arr(list.get("contents"))
+        .iter()
+        .filter_map(|s| s.get("gridRenderer"))
+        .filter_map(|grid| {
+            let title = runs_text(nav!(grid, "header", "gridHeaderRenderer", "title"))?;
+            let categories: Vec<MoodCategory> = arr(grid.get("items"))
+                .iter()
+                .filter_map(|i| i.get("musicNavigationButtonRenderer"))
+                .filter_map(|b| {
+                    Some(MoodCategory {
+                        title: runs_text(b.get("buttonText"))?,
+                        params: nav_str!(b, "clickCommand", "browseEndpoint", "params")?.to_owned(),
+                        color: nav!(b, "solid", "leftStripeColor")
+                            .and_then(Value::as_u64)
+                            .map(|argb| format!("#{:06x}", argb & 0xff_ffff)),
+                    })
+                })
+                .collect();
+            (!categories.is_empty()).then_some(MoodSection { title, categories })
+        })
+        .collect()
+}
+
 pub fn parse_home_continuation(json: &Value) -> HomePage {
     home_from(nav!(
         json,

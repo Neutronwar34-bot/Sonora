@@ -7,7 +7,7 @@ use serde_json::Value;
 use sonora_common::{AlbumKind, ShelfItem, TrackKind};
 use sonora_ytm::browse::{
     parse_album, parse_artist, parse_discography, parse_home, parse_home_continuation,
-    parse_playlist, parse_playlist_continuation,
+    parse_mood_categories, parse_playlist, parse_playlist_continuation,
 };
 use sonora_ytm::watch::{parse_lyrics, parse_watch};
 
@@ -43,6 +43,44 @@ fn home_shelves_and_continuation() {
             }
         }
     }
+}
+
+#[test]
+fn explore_pages() {
+    let charts = parse_home(&fixture("explore_charts"));
+    assert!(charts.shelves.len() >= 2, "{}", charts.shelves.len());
+    assert!(
+        charts
+            .shelves
+            .iter()
+            .any(|s| s.items.iter().any(|i| matches!(i, ShelfItem::Artist(_))))
+    );
+    let releases = parse_home(&fixture("explore_new_releases"));
+    assert!(releases.shelves.len() >= 2);
+    assert!(
+        releases.shelves[0]
+            .items
+            .iter()
+            .all(|i| matches!(i, ShelfItem::Album(_)))
+    );
+    let moods = parse_mood_categories(&fixture("explore_moods"));
+    assert_eq!(moods.len(), 2);
+    assert!(moods[1].categories.len() > 20);
+    let c = &moods[0].categories[0];
+    assert!(!c.title.is_empty() && !c.params.is_empty());
+    assert!(
+        c.color
+            .as_deref()
+            .is_some_and(|x| x.len() == 7 && x.starts_with('#'))
+    );
+    let mood = parse_home(&fixture("explore_mood_playlists"));
+    assert!(mood.shelves.len() > 5);
+    assert!(
+        mood.shelves[0]
+            .items
+            .iter()
+            .all(|i| matches!(i, ShelfItem::Playlist(_)))
+    );
 }
 
 #[test]

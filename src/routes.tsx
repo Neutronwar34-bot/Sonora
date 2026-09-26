@@ -13,6 +13,10 @@ export const routes: RouteDefinition[] = [
   { path: "/downloads", component: lazy(() => import("./views/Downloads")) },
   { path: "/history", component: lazy(() => import("./views/History")) },
   { path: "/explore", component: lazy(() => import("./views/Explore")) },
+  {
+    path: "/explore/mood/:params",
+    component: lazy(() => import("./views/Explore").then((m) => ({ default: m.MoodView }))),
+  },
   { path: "/stats", component: lazy(() => import("./views/Stats")) },
   { path: "/sync", component: lazy(() => import("./views/Sync")) },
   { path: "/settings/*section", component: lazy(() => import("./views/Settings")) },

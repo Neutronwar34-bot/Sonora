@@ -223,6 +223,15 @@ const jobs = {
       enablePersistentPlaylistPanel: true,
       tunerSettingValue: "AUTOMIX_SETTING_NORMAL",
     }),
+  explore_charts: () => post("browse", { browseId: "FEmusic_charts" }),
+  explore_moods: () => post("browse", { browseId: "FEmusic_moods_and_genres" }),
+  explore_new_releases: () => post("browse", { browseId: "FEmusic_new_releases" }),
+  explore_mood_playlists: async () => {
+    const moods = await post("browse", { browseId: "FEmusic_moods_and_genres" });
+    const b = findAll(moods, "browseEndpoint").find((x) => x.params);
+    if (!b) throw new Error("no mood category");
+    return post("browse", { browseId: b.browseId, params: b.params });
+  },
   home: () => post("browse", { browseId: "FEmusic_home" }),
   home_continuation: async () => {
     const first = await post("browse", { browseId: "FEmusic_home" });
