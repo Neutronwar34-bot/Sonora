@@ -10,6 +10,7 @@ import {
   events,
   ipc,
   type LibraryChanged,
+  type PlaylistFolder,
   type PlaylistInfo,
   type Track,
 } from "../ipc";
@@ -19,9 +20,10 @@ import { showToast } from "./ui";
 const [likedIds, setLikedIds] = createSignal<ReadonlySet<string>>(new Set());
 const [library, setLibrary] = createStore<{
   playlists: PlaylistInfo[];
+  folders: PlaylistFolder[];
   albums: AlbumSummary[];
   artists: ArtistSummary[];
-}>({ playlists: [], albums: [], artists: [] });
+}>({ playlists: [], folders: [], albums: [], artists: [] });
 
 export { library, likedIds };
 
@@ -38,7 +40,11 @@ export function onLibraryChanged(fn: Listener): () => void {
 
 const reload = {
   likes: async () => setLikedIds(new Set(await ipc.libLikedIds())),
-  playlists: async () => setLibrary("playlists", reconcile(await ipc.libPlaylists())),
+  playlists: async () => {
+    const [lists, folders] = await Promise.all([ipc.libPlaylists(), ipc.libFolders()]);
+    setLibrary("playlists", reconcile(lists));
+    setLibrary("folders", reconcile(folders));
+  },
   albums: async () => setLibrary("albums", reconcile(await ipc.libSavedAlbums())),
   artists: async () => setLibrary("artists", reconcile(await ipc.libFollowedArtists())),
 };

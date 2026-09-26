@@ -36,8 +36,18 @@ pub struct PlaylistInfo {
     /// Generated playlist (`daily_mix:<n>`, `discover_weekly`, `release_radar`):
     /// read-only, replaced when regenerated.
     pub system: Option<String>,
+    /// Sidebar folder, if any.
+    pub folder_id: Option<String>,
     pub created_at: i64,
     pub updated_at: i64,
+}
+
+/// A sidebar folder of playlists.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+pub struct PlaylistFolder {
+    pub id: String,
+    pub name: String,
+    pub parent_id: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
@@ -81,7 +91,8 @@ const INFO_SQL: &str = "SELECT p.id, p.name, p.description, p.cover_path,
        (SELECT count(*) FROM playlist_items i WHERE i.playlist_id = p.id),
        (SELECT coalesce(sum(t.duration_ms), 0) FROM playlist_items i
           JOIN tracks t ON t.id = i.track_id WHERE i.playlist_id = p.id),
-       p.remote_ytm_id, p.created_at, p.updated_at, p.keep_downloaded, p.system_kind
+       p.remote_ytm_id, p.created_at, p.updated_at, p.keep_downloaded, p.system_kind,
+       p.folder_id
   FROM playlists p";
 
 fn info_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<PlaylistInfo> {
@@ -99,6 +110,7 @@ fn info_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<PlaylistInfo> {
         updated_at: r.get(10)?,
         keep_downloaded: r.get(11)?,
         system: r.get(12)?,
+        folder_id: r.get(13)?,
     })
 }
 
@@ -124,6 +136,89 @@ fn exists(tx: &Connection, id: &str) -> Result<()> {
         .query_row([id], |_| Ok(()))
         .optional()?;
     found.ok_or_else(|| Error::Other(format!("playlist {id} not found")))
+}
+
+/// Folders in sidebar order.
+pub fn folders(conn: &Connection) -> Result<Vec<PlaylistFolder>> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT id, name, parent_id FROM playlist_folders ORDER BY position, name COLLATE NOCASE",
+    )?;
+    let rows = stmt.query_map([], |r| {
+        Ok(PlaylistFolder {
+            id: r.get(0)?,
+            name: r.get(1)?,
+            parent_id: r.get(2)?,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
+fn folder_exists(conn: &Connection, id: &str) -> Result<()> {
+    conn.prepare_cached("SELECT 1 FROM playlist_folders WHERE id = ?1")?
+        .query_row([id], |_| Ok(()))
+        .optional()?
+        .ok_or_else(|| Error::Other(format!("folder {id} not found")))
+}
+
+/// Creates a folder at the end of the sidebar and returns its id.
+pub fn create_folder(conn: &Connection, name: &str, parent: Option<&str>) -> Result<String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(Error::Other("folder name is empty".into()));
+    }
+    if let Some(p) = parent {
+        folder_exists(conn, p)?;
+    }
+    let id = new_id();
+    conn.prepare_cached(
+        "INSERT INTO playlist_folders (id, name, parent_id, position)
+         VALUES (?1, ?2, ?3, coalesce((SELECT max(position) FROM playlist_folders), 0) + 1)",
+    )?
+    .execute((&id, name, parent))?;
+    Ok(id)
+}
+
+pub fn rename_folder(conn: &Connection, id: &str, name: &str) -> Result<()> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(Error::Other("folder name is empty".into()));
+    }
+    folder_exists(conn, id)?;
+    conn.prepare_cached("UPDATE playlist_folders SET name = ?2 WHERE id = ?1")?
+        .execute((id, name))?;
+    Ok(())
+}
+
+/// Deletes a folder; its playlists and subfolders move up to its parent.
+pub fn delete_folder(conn: &mut Connection, id: &str) -> Result<()> {
+    let tx = conn.transaction()?;
+    let parent: Option<String> = tx
+        .prepare_cached("SELECT parent_id FROM playlist_folders WHERE id = ?1")?
+        .query_row([id], |r| r.get(0))
+        .optional()?
+        .ok_or_else(|| Error::Other(format!("folder {id} not found")))?;
+    tx.execute(
+        "UPDATE playlists SET folder_id = ?2 WHERE folder_id = ?1",
+        (id, &parent),
+    )?;
+    tx.execute(
+        "UPDATE playlist_folders SET parent_id = ?2 WHERE parent_id = ?1",
+        (id, &parent),
+    )?;
+    tx.execute("DELETE FROM playlist_folders WHERE id = ?1", [id])?;
+    tx.commit()?;
+    Ok(())
+}
+
+/// Puts a playlist in a folder (`None`: top level).
+pub fn set_folder(conn: &Connection, playlist: &str, folder: Option<&str>) -> Result<()> {
+    exists(conn, playlist)?;
+    if let Some(f) = folder {
+        folder_exists(conn, f)?;
+    }
+    conn.prepare_cached("UPDATE playlists SET folder_id = ?2 WHERE id = ?1")?
+        .execute((playlist, folder))?;
+    Ok(())
 }
 
 /// Generated playlists can't be edited (only copied).
@@ -709,5 +804,42 @@ mod tests {
             Ok(())
         })
         .unwrap();
+    }
+
+    #[test]
+    fn folders_hold_playlists_and_give_them_back_on_delete() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = crate::Database::open(&dir.path().join("sonora.db")).unwrap();
+        let (outer, inner, p) = db
+            .write_blocking(|c| {
+                let outer = create_folder(c, "  Moods ", None)?;
+                let inner = create_folder(c, "Calm", Some(&outer))?;
+                let p = create(c, "Rain", None)?;
+                set_folder(c, &p, Some(&inner))?;
+                rename_folder(c, &outer, "Feelings")?;
+                Ok((outer, inner, p))
+            })
+            .unwrap();
+        let fs = db.read(folders).unwrap();
+        assert_eq!(
+            fs.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(),
+            ["Feelings", "Calm"]
+        );
+        assert_eq!(fs[1].parent_id.as_deref(), Some(outer.as_str()));
+        let pid = p.clone();
+        let info = db.read(move |c| get(c, &pid)).unwrap().unwrap();
+        assert_eq!(info.folder_id.as_deref(), Some(inner.as_str()));
+        // Deleting the inner folder moves the playlist up to "Feelings".
+        let inner2 = inner.clone();
+        db.write_blocking(move |c| delete_folder(c, &inner2))
+            .unwrap();
+        let pid = p.clone();
+        let info = db.read(move |c| get(c, &pid)).unwrap().unwrap();
+        assert_eq!(info.folder_id.as_deref(), Some(outer.as_str()));
+        assert!(db.write_blocking(|c| create_folder(c, " ", None)).is_err());
+        assert!(
+            db.write_blocking(move |c| set_folder(c, &p, Some("nope")))
+                .is_err()
+        );
     }
 }

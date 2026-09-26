@@ -3,7 +3,7 @@
 
 use sonora_common::{AlbumSummary, ArtistSummary, Track};
 use sonora_library::likes::PlayEntry;
-use sonora_library::playlists::{self, PlaylistInfo, PlaylistItem};
+use sonora_library::playlists::{self, PlaylistFolder, PlaylistInfo, PlaylistItem};
 use sonora_library::query::{self, TrackFilter, TrackSort};
 use sonora_library::{Connection, collection, likes};
 use tauri::{AppHandle, State};
@@ -545,4 +545,70 @@ pub async fn search_history_remove(state: State<'_, AppState>, query: String) ->
 #[specta::specta]
 pub async fn search_history_clear(state: State<'_, AppState>) -> AppResult<()> {
     write(&state, |c| sonora_library::search_history::clear(c)).await
+}
+
+/// Sidebar folders.
+#[tauri::command]
+#[specta::specta]
+pub async fn lib_folders(state: State<'_, AppState>) -> AppResult<Vec<PlaylistFolder>> {
+    read(&state, playlists::folders).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn lib_folder_create(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    name: String,
+    parent: Option<String>,
+) -> AppResult<String> {
+    let id = write(&state, move |c| {
+        playlists::create_folder(c, &name, parent.as_deref())
+    })
+    .await?;
+    changed(&app, LibraryScope::Playlists, None);
+    Ok(id)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn lib_folder_rename(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+    name: String,
+) -> AppResult<()> {
+    write(&state, move |c| playlists::rename_folder(c, &id, &name)).await?;
+    changed(&app, LibraryScope::Playlists, None);
+    Ok(())
+}
+
+/// Deletes a folder; its playlists stay (they move up a level).
+#[tauri::command]
+#[specta::specta]
+pub async fn lib_folder_delete(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+) -> AppResult<()> {
+    write(&state, move |c| playlists::delete_folder(c, &id)).await?;
+    changed(&app, LibraryScope::Playlists, None);
+    Ok(())
+}
+
+/// Moves a playlist into a folder (`None`: out of any folder).
+#[tauri::command]
+#[specta::specta]
+pub async fn lib_playlist_set_folder(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+    folder: Option<String>,
+) -> AppResult<()> {
+    write(&state, move |c| {
+        playlists::set_folder(c, &id, folder.as_deref())
+    })
+    .await?;
+    changed(&app, LibraryScope::Playlists, None);
+    Ok(())
 }

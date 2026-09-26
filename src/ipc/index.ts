@@ -29,6 +29,7 @@ export type {
   PlayEntry,
   PlayerStateView,
   Playlist,
+  PlaylistFolder,
   PlaylistInfo,
   PlaylistItem,
   PlaylistPage,
@@ -180,6 +181,13 @@ export const ipc = {
     call(commands.searchHistoryList(prefix, limit)),
   searchHistoryRemove: (query: string) => call(commands.searchHistoryRemove(query)),
   searchHistoryClear: () => call(commands.searchHistoryClear()),
+  libFolders: () => call(commands.libFolders()),
+  libFolderCreate: (name: string, parent: string | null) =>
+    call(commands.libFolderCreate(name, parent)),
+  libFolderRename: (id: string, name: string) => call(commands.libFolderRename(id, name)),
+  libFolderDelete: (id: string) => call(commands.libFolderDelete(id)),
+  libPlaylistSetFolder: (id: string, folder: string | null) =>
+    call(commands.libPlaylistSetFolder(id, folder)),
   ytmCharts: () => call(commands.ytmCharts()),
   ytmNewReleases: () => call(commands.ytmNewReleases()),
   ytmMoodCategories: () => call(commands.ytmMoodCategories()),

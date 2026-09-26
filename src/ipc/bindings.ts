@@ -106,6 +106,8 @@ export const commands = {
 	 *  read-only, replaced when regenerated.
 	 */
 	system: string | null,
+	/**  Sidebar folder, if any. */
+	folder_id: string | null,
 	created_at: number,
 	updated_at: number,
 } | null, AppError>(__TAURI_INVOKE("lib_playlist_get", { id })),
@@ -166,6 +168,14 @@ export const commands = {
 	ytmHome: () => typedError<HomePage, AppError>(__TAURI_INVOKE("ytm_home")),
 	/**  Recent searches starting with `prefix`, newest first. */
 	searchHistoryList: (prefix: string, limit: number) => typedError<string[], AppError>(__TAURI_INVOKE("search_history_list", { prefix, limit })),
+	/**  Sidebar folders. */
+	libFolders: () => typedError<PlaylistFolder[], AppError>(__TAURI_INVOKE("lib_folders")),
+	libFolderCreate: (name: string, parent: string | null) => typedError<string, AppError>(__TAURI_INVOKE("lib_folder_create", { name, parent })),
+	libFolderRename: (id: string, name: string) => typedError<null, AppError>(__TAURI_INVOKE("lib_folder_rename", { id, name })),
+	/**  Deletes a folder; its playlists stay (they move up a level). */
+	libFolderDelete: (id: string) => typedError<null, AppError>(__TAURI_INVOKE("lib_folder_delete", { id })),
+	/**  Moves a playlist into a folder (`None`: out of any folder). */
+	libPlaylistSetFolder: (id: string, folder: string | null) => typedError<null, AppError>(__TAURI_INVOKE("lib_playlist_set_folder", { id, folder })),
 	searchHistoryRemove: (query: string) => typedError<null, AppError>(__TAURI_INVOKE("search_history_remove", { query })),
 	searchHistoryClear: () => typedError<null, AppError>(__TAURI_INVOKE("search_history_clear")),
 	/**  Charts for the country set in Region. */
@@ -565,6 +575,13 @@ export type Playlist = {
 	continuation: string | null,
 };
 
+/**  A sidebar folder of playlists. */
+export type PlaylistFolder = {
+	id: string,
+	name: string,
+	parent_id: string | null,
+};
+
 export type PlaylistInfo = {
 	id: string,
 	name: string,
@@ -584,6 +601,8 @@ export type PlaylistInfo = {
 	 *  read-only, replaced when regenerated.
 	 */
 	system: string | null,
+	/**  Sidebar folder, if any. */
+	folder_id: string | null,
 	created_at: number,
 	updated_at: number,
 };

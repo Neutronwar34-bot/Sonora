@@ -1,15 +1,90 @@
-// Playlists in the sidebar: create, open, drop tracks onto one, drag to reorder,
-// and a context menu (rename, duplicate, pin, delete).
+// Playlists in the sidebar: create, open, drop tracks onto one, drag to reorder
+// or into a folder, collapsible folders, and context menus (rename, duplicate,
+// pin, move to a folder, delete).
 import { A, useNavigate } from "@solidjs/router";
-import { createSignal, For } from "solid-js";
+import { createSignal, For, Show } from "solid-js";
 import { defaultPlaylistName, readDraggedTracks, TRACKS_MIME } from "../hooks/trackActions";
 import { t } from "../i18n";
-import { ipc, type PlaylistInfo } from "../ipc";
+import { ipc, type PlaylistFolder, type PlaylistInfo } from "../ipc";
 import { addToPlaylist, createPlaylist, library } from "../stores/library";
-import { openContextMenu, showToast } from "../stores/ui";
+import { type MenuItem, openContextMenu, showToast } from "../stores/ui";
 import { Icon } from "./Icon";
 
 const PLAYLIST_MIME = "application/x-sonora-playlist";
+const COLLAPSED_KEY = "sonora.collapsedFolders";
+
+function loadCollapsed(): Set<string> {
+  try {
+    return new Set(JSON.parse(localStorage.getItem(COLLAPSED_KEY) ?? "[]") as string[]);
+  } catch {
+    return new Set();
+  }
+}
+
+const [collapsed, setCollapsed] = createSignal<ReadonlySet<string>>(loadCollapsed());
+
+function toggleFolder(id: string) {
+  const next = new Set(collapsed());
+  if (next.has(id)) next.delete(id);
+  else next.add(id);
+  setCollapsed(next);
+  try {
+    localStorage.setItem(COLLAPSED_KEY, JSON.stringify([...next]));
+  } catch {
+    // Remembering folds is a convenience only.
+  }
+}
+
+async function newFolder(parent: string | null = null) {
+  const name = window.prompt(t("folder.namePrompt"), t("folder.defaultName"));
+  if (!name?.trim()) return;
+  try {
+    await ipc.libFolderCreate(name, parent);
+  } catch {
+    showToast(t("errors.saveFailed"), "error");
+  }
+}
+
+function folderMenu(e: MouseEvent, f: PlaylistFolder) {
+  openContextMenu(e, [
+    {
+      id: "rename",
+      label: t("folder.rename"),
+      run: async () => {
+        const name = window.prompt(t("folder.namePrompt"), f.name);
+        if (name?.trim() && name !== f.name) await ipc.libFolderRename(f.id, name);
+      },
+    },
+    {
+      id: "delete",
+      label: t("folder.delete"),
+      danger: true,
+      run: async () => {
+        if (!window.confirm(t("folder.confirmDelete", { name: f.name }))) return;
+        await ipc.libFolderDelete(f.id);
+      },
+    },
+  ]);
+}
+
+/** "Move to folder" entries for a playlist's menu. */
+function folderMoves(p: PlaylistInfo): MenuItem[] {
+  const moves: MenuItem[] = library.folders
+    .filter((f) => f.id !== p.folder_id)
+    .map((f) => ({
+      id: `folder:${f.id}`,
+      label: t("playlist.moveToFolder", { name: f.name }),
+      run: () => void ipc.libPlaylistSetFolder(p.id, f.id),
+    }));
+  if (p.folder_id) {
+    moves.push({
+      id: "folder:none",
+      label: t("playlist.removeFromFolder"),
+      run: () => void ipc.libPlaylistSetFolder(p.id, null),
+    });
+  }
+  return moves;
+}
 
 export function playlistMenu(
   e: MouseEvent,
@@ -51,6 +126,7 @@ export function playlistMenu(
         }
       },
     },
+    ...folderMoves(p),
     {
       id: "pin",
       label: t(p.pinned ? "playlist.unpin" : "playlist.pin"),
@@ -79,22 +155,119 @@ export default function SidebarPlaylists() {
     navigate(`/playlist/${info.id}?edit=1`);
   };
 
-  const onDrop = (e: DragEvent, index: number) => {
+  const onDropOnPlaylist = (e: DragEvent, target: PlaylistInfo) => {
     e.preventDefault();
+    e.stopPropagation();
     setOver(null);
-    const target = library.playlists[index];
-    if (!target) return;
     const moved = e.dataTransfer?.getData(PLAYLIST_MIME);
     if (moved) {
       if (moved === target.id) return;
-      // Dropping on a playlist puts the dragged one right before it.
-      const prev = library.playlists[index - 1]?.id ?? null;
-      void ipc.libPlaylistMove(moved, prev === moved ? null : prev, target.id);
+      // Dropping on a playlist puts the dragged one right before it, in its folder.
+      const list = library.playlists;
+      const index = list.findIndex((x) => x.id === target.id);
+      const prev = list[index - 1]?.id ?? null;
+      void ipc
+        .libPlaylistMove(moved, prev === moved ? null : prev, target.id)
+        .then(() => ipc.libPlaylistSetFolder(moved, target.folder_id ?? null));
       return;
     }
     const tracks = readDraggedTracks(e);
     if (tracks?.length) void addToPlaylist(target, tracks);
   };
+
+  const onDropOnFolder = (e: DragEvent, folder: PlaylistFolder) => {
+    e.preventDefault();
+    setOver(null);
+    const moved = e.dataTransfer?.getData(PLAYLIST_MIME);
+    if (moved) void ipc.libPlaylistSetFolder(moved, folder.id);
+  };
+
+  const accepts = (e: DragEvent, playlistsOnly: boolean) => {
+    const types = e.dataTransfer?.types ?? [];
+    return types.includes(PLAYLIST_MIME) || (!playlistsOnly && types.includes(TRACKS_MIME));
+  };
+
+  const PlaylistRow = (p: { list: PlaylistInfo }) => (
+    <li
+      data-drop-target={over() === p.list.id || undefined}
+      onDragOver={(e) => {
+        if (accepts(e, false)) {
+          e.preventDefault();
+          setOver(p.list.id);
+        }
+      }}
+      onDragLeave={() => setOver((cur) => (cur === p.list.id ? null : cur))}
+      onDrop={(e) => onDropOnPlaylist(e, p.list)}
+    >
+      <A
+        href={`/playlist/${p.list.id}`}
+        data-ui="sidebar-item"
+        draggable="true"
+        onDragStart={(e) => {
+          e.dataTransfer?.setData(PLAYLIST_MIME, p.list.id);
+          if (e.dataTransfer) e.dataTransfer.effectAllowed = "move";
+        }}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          playlistMenu(e, p.list, navigate);
+        }}
+      >
+        <span data-ui="sidebar-name">{p.list.name}</span>
+        <span data-ui="sidebar-count">{p.list.track_count}</span>
+      </A>
+    </li>
+  );
+
+  const FolderRow = (p: { folder: PlaylistFolder }) => {
+    const open = () => !collapsed().has(p.folder.id);
+    const inside = () => library.playlists.filter((x) => x.folder_id === p.folder.id);
+    const subfolders = () => library.folders.filter((f) => f.parent_id === p.folder.id);
+    return (
+      <li data-ui="sidebar-folder" data-drop-target={over() === p.folder.id || undefined}>
+        <button
+          type="button"
+          data-ui="sidebar-item"
+          aria-expanded={open()}
+          onClick={() => toggleFolder(p.folder.id)}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            folderMenu(e, p.folder);
+          }}
+          onDragOver={(e) => {
+            if (accepts(e, true)) {
+              e.preventDefault();
+              setOver(p.folder.id);
+            }
+          }}
+          onDragLeave={() => setOver((cur) => (cur === p.folder.id ? null : cur))}
+          onDrop={(e) => onDropOnFolder(e, p.folder)}
+        >
+          <span data-ui="folder-chevron" aria-hidden="true">
+            {open() ? "▾" : "▸"}
+          </span>
+          <span data-ui="sidebar-name">{p.folder.name}</span>
+          <span data-ui="sidebar-count">{inside().length}</span>
+        </button>
+        <Show when={open()}>
+          <ul data-ui="sidebar-list">
+            <For each={subfolders()}>{(f) => <FolderRow folder={f} />}</For>
+            <For each={inside()}>{(pl) => <PlaylistRow list={pl} />}</For>
+          </ul>
+        </Show>
+      </li>
+    );
+  };
+
+  const addMenu = (e: MouseEvent) =>
+    openContextMenu(e, [
+      { id: "playlist", label: t("playlist.new"), run: () => void create() },
+      { id: "folder", label: t("folder.new"), run: () => void newFolder() },
+    ]);
+
+  // Playlists whose folder no longer exists show at the top level.
+  const known = () => new Set(library.folders.map((f) => f.id));
+  const topFolders = () => library.folders.filter((f) => !f.parent_id || !known().has(f.parent_id));
+  const loose = () => library.playlists.filter((p) => !p.folder_id || !known().has(p.folder_id));
 
   return (
     <section data-ui="sidebar-playlists" aria-label={t("nav.playlists")}>
@@ -103,47 +276,17 @@ export default function SidebarPlaylists() {
         <button
           type="button"
           data-ui="icon-button"
-          aria-label={t("playlist.new")}
-          title={t("playlist.new")}
-          onClick={() => void create()}
+          aria-label={t("playlist.newMenu")}
+          title={t("playlist.newMenu")}
+          aria-haspopup="menu"
+          onClick={(e) => addMenu(e)}
         >
           <Icon name="plus" />
         </button>
       </div>
       <ul data-ui="sidebar-list">
-        <For each={library.playlists}>
-          {(p, i) => (
-            <li
-              data-drop-target={over() === p.id || undefined}
-              onDragOver={(e) => {
-                const types = e.dataTransfer?.types ?? [];
-                if (types.includes(TRACKS_MIME) || types.includes(PLAYLIST_MIME)) {
-                  e.preventDefault();
-                  setOver(p.id);
-                }
-              }}
-              onDragLeave={() => setOver((cur) => (cur === p.id ? null : cur))}
-              onDrop={(e) => onDrop(e, i())}
-            >
-              <A
-                href={`/playlist/${p.id}`}
-                data-ui="sidebar-item"
-                draggable="true"
-                onDragStart={(e) => {
-                  e.dataTransfer?.setData(PLAYLIST_MIME, p.id);
-                  if (e.dataTransfer) e.dataTransfer.effectAllowed = "move";
-                }}
-                onContextMenu={(e) => {
-                  e.preventDefault();
-                  playlistMenu(e, p, navigate);
-                }}
-              >
-                <span data-ui="sidebar-name">{p.name}</span>
-                <span data-ui="sidebar-count">{p.track_count}</span>
-              </A>
-            </li>
-          )}
-        </For>
+        <For each={topFolders()}>{(f) => <FolderRow folder={f} />}</For>
+        <For each={loose()}>{(p) => <PlaylistRow list={p} />}</For>
       </ul>
     </section>
   );
