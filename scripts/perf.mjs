@@ -4,6 +4,8 @@
 //   pnpm perf --skip-build    reuse the existing release build
 //   pnpm perf --no-probe      bundle analysis only
 //   pnpm perf --runs=5        number of probe runs (median is reported, default 3)
+//   pnpm perf --tracks=10000  size of the seeded test library (0 = don't seed)
+//   pnpm perf --themes=neo,brutal  themes to measure (one probe series each)
 // Exits with code 1 when a ceiling is exceeded.
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
@@ -124,9 +126,31 @@ function analyzeBundle() {
 }
 
 // ---------------------------------------------------------------- probe
-function runProbe() {
+const argValue = (name, fallback) =>
+  [...args].find((a) => a.startsWith(`--${name}=`))?.split("=")[1] ?? fallback;
+const dataDir = join(root, "target", "perf-data");
+const dbPath = join(dataDir, "data", "app.sonora.player", "sonora.db");
+
+/** Seeds the test library and selects `theme` (crates/library/examples/seed.rs). */
+function seed(tracks, theme) {
+  console.log(`· seeding ${tracks} tracks, theme ${theme}…`);
+  run("cargo", [
+    "run",
+    "--release",
+    "-q",
+    "-p",
+    "sonora-library",
+    "--example",
+    "seed",
+    "--",
+    dbPath,
+    String(tracks),
+    theme,
+  ]);
+}
+
+function runProbe(theme) {
   if (!existsSync(exePath)) throw new Error(`release binary not found: ${exePath}`);
-  const dataDir = join(root, "target", "perf-data");
   const env = {
     ...process.env,
     SONORA_DATA_DIR: dataDir,
@@ -143,24 +167,30 @@ function runProbe() {
     if (res.status !== 0) throw new Error(`probe exited with ${res.status ?? res.signal}`);
     return JSON.parse(readFileSync(report, "utf8"));
   };
-  if (!existsSync(dataDir)) {
-    // First launch creates the database and WebView profile; measure the next ones.
+  const tracks = Number(argValue("tracks", "10000"));
+  if (tracks > 0) seed(tracks, theme);
+  if (!existsSync(join(dataDir, "webview2"))) {
+    // First launch creates the WebView profile; measure the next ones.
     mkdirSync(dataDir, { recursive: true });
-    console.log("· warm-up launch (creates database and WebView profile)…");
+    console.log("· warm-up launch (creates the WebView profile)…");
     launch();
   }
-  const runsArg = [...args].find((a) => a.startsWith("--runs="));
-  const runs = Math.max(1, Number(runsArg?.split("=")[1] ?? 3));
+  const runs = Math.max(1, Number(argValue("runs", "3")));
   const reports = [];
   for (let i = 1; i <= runs; i++) {
-    console.log(`· measuring run ${i}/${runs} (≈30 s)…`);
+    console.log(`· [${theme}] measuring run ${i}/${runs} (≈30 s)…`);
     reports.push(launch());
   }
   // Median by startup time keeps the metrics of one coherent run.
   reports.sort((a, b) => (a.startup_ms ?? 0) - (b.startup_ms ?? 0));
   const median = reports[Math.floor(reports.length / 2)];
   median.startup_runs_ms = reports.map((r) => r.startup_ms);
-  writeFileSync(report, `${JSON.stringify(median, null, 2)}\n`);
+  median.theme = theme;
+  writeFileSync(
+    report,
+    `${JSON.stringify(median, null, 2)}
+`,
+  );
   return median;
 }
 
@@ -193,12 +223,20 @@ for (const [id, t] of Object.entries(bundle.themes)) {
 const installer = bundle.installers.reduce((m, i) => Math.max(m, i.bytes), 0) || null;
 check(installer, BUDGETS.installer, "Instalador");
 
-let probe = null;
+const probes = [];
 if (!args.has("--no-probe")) {
-  probe = runProbe();
-  check(probe.startup_ms, BUDGETS.startup_ms, "Arranque hasta app_ready");
-  check(probe.ram_mb, BUDGETS.ram_mb, "RAM privada en reposo (30 s)");
-  check(probe.cpu_idle_percent, BUDGETS.cpu_idle_percent, "CPU en reposo");
+  for (const theme of argValue("themes", "neo,brutal").split(",")) {
+    const probe = runProbe(theme);
+    probes.push(probe);
+    check(probe.startup_ms, BUDGETS.startup_ms, `[${theme}] Arranque hasta app_ready`);
+    check(probe.ram_mb, BUDGETS.ram_mb, `[${theme}] RAM privada en reposo (30 s)`);
+    check(probe.cpu_idle_percent, BUDGETS.cpu_idle_percent, `[${theme}] CPU en reposo`);
+  }
+  writeFileSync(
+    join(root, "perf-report.json"),
+    `${JSON.stringify(probes, null, 2)}
+`,
+  );
 }
 
 writeFileSync(join(root, "bundle-report.json"), `${JSON.stringify(bundle, null, 2)}\n`);
@@ -212,13 +250,13 @@ for (const r of results) {
   );
 }
 if (bundle.binary_bytes) console.log(`· Binario: ${fmt(bundle.binary_bytes, "B")}`);
-if (probe) {
+for (const probe of probes) {
   const ui = probe.startup_ms - probe.window_created_ms;
   console.log(
-    `· Arranque: ventana+WebView ${probe.window_created_ms} ms + interfaz ${ui} ms · runs ${probe.startup_runs_ms.join(", ")} ms · CPUs ${probe.cpus}`,
+    `· [${probe.theme}] Arranque: ventana+WebView ${probe.window_created_ms} ms + interfaz ${ui} ms · runs ${probe.startup_runs_ms.join(", ")} ms · CPUs ${probe.cpus}`,
   );
   console.log(
-    `· RAM: privada ${probe.ram_mb.toFixed(1)} MB · suma de working sets ${probe.ram_rss_sum_mb.toFixed(1)} MB (cuenta DLL compartidas varias veces)`,
+    `· [${probe.theme}] RAM: privada ${probe.ram_mb.toFixed(1)} MB · suma de working sets ${probe.ram_rss_sum_mb.toFixed(1)} MB`,
   );
   for (const p of probe.processes) {
     console.log(

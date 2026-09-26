@@ -105,6 +105,24 @@ export default function TrackList(props: TrackListProps) {
   const onKeyDown = (e: KeyboardEvent) => {
     const count = props.tracks.length;
     const focus = sel().focus;
+    if ((e.key === "ArrowDown" || e.key === "ArrowUp") && e.altKey && props.onReorder) {
+      // Keyboard reordering: move the selected rows one step.
+      e.preventDefault();
+      const rows = selectedIndices(sel());
+      if (rows.length === 0) return;
+      const down = e.key === "ArrowDown";
+      const first = rows[0] as number;
+      const last = rows[rows.length - 1] as number;
+      if ((down && last >= count - 1) || (!down && first <= 0)) return;
+      props.onReorder(rows, down ? last + 2 : first - 1);
+      const shifted = rows.map((i) => i + (down ? 1 : -1));
+      setSel({
+        selected: new Set(shifted),
+        anchor: shifted[0] ?? null,
+        focus: (focus ?? first) + (down ? 1 : -1),
+      });
+      return;
+    }
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
       const next = moveFocus(sel(), e.key === "ArrowDown" ? 1 : -1, count, e.shiftKey);
@@ -204,6 +222,8 @@ export default function TrackList(props: TrackListProps) {
       role="listbox"
       aria-label={props.label}
       aria-multiselectable="true"
+      aria-keyshortcuts={props.onReorder ? "Alt+ArrowUp Alt+ArrowDown" : undefined}
+      title={props.onReorder ? t("list.reorderHint") : undefined}
       aria-activedescendant={sel().focus != null ? rowId(sel().focus as number) : undefined}
       tabIndex={0}
       onKeyDown={onKeyDown}

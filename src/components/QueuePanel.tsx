@@ -74,7 +74,17 @@ function Entry(p: {
           type="button"
           data-ui="icon-button"
           aria-label={t("queue.remove")}
+          aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
+          title={t("queue.moveHint")}
           onClick={() => void ipc.queueRemove([p.entry.entry_id])}
+          onKeyDown={(e) => {
+            // Keyboard alternative to dragging: Alt+↑/↓ moves the entry.
+            if (!e.altKey || p.index == null) return;
+            if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+            e.preventDefault();
+            const to = p.index + (e.key === "ArrowUp" ? -1 : 1);
+            if (to >= 0) void ipc.queueMove(p.entry.entry_id, to);
+          }}
         >
           <Icon name="close" size={16} />
         </button>

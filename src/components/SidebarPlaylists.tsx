@@ -32,6 +32,26 @@ export function playlistMenu(
       },
     },
     {
+      id: "move-up",
+      label: t("playlist.moveUp"),
+      run: () => {
+        const list = library.playlists;
+        const i = list.findIndex((x) => x.id === p.id);
+        if (i > 0) void ipc.libPlaylistMove(p.id, list[i - 2]?.id ?? null, list[i - 1]?.id ?? null);
+      },
+    },
+    {
+      id: "move-down",
+      label: t("playlist.moveDown"),
+      run: () => {
+        const list = library.playlists;
+        const i = list.findIndex((x) => x.id === p.id);
+        if (i >= 0 && i < list.length - 1) {
+          void ipc.libPlaylistMove(p.id, list[i + 1]?.id ?? null, list[i + 2]?.id ?? null);
+        }
+      },
+    },
+    {
       id: "pin",
       label: t(p.pinned ? "playlist.unpin" : "playlist.pin"),
       run: () => void ipc.libPlaylistSetPinned(p.id, !p.pinned),
