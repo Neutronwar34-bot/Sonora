@@ -12,6 +12,24 @@ export function togglePanel(panel: Exclude<RightPanel, null>) {
   setRightPanel((p) => (p === panel ? null : panel));
 }
 
+/** The smart playlist editor: closed, new (`{}`), or editing a playlist. */
+export interface SmartEditorState {
+  playlistId?: string;
+  initial?: import("../ipc").SmartRules;
+}
+
+const [smartEditor, setSmartEditor] = createSignal<SmartEditorState | null>(null);
+
+export { smartEditor };
+
+export function openSmartEditor(state: SmartEditorState = {}) {
+  setSmartEditor(state);
+}
+
+export function closeSmartEditor() {
+  setSmartEditor(null);
+}
+
 const [paletteOpen, setPaletteOpen] = createSignal(false);
 
 export { paletteOpen };

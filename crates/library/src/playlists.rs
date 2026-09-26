@@ -38,6 +38,8 @@ pub struct PlaylistInfo {
     pub system: Option<String>,
     /// Sidebar folder, if any.
     pub folder_id: Option<String>,
+    /// Rules of a smart playlist (its tracks are computed, not stored).
+    pub smart: Option<crate::smart::SmartRules>,
     pub created_at: i64,
     pub updated_at: i64,
 }
@@ -92,7 +94,7 @@ const INFO_SQL: &str = "SELECT p.id, p.name, p.description, p.cover_path,
        (SELECT coalesce(sum(t.duration_ms), 0) FROM playlist_items i
           JOIN tracks t ON t.id = i.track_id WHERE i.playlist_id = p.id),
        p.remote_ytm_id, p.created_at, p.updated_at, p.keep_downloaded, p.system_kind,
-       p.folder_id
+       p.folder_id, p.smart_rules
   FROM playlists p";
 
 fn info_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<PlaylistInfo> {
@@ -111,7 +113,25 @@ fn info_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<PlaylistInfo> {
         keep_downloaded: r.get(11)?,
         system: r.get(12)?,
         folder_id: r.get(13)?,
+        smart: r
+            .get::<_, Option<String>>(14)?
+            .and_then(|j| serde_json::from_str(&j).ok()),
     })
+}
+
+/// Fills count, duration and thumbnail of a smart playlist from its rules.
+fn with_smart_summary(conn: &Connection, mut info: PlaylistInfo) -> PlaylistInfo {
+    if let Some(rules) = &info.smart {
+        if let Ok((n, ms)) = crate::smart::summary(conn, rules) {
+            info.track_count = n;
+            info.duration_ms = ms;
+        }
+        info.thumb_url = crate::smart::tracks(conn, rules, 0, 1)
+            .ok()
+            .and_then(|t| t.into_iter().next())
+            .and_then(|t| t.thumbnail.map(|th| th.url));
+    }
+    info
 }
 
 /// The user's playlists in sidebar order (pinned first); generated ones aside.
@@ -119,7 +139,11 @@ pub fn list(conn: &Connection) -> Result<Vec<PlaylistInfo>> {
     let sql = format!("{INFO_SQL} WHERE p.system_kind IS NULL ORDER BY p.pinned DESC, p.position");
     let mut stmt = conn.prepare_cached(&sql)?;
     let rows = stmt.query_map([], info_from_row)?;
-    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    let rows = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(rows
+        .into_iter()
+        .map(|p| with_smart_summary(conn, p))
+        .collect())
 }
 
 pub fn get(conn: &Connection, id: &str) -> Result<Option<PlaylistInfo>> {
@@ -127,7 +151,8 @@ pub fn get(conn: &Connection, id: &str) -> Result<Option<PlaylistInfo>> {
     Ok(conn
         .prepare_cached(&sql)?
         .query_row([id], info_from_row)
-        .optional()?)
+        .optional()?
+        .map(|p| with_smart_summary(conn, p)))
 }
 
 fn exists(tx: &Connection, id: &str) -> Result<()> {
@@ -136,6 +161,44 @@ fn exists(tx: &Connection, id: &str) -> Result<()> {
         .query_row([id], |_| Ok(()))
         .optional()?;
     found.ok_or_else(|| Error::Other(format!("playlist {id} not found")))
+}
+
+fn smart_rules(conn: &Connection, id: &str) -> Result<Option<crate::smart::SmartRules>> {
+    let json: Option<Option<String>> = conn
+        .prepare_cached("SELECT smart_rules FROM playlists WHERE id = ?1")?
+        .query_row([id], |r| r.get(0))
+        .optional()?;
+    Ok(json.flatten().and_then(|j| serde_json::from_str(&j).ok()))
+}
+
+/// Tracks of a smart playlist can't be added, removed or moved by hand.
+fn items_editable(conn: &Connection, id: &str) -> Result<()> {
+    editable(conn, id)?;
+    if smart_rules(conn, id)?.is_some() {
+        return Err(Error::Other(format!("playlist {id} is smart")));
+    }
+    Ok(())
+}
+
+/// Creates a smart playlist at the end of the sidebar.
+pub fn create_smart(
+    conn: &Connection,
+    name: &str,
+    rules: &crate::smart::SmartRules,
+) -> Result<String> {
+    crate::smart::validate(rules)?;
+    let id = create(conn, name, None)?;
+    set_smart(conn, &id, rules)?;
+    Ok(id)
+}
+
+/// Replaces the rules of a smart playlist.
+pub fn set_smart(conn: &Connection, id: &str, rules: &crate::smart::SmartRules) -> Result<()> {
+    editable(conn, id)?;
+    crate::smart::validate(rules)?;
+    conn.prepare_cached("UPDATE playlists SET smart_rules = ?2 WHERE id = ?1")?
+        .execute((id, serde_json::to_string(rules)?))?;
+    touch(conn, id)
 }
 
 /// Folders in sidebar order.
@@ -370,6 +433,17 @@ pub fn keeps_downloaded(conn: &Connection, id: &str) -> Result<bool> {
 
 /// Every track of the playlist, in order.
 pub fn all_tracks(conn: &Connection, id: &str) -> Result<Vec<Track>> {
+    if let Some(rules) = smart_rules(conn, id)? {
+        let mut out = Vec::new();
+        loop {
+            let page = crate::smart::tracks(conn, &rules, out.len() as u32, 1000)?;
+            let done = page.len() < 1000;
+            out.extend(page);
+            if done {
+                return Ok(out);
+            }
+        }
+    }
     let sql = format!(
         "SELECT {TRACK_COLUMNS} FROM playlist_items i JOIN tracks t ON t.id = i.track_id
          WHERE i.playlist_id = ?1 ORDER BY i.position"
@@ -392,8 +466,9 @@ pub fn duplicate(conn: &mut Connection, id: &str, name: &str) -> Result<String> 
     let new = new_id();
     let now = unix_now();
     tx.execute(
-        "INSERT INTO playlists (id, name, description, cover_path, position, created_at, updated_at)
-         SELECT ?2, ?3, description, cover_path,
+        "INSERT INTO playlists (id, name, description, cover_path, smart_rules, position,
+                                created_at, updated_at)
+         SELECT ?2, ?3, description, cover_path, smart_rules,
                 position + (coalesce((SELECT min(q.position) FROM playlists q
                                        WHERE q.position > p.position), position + 1)
                             - position) / 2,
@@ -525,7 +600,7 @@ pub fn add_items(
     }
     upsert_tracks(conn, tracks)?;
     let tx = conn.transaction()?;
-    editable(&tx, playlist)?;
+    items_editable(&tx, playlist)?;
     let bounds = |tx: &Transaction<'_>| -> Result<(Option<f64>, Option<f64>)> {
         match index {
             Some(i) => neighbours_at(tx, playlist, i),
@@ -562,7 +637,7 @@ pub fn add_items(
 
 pub fn remove_items(conn: &mut Connection, playlist: &str, item_ids: &[i64]) -> Result<()> {
     let tx = conn.transaction()?;
-    editable(&tx, playlist)?;
+    items_editable(&tx, playlist)?;
     {
         let mut del =
             tx.prepare_cached("DELETE FROM playlist_items WHERE playlist_id = ?1 AND id = ?2")?;
@@ -585,7 +660,7 @@ pub fn move_item(
     next: Option<i64>,
 ) -> Result<()> {
     let tx = conn.transaction()?;
-    editable(&tx, playlist)?;
+    items_editable(&tx, playlist)?;
     let (mut lo, mut hi) = (
         item_position(&tx, playlist, prev)?,
         item_position(&tx, playlist, next)?,
@@ -612,6 +687,18 @@ pub fn items_range(
     offset: u32,
     limit: u32,
 ) -> Result<Vec<PlaylistItem>> {
+    // Smart playlists: computed rows (negative ids: not removable items).
+    if let Some(rules) = smart_rules(conn, playlist)? {
+        return Ok(crate::smart::tracks(conn, &rules, offset, limit)?
+            .into_iter()
+            .enumerate()
+            .map(|(i, track)| PlaylistItem {
+                item_id: -(i64::from(offset) + i as i64 + 1),
+                track,
+                added_at: 0,
+            })
+            .collect());
+    }
     let sql = format!(
         "SELECT {TRACK_COLUMNS}, i.id, i.added_at FROM playlist_items i
          JOIN tracks t ON t.id = i.track_id
@@ -910,5 +997,41 @@ mod tests {
             .map(|i| i.track.video_id)
             .collect();
         assert_eq!(ids, ["a", "b", "c"]);
+    }
+
+    #[test]
+    fn smart_playlists_compute_their_tracks() {
+        use crate::smart::{Field, Op, Rule, RuleValue, SmartRules};
+        let dir = tempfile::tempdir().unwrap();
+        let db = Database::open(&dir.path().join("sonora.db")).unwrap();
+        let rules = SmartRules {
+            rules: vec![Rule {
+                field: Field::Title,
+                op: Op::StartsWith,
+                value: RuleValue::Text("A".into()),
+            }],
+            ..SmartRules::default()
+        };
+        let r = rules.clone();
+        let id = db
+            .write_blocking(move |c| {
+                upsert_tracks(c, &[track("a"), track("b"), track("ab")])?;
+                create_smart(c, "Starts with A", &r)
+            })
+            .unwrap();
+        let id2 = id.clone();
+        let info = db.read(move |c| get(c, &id2)).unwrap().unwrap();
+        assert_eq!(info.track_count, 2);
+        assert_eq!(info.smart, Some(rules));
+        let id2 = id.clone();
+        let items = db.read(move |c| items_range(c, &id2, 0, 10)).unwrap();
+        assert_eq!(items.len(), 2);
+        assert!(items.iter().all(|i| i.item_id < 0));
+        let id2 = id.clone();
+        assert!(
+            db.write_blocking(move |c| add_items(c, &id2, &[track("z")], None))
+                .is_err()
+        );
+        assert_eq!(db.read(move |c| all_tracks(c, &id)).unwrap().len(), 2);
     }
 }

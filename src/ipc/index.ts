@@ -1,6 +1,6 @@
 // Typed IPC entry point. The only module (with bindings.ts) allowed to talk to Tauri.
 import { Channel } from "@tauri-apps/api/core";
-import { type AppError, commands, events, type PositionUpdate } from "./bindings";
+import { type AppError, commands, events, type PositionUpdate, type SmartRules } from "./bindings";
 
 export type {
   Album,
@@ -43,6 +43,7 @@ export type {
   Settings,
   SettingsPatch,
   ShelfItem,
+  SmartRules,
   StreamFormat,
   Suggestions,
   Track,
@@ -186,6 +187,9 @@ export const ipc = {
   searchHistoryRemove: (query: string) => call(commands.searchHistoryRemove(query)),
   searchHistoryClear: () => call(commands.searchHistoryClear()),
   libFolders: () => call(commands.libFolders()),
+  libSmartCreate: (name: string, rules: SmartRules) => call(commands.libSmartCreate(name, rules)),
+  libSmartUpdate: (id: string, rules: SmartRules) => call(commands.libSmartUpdate(id, rules)),
+  libSmartPreview: (rules: SmartRules) => call(commands.libSmartPreview(rules)),
   localRescan: () => commands.localRescan(),
   localScanStatus: () => commands.localScanStatus(),
   libFolderCreate: (name: string, parent: string | null) =>

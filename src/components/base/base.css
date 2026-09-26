@@ -1797,3 +1797,52 @@ button[data-ui="sidebar-item"] [data-ui="sidebar-name"] {
   padding-left: 1.2em;
   text-align: left;
 }
+
+/* Smart playlist editor */
+[data-ui="smart-editor"] {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--space-unit) * 3);
+  min-width: 0;
+}
+
+/* The rules editor needs a wider dialog. */
+[data-ui="dialog"]:has([data-ui="smart-editor"]) {
+  width: min(720px, calc(100vw - 32px));
+}
+
+[data-ui="smart-rule"] [data-ui="select"] {
+  max-width: 100%;
+}
+
+[data-ui="smart-rules"] {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--space-unit) * 2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+[data-ui="smart-rule"],
+[data-ui="smart-row"],
+[data-ui="smart-range"] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(var(--space-unit) * 2);
+}
+
+[data-ui="smart-rule"] [data-ui="input"] {
+  width: 12ch;
+}
+
+[data-ui="smart-unit"] {
+  color: var(--fg-muted);
+  font-size: 13px;
+}
+
+[data-ui="smart-preview"] {
+  margin: 0;
+  font-weight: 600;
+}

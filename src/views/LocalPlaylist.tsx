@@ -13,7 +13,7 @@ import { formatLongDuration } from "../lib/format";
 import { coverUrl } from "../lib/images";
 import { playlistTitle } from "../lib/playlistName";
 import { onLibraryChanged } from "../stores/library";
-import { showToast } from "../stores/ui";
+import { openSmartEditor, showToast } from "../stores/ui";
 import { slot } from "../themes/registry";
 import { LoadingPage } from "./LoadError";
 
@@ -156,6 +156,8 @@ export default function LocalPlaylist(p: { id: string }) {
   const context = (): PlayContext => ({ kind: "playlist", id: p.id, name: title() });
   /** Generated playlists (mixes, discovery, radar) can only be copied. */
   const readOnly = () => Boolean(info()?.system);
+  /** Smart playlists compute their songs: no adding, removing or reordering. */
+  const fixedItems = () => readOnly() || Boolean(info()?.smart);
   const saveCopy = async () => {
     try {
       const copy = await ipc.libPlaylistDuplicate(p.id, title());
@@ -288,6 +290,16 @@ export default function LocalPlaylist(p: { id: string }) {
                   />
                   {t("page.download")}
                 </label>
+                <Show when={i().smart}>
+                  {(rules) => (
+                    <Dynamic
+                      component={slot("Button")}
+                      onClick={() => openSmartEditor({ playlistId: p.id, initial: rules() })}
+                    >
+                      {t("smart.editRules")}
+                    </Dynamic>
+                  )}
+                </Show>
                 <Dynamic component={slot("Button")} onClick={() => setParams({ edit: "1" })}>
                   {t("playlist.edit")}
                 </Dynamic>
@@ -318,15 +330,15 @@ export default function LocalPlaylist(p: { id: string }) {
                 label={title()}
                 onRangeChange={list.onRange}
                 onPlayIndex={(n) => play(n, "row")}
-                onReorder={readOnly() ? undefined : (from, to) => void reorder(from, to)}
+                onReorder={fixedItems() ? undefined : (from, to) => void reorder(from, to)}
                 onDropTracks={
-                  readOnly()
+                  fixedItems()
                     ? undefined
                     : (dropped, index) =>
                         void ipc.libPlaylistAdd(p.id, dropped.slice(0, 500), index)
                 }
                 menuExtra={
-                  readOnly()
+                  fixedItems()
                     ? undefined
                     : (_, indices) => [
                         {

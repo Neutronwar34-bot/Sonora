@@ -17,6 +17,15 @@ fn now_ms() -> i64 {
         .map_or(0, |d| d.as_millis() as i64)
 }
 
+/// Now, or just after the newest entry: two searches in the same millisecond
+/// still keep their order.
+fn next_stamp(conn: &Connection) -> Result<i64> {
+    let newest: i64 = conn
+        .prepare_cached("SELECT coalesce(max(last_used_at), 0) FROM search_history")?
+        .query_row([], |r| r.get(0))?;
+    Ok(now_ms().max(newest + 1))
+}
+
 pub fn record(conn: &Connection, query: &str) -> Result<()> {
     let q = query.split_whitespace().collect::<Vec<_>>().join(" ");
     if q.is_empty() || q.chars().count() > MAX_LEN {
@@ -26,7 +35,7 @@ pub fn record(conn: &Connection, query: &str) -> Result<()> {
         "INSERT INTO search_history (query, last_used_at) VALUES (?1, ?2)
          ON CONFLICT(query) DO UPDATE SET last_used_at = excluded.last_used_at, uses = uses + 1",
     )?
-    .execute((&q, now_ms()))?;
+    .execute((&q, next_stamp(conn)?))?;
     conn.prepare_cached(
         "DELETE FROM search_history WHERE query NOT IN
            (SELECT query FROM search_history ORDER BY last_used_at DESC LIMIT ?1)",

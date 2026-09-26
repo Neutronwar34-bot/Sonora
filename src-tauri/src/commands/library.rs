@@ -637,3 +637,45 @@ pub fn local_scan_status(
         last: local.last_report(),
     }
 }
+
+/// Creates a smart playlist.
+#[tauri::command]
+#[specta::specta]
+pub async fn lib_smart_create(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    name: String,
+    rules: sonora_library::smart::SmartRules,
+) -> AppResult<String> {
+    let id = write(&state, move |c| playlists::create_smart(c, &name, &rules)).await?;
+    changed(&app, LibraryScope::Playlists, Some(&id));
+    Ok(id)
+}
+
+/// Replaces the rules of a smart playlist.
+#[tauri::command]
+#[specta::specta]
+pub async fn lib_smart_update(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+    rules: sonora_library::smart::SmartRules,
+) -> AppResult<()> {
+    let pid = id.clone();
+    write(&state, move |c| playlists::set_smart(c, &pid, &rules)).await?;
+    changed(&app, LibraryScope::PlaylistItems, Some(&id));
+    Ok(())
+}
+
+/// How many tracks the rules match right now (live preview in the editor).
+#[tauri::command]
+#[specta::specta]
+pub async fn lib_smart_preview(
+    state: State<'_, AppState>,
+    rules: sonora_library::smart::SmartRules,
+) -> AppResult<u32> {
+    read(&state, move |c| {
+        sonora_library::smart::summary(c, &rules).map(|(n, _)| n)
+    })
+    .await
+}

@@ -7,7 +7,7 @@ import { defaultPlaylistName, readDraggedTracks, TRACKS_MIME } from "../hooks/tr
 import { t } from "../i18n";
 import { ipc, type PlaylistFolder, type PlaylistInfo } from "../ipc";
 import { addToPlaylist, createPlaylist, library } from "../stores/library";
-import { type MenuItem, openContextMenu, showToast } from "../stores/ui";
+import { type MenuItem, openContextMenu, openSmartEditor, showToast } from "../stores/ui";
 import { Icon } from "./Icon";
 
 const PLAYLIST_MIME = "application/x-sonora-playlist";
@@ -261,6 +261,7 @@ export default function SidebarPlaylists() {
   const addMenu = (e: MouseEvent) =>
     openContextMenu(e, [
       { id: "playlist", label: t("playlist.new"), run: () => void create() },
+      { id: "smart", label: t("smart.new"), run: () => openSmartEditor() },
       { id: "folder", label: t("folder.new"), run: () => void newFolder() },
     ]);
 

@@ -1,5 +1,5 @@
 import { Router, type RouteSectionProps } from "@solidjs/router";
-import { type Component, createEffect, lazy, on, onMount } from "solid-js";
+import { type Component, createEffect, lazy, on, onMount, Show } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import CommandPalette from "./components/CommandPalette";
 import EqualizerPanel from "./components/EqualizerPanel";
@@ -10,6 +10,7 @@ import { ContextMenuHost, Toasts } from "./components/Overlays";
 import PlayerBar from "./components/PlayerBar";
 import QueuePanel from "./components/QueuePanel";
 import Shortcuts from "./components/Shortcuts";
+import SmartPlaylistEditor from "./components/SmartPlaylistEditor";
 import { useDynamicAccent } from "./hooks/dynamicAccent";
 import { type LanguagePref, locale, setLanguage, setVoice, storeLanguagePref, t } from "./i18n";
 import { ipc } from "./ipc";
@@ -19,7 +20,7 @@ import { loadDownloads } from "./stores/downloads";
 import { loadLibrary } from "./stores/library";
 import { loadPlayer } from "./stores/player";
 import { loadSettings, settings } from "./stores/settings";
-import { rightPanel, showToast } from "./stores/ui";
+import { closeSmartEditor, rightPanel, showToast, smartEditor } from "./stores/ui";
 import { activeTheme, applyTheme } from "./themes/registry";
 import type { ShellId } from "./themes/types";
 
@@ -52,6 +53,16 @@ function Layout(props: RouteSectionProps) {
       <ContextMenuHost />
       <Shortcuts />
       <CommandPalette />
+      <Show when={smartEditor()} keyed>
+        {(ed) => (
+          <SmartPlaylistEditor
+            open
+            playlistId={ed.playlistId}
+            initial={ed.initial}
+            onClose={closeSmartEditor}
+          />
+        )}
+      </Show>
       <LegalNotice />
     </>
   );

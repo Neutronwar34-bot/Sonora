@@ -108,6 +108,8 @@ export const commands = {
 	system: string | null,
 	/**  Sidebar folder, if any. */
 	folder_id: string | null,
+	/**  Rules of a smart playlist (its tracks are computed, not stored). */
+	smart: SmartRules | null,
 	created_at: number,
 	updated_at: number,
 } | null, AppError>(__TAURI_INVOKE("lib_playlist_get", { id })),
@@ -180,6 +182,12 @@ export const commands = {
 	searchHistoryList: (prefix: string, limit: number) => typedError<string[], AppError>(__TAURI_INVOKE("search_history_list", { prefix, limit })),
 	/**  Sidebar folders. */
 	libFolders: () => typedError<PlaylistFolder[], AppError>(__TAURI_INVOKE("lib_folders")),
+	/**  Creates a smart playlist. */
+	libSmartCreate: (name: string, rules: SmartRules) => typedError<string, AppError>(__TAURI_INVOKE("lib_smart_create", { name, rules })),
+	/**  Replaces the rules of a smart playlist. */
+	libSmartUpdate: (id: string, rules: SmartRules) => typedError<null, AppError>(__TAURI_INVOKE("lib_smart_update", { id, rules })),
+	/**  How many tracks the rules match right now (live preview in the editor). */
+	libSmartPreview: (rules: SmartRules) => typedError<number, AppError>(__TAURI_INVOKE("lib_smart_preview", { rules })),
 	/**  Rescans the local music folders in the background. */
 	localRescan: () => __TAURI_INVOKE<void>("local_rescan"),
 	localScanStatus: () => __TAURI_INVOKE<LocalScanStatus>("local_scan_status"),
@@ -430,6 +438,8 @@ export type EqualizerSettings = {
  */
 export type ErrorCode = "internal" | "not_found" | "invalid_input" | "network" | "database" | "not_ready";
 
+export type Field = "title" | "artist" | "album" | "year" | "duration_ms" | "play_count" | "skip_count" | "liked" | "downloaded" | "kind" | "added_at" | "last_played_at";
+
 /**
  *  Parses an artist page. Carousels are classified by the type of their items,
  *  never by their localized titles: the first album carousel holds albums and a
@@ -500,6 +510,8 @@ export type LyricsView = {
 	credit: string | null,
 };
 
+export type MatchMode = "all" | "any";
+
 /**  A genre or mood button on the explore page. */
 export type MoodCategory = {
 	title: string,
@@ -524,6 +536,8 @@ export type NewDownload = {
 };
 
 export type Normalization = "off" | "track" | "album";
+
+export type Op = "is" | "is_not" | "contains" | "not_contains" | "starts_with" | "gt" | "lt" | "between" | "in_last_days" | "not_in_last_days";
 
 /**  An audio output the user can pick. */
 export type OutputDevice = {
@@ -625,6 +639,8 @@ export type PlaylistInfo = {
 	system: string | null,
 	/**  Sidebar folder, if any. */
 	folder_id: string | null,
+	/**  Rules of a smart playlist (its tracks are computed, not stored). */
+	smart: SmartRules | null,
 	created_at: number,
 	updated_at: number,
 };
@@ -691,6 +707,14 @@ export type RouteStats = {
 	failures: number,
 	skipped: boolean,
 };
+
+export type Rule = {
+	field: Field,
+	op: Op,
+	value: RuleValue,
+};
+
+export type RuleValue = boolean | number | null | [(number | null), (number | null)] | string;
 
 export type ScanReport = {
 	/**  Audio files found in the folders. */
@@ -792,6 +816,20 @@ export type SleepTimerView = {
 	ends_at_ms: number | null,
 	end_of_track: boolean,
 };
+
+export type SmartRules = {
+	match?: MatchMode,
+	rules: Rule[],
+	sort: SmartSort | null,
+	limit: number | null,
+};
+
+export type SmartSort = {
+	field: Field,
+	dir?: SortDir,
+};
+
+export type SortDir = "asc" | "desc";
 
 export type StorageSettings = {
 	audio_cache_limit_mb: number,
