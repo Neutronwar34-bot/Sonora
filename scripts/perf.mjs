@@ -83,6 +83,11 @@ function analyzeBundle() {
     const add = (key) => {
       const chunk = manifest[key];
       if (!chunk || initial.has(chunk.file) || files.has(chunk.file)) return;
+      // Font files appear as manifest entries too: they have their own budget.
+      if (/\.(woff2?|ttf|otf)$/.test(chunk.file)) {
+        fonts.add(chunk.file);
+        return;
+      }
       files.add(chunk.file);
       for (const css of chunk.css ?? []) files.add(css);
       for (const asset of chunk.assets ?? []) {
