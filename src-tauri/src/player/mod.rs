@@ -559,14 +559,20 @@ impl Player {
     /// "next" starts without waiting for the network.
     /// Stream preferences from the playback settings.
     fn prefs(&self) -> AudioPrefs {
-        let saver = self
+        use sonora_common::settings::{StreamFormat, StreamingQuality};
+        let (saver, opus) = self
             .app
             .state::<crate::state::AppState>()
             .settings
             .lock()
-            .is_ok_and(|s| s.playback.quality == sonora_common::settings::StreamingQuality::Saver);
+            .map_or((false, true), |s| {
+                (
+                    s.playback.quality == StreamingQuality::Saver,
+                    s.playback.stream_format == StreamFormat::Opus,
+                )
+            });
         AudioPrefs {
-            prefer_opus: false,
+            prefer_opus: opus,
             low_bitrate: saver,
         }
     }

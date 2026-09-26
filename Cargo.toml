@@ -46,3 +46,7 @@ strip = true
 
 [profile.dev.package."*"]
 opt-level = 1
+
+# Vendored with a one-line fix (see third_party/opus-decoder/SONORA.md).
+[patch.crates-io]
+opus-decoder = { path = "third_party/opus-decoder" }

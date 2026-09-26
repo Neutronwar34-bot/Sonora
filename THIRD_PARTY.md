@@ -61,3 +61,4 @@ Vite, vite-plugin-solid, TypeScript, Biome, Vitest, jsdom, @solidjs/testing-libr
 | [Archivo](https://github.com/Omnibus-Type/Archivo) (vía Fontsource, variable con eje `wdth`) | Títulos del tema Brutal (`src/themes/brutal/fonts`) | SIL OFL 1.1 |
 | [IBM Plex Mono](https://github.com/IBM/plex) (vía Fontsource) | Texto y datos del tema Brutal | SIL OFL 1.1 |
 | [ebur128](https://github.com/sdroege/ebur128) | Medición de loudness EBU R128 para normalizar | MIT |
+| [opus-decoder](https://crates.io/crates/opus-decoder) (copia en `third_party/opus-decoder` con un arreglo, ver `SONORA.md`) | Decodificación Opus en Rust puro | MIT o Apache-2.0 |

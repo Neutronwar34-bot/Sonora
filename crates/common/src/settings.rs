@@ -182,6 +182,9 @@ pub struct PlaybackSettings {
     pub output_device: Option<String>,
     #[specta(type = specta_typescript::Number)]
     pub volume: f32,
+    /// Stream format preference: Opus (itag 251, better quality) or AAC.
+    #[serde(default)]
+    pub stream_format: StreamFormat,
     /// Playback speed 0.5–2.0 (by resampling: pitch follows).
     #[serde(default = "one")]
     #[specta(type = specta_typescript::Number)]
@@ -190,6 +193,15 @@ pub struct PlaybackSettings {
 
 fn one() -> f32 {
     1.0
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum StreamFormat {
+    /// Opus when YouTube offers it (almost always), else AAC.
+    #[default]
+    Opus,
+    Aac,
 }
 
 /// 10-band equalizer (31 Hz … 16 kHz), gains in dB (±12).
@@ -240,6 +252,7 @@ impl Default for PlaybackSettings {
             trim_silence: false,
             output_device: None,
             volume: 0.8,
+            stream_format: StreamFormat::Opus,
             speed: 1.0,
         }
     }

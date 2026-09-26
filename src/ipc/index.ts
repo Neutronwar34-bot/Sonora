@@ -36,6 +36,7 @@ export type {
   Settings,
   SettingsPatch,
   ShelfItem,
+  StreamFormat,
   Suggestions,
   Track,
   TrackFilter,

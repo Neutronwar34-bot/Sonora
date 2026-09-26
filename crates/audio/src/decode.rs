@@ -2,6 +2,7 @@
 
 use std::time::Duration;
 
+use symphonia::core::codecs::audio::well_known::CODEC_ID_OPUS;
 use symphonia::core::codecs::audio::{AudioDecoder, AudioDecoderOptions};
 use symphonia::core::errors::Error as SymError;
 use symphonia::core::formats::probe::Hint;
@@ -12,9 +13,44 @@ use symphonia::core::units::{Time, Timestamp};
 
 use crate::{AudioError, Result};
 
+/// Opus has no Symphonia decoder: packets from the demuxer (WebM/Ogg) go to
+/// the pure-Rust `opus-decoder`.
+struct OpusCodec {
+    decoder: opus_decoder::OpusDecoder,
+    channels: usize,
+    /// Samples per channel to drop at the start (OpusHead pre-skip).
+    pre_skip: u64,
+    pcm: Vec<f32>,
+}
+
+enum Codec {
+    Symphonia(Box<dyn AudioDecoder>),
+    Opus(Box<OpusCodec>),
+}
+
+impl Codec {
+    fn reset(&mut self) {
+        match self {
+            Self::Symphonia(d) => d.reset(),
+            Self::Opus(o) => o.decoder.reset(),
+        }
+    }
+}
+
+/// Channel count and pre-skip from an `OpusHead` (RFC 7845 §5.1).
+fn opus_head(extra: Option<&[u8]>) -> (Option<usize>, u64) {
+    match extra {
+        Some(h) if h.len() >= 12 && &h[..8] == b"OpusHead" => (
+            Some(usize::from(h[9])),
+            u64::from(u16::from_le_bytes([h[10], h[11]])),
+        ),
+        _ => (None, 0),
+    }
+}
+
 pub struct Decoder {
     format: Box<dyn FormatReader>,
-    decoder: Box<dyn AudioDecoder>,
+    decoder: Codec,
     track_id: u32,
     pub rate: u32,
     pub channels: usize,
@@ -68,13 +104,31 @@ impl Decoder {
             .as_ref()
             .and_then(|p| p.audio())
             .ok_or_else(|| AudioError::Decode("no audio codec parameters".into()))?;
-        let rate = params
+        let mut rate = params
             .sample_rate
             .ok_or_else(|| AudioError::Decode("unknown sample rate".into()))?;
-        let channels = params.channels.as_ref().map_or(2, |c| c.count());
-        let decoder = symphonia::default::get_codecs()
-            .make_audio_decoder(params, &AudioDecoderOptions::default())
-            .map_err(|e| AudioError::Decode(format!("no decoder: {e}")))?;
+        let mut channels = params.channels.as_ref().map_or(2, |c| c.count());
+        let decoder = if params.codec == CODEC_ID_OPUS {
+            // Opus always decodes at 48 kHz; more than 2 channels are downmixed.
+            let (head_channels, pre_skip) = opus_head(params.extra_data.as_deref());
+            channels = head_channels.unwrap_or(channels).clamp(1, 2);
+            rate = 48_000;
+            let decoder = opus_decoder::OpusDecoder::new(rate, channels)
+                .map_err(|e| AudioError::Decode(format!("opus: {e:?}")))?;
+            let max = decoder.max_frame_size_per_channel() * channels;
+            Codec::Opus(Box::new(OpusCodec {
+                decoder,
+                channels,
+                pre_skip,
+                pcm: vec![0.0; max],
+            }))
+        } else {
+            Codec::Symphonia(
+                symphonia::default::get_codecs()
+                    .make_audio_decoder(params, &AudioDecoderOptions::default())
+                    .map_err(|e| AudioError::Decode(format!("no decoder: {e}")))?,
+            )
+        };
         let time_base = track.time_base;
         let duration = match (time_base, track.duration) {
             (Some(tb), Some(d)) => tb
@@ -116,7 +170,37 @@ impl Decoder {
             if packet.track_id != self.track_id {
                 continue;
             }
-            let buf = match self.decoder.decode(&packet) {
+            let decoder = match &mut self.decoder {
+                Codec::Opus(o) => match o.decoder.decode_float(&packet.data, &mut o.pcm, false) {
+                    Ok(n) if n > 0 => {
+                        let skip = o.pre_skip.min(n as u64) as usize;
+                        o.pre_skip -= skip as u64;
+                        if skip == n {
+                            continue;
+                        }
+                        out.extend_from_slice(&o.pcm[skip * o.channels..n * o.channels]);
+                        let mut produced = n - skip;
+                        if self.skip_frames > 0 {
+                            let start = out.len() - produced * self.channels;
+                            let drop = self.skip_frames.min(produced as u64) as usize;
+                            out.drain(start..start + drop * self.channels);
+                            self.skip_frames -= drop as u64;
+                            produced -= drop;
+                            if produced == 0 {
+                                continue;
+                            }
+                        }
+                        return Ok(Some(produced));
+                    }
+                    Ok(_) => continue,
+                    Err(e) => {
+                        tracing::debug!("skipping undecodable opus packet: {e:?}");
+                        continue;
+                    }
+                },
+                Codec::Symphonia(d) => d,
+            };
+            let buf = match decoder.decode(&packet) {
                 Ok(b) => b,
                 // Skip corrupt packets instead of stopping playback.
                 Err(SymError::DecodeError(e)) => {

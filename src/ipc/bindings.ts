@@ -408,6 +408,8 @@ export type PlaybackSettings = {
 	trim_silence: boolean,
 	output_device: string | null,
 	volume: number,
+	/**  Stream format preference: Opus (itag 251, better quality) or AAC. */
+	stream_format?: StreamFormat,
 	/**  Playback speed 0.5–2.0 (by resampling: pitch follows). */
 	speed?: number,
 };
@@ -599,6 +601,10 @@ export type StorageSettings = {
 	image_cache_limit_mb: number,
 	offline_mode: boolean,
 };
+
+export type StreamFormat = 
+/**  Opus when YouTube offers it (almost always), else AAC. */
+"opus" | "aac";
 
 export type StreamingQuality = "auto" | "high" | "saver";
 

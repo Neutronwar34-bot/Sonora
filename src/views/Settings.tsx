@@ -4,7 +4,7 @@ import { createResource, createSignal, For, type JSX, onMount, Show } from "soli
 import { Dynamic } from "solid-js/web";
 import { DEFAULT_SHORTCUTS, type ShortcutAction } from "../hooks/shortcuts";
 import { type LanguagePref, locale, type MessageKey, t } from "../i18n";
-import { ipc, type Settings, type SettingsPatch } from "../ipc";
+import { ipc, type Settings, type SettingsPatch, type StreamFormat } from "../ipc";
 import { settings, updateSettings } from "../stores/settings";
 import { showToast } from "../stores/ui";
 import { slot, THEMES } from "../themes/registry";
@@ -218,6 +218,17 @@ function Playback(p: { s: Settings }) {
           onChange={(e) => patch("playback", { crossfade_secs: Number(e.currentTarget.value) })}
         />
         <span data-ui="unit">{t("settings.seconds", { n: p.s.playback.crossfade_secs })}</span>
+      </Row>
+      <Row label={t("settings.streamFormat")} hint={t("settings.streamFormatHint")}>
+        <Select<StreamFormat>
+          label={t("settings.streamFormat")}
+          value={p.s.playback.stream_format ?? "opus"}
+          options={[
+            { value: "opus", label: t("settings.streamFormat.opus") },
+            { value: "aac", label: t("settings.streamFormat.aac") },
+          ]}
+          onChange={(stream_format) => patch("playback", { stream_format })}
+        />
       </Row>
       <Row label={t("settings.outputDevice")}>
         <select

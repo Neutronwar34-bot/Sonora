@@ -111,6 +111,11 @@ const es = {
   "errors.loadMessage": "Sin conexión con YouTube Music. Revisa tu red e inténtalo de nuevo.",
   "errors.radioFailed": "No se pudo iniciar la radio.",
   "common.retry": "Reintentar",
+  "settings.streamFormat": "Formato de streaming",
+  "settings.streamFormatHint":
+    "Opus suena mejor con el mismo consumo. Con «Ahorro de datos» se usa AAC de 48 kbps.",
+  "settings.streamFormat.opus": "Opus (recomendado)",
+  "settings.streamFormat.aac": "AAC",
   "eq.title": "Ecualizador",
   "eq.enabled": "Activar ecualizador",
   "eq.preset": "Preajuste",

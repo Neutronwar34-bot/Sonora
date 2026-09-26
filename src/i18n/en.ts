@@ -112,6 +112,11 @@ const en: Messages = {
   "errors.loadMessage": "Couldn't reach YouTube Music. Check your network and try again.",
   "errors.radioFailed": "Couldn't start the radio.",
   "common.retry": "Retry",
+  "settings.streamFormat": "Streaming format",
+  "settings.streamFormatHint":
+    "Opus sounds better at the same data use. Data saver uses 48 kbps AAC.",
+  "settings.streamFormat.opus": "Opus (recommended)",
+  "settings.streamFormat.aac": "AAC",
   "eq.title": "Equalizer",
   "eq.enabled": "Enable equalizer",
   "eq.preset": "Preset",
