@@ -11,6 +11,7 @@ pub mod lyrics;
 mod migrations;
 pub mod playlists;
 pub mod query;
+pub mod scrobbles;
 pub mod search;
 pub mod settings;
 pub mod stream_urls;

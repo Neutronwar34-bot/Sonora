@@ -17,6 +17,7 @@ pub struct Settings {
     pub region: RegionSettings,
     pub shortcuts: ShortcutSettings,
     pub equalizer: EqualizerSettings,
+    pub accounts: AccountSettings,
 }
 
 /// Partial update: each present section replaces the stored one.
@@ -32,6 +33,7 @@ pub struct SettingsPatch {
     pub region: Option<RegionSettings>,
     pub shortcuts: Option<ShortcutSettings>,
     pub equalizer: Option<EqualizerSettings>,
+    pub accounts: Option<AccountSettings>,
 }
 
 impl Settings {
@@ -50,7 +52,7 @@ impl Settings {
         }
         merge!(
             appearance, playback, segments, downloads, storage, library, region, shortcuts,
-            equalizer
+            equalizer, accounts
         );
         changed
     }
@@ -254,6 +256,30 @@ impl Default for PlaybackSettings {
             volume: 0.8,
             stream_format: StreamFormat::Opus,
             speed: 1.0,
+        }
+    }
+}
+
+/// Connected services. Only names and public keys live here; secrets
+/// (Last.fm secret and session, ListenBrainz token) are in the OS keychain.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct AccountSettings {
+    /// Send listens to the connected scrobbling services.
+    pub scrobbling: bool,
+    pub lastfm_api_key: String,
+    /// Set when Last.fm is connected.
+    pub lastfm_user: Option<String>,
+    /// Set when ListenBrainz is connected.
+    pub listenbrainz_user: Option<String>,
+}
+
+impl Default for AccountSettings {
+    fn default() -> Self {
+        Self {
+            scrobbling: true,
+            lastfm_api_key: String::new(),
+            lastfm_user: None,
+            listenbrainz_user: None,
         }
     }
 }

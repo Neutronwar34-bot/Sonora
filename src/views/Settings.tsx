@@ -1,4 +1,4 @@
-// Settings (phase 1): appearance, playback, downloads, storage, region,
+// Settings: appearance, playback, downloads, storage, region, accounts,
 // shortcuts and advanced. Every change applies immediately (no restart).
 import { createResource, createSignal, For, type JSX, onMount, Show } from "solid-js";
 import { Dynamic } from "solid-js/web";
@@ -553,6 +553,191 @@ function Advanced() {
   );
 }
 
+function LastFm(p: { s: Settings; pending: number; onChange: () => void }) {
+  const [key, setKey] = createSignal(p.s.accounts.lastfm_api_key);
+  const [secret, setSecret] = createSignal("");
+  const [waiting, setWaiting] = createSignal(false);
+  const [busy, setBusy] = createSignal(false);
+  const run = async (step: () => Promise<unknown>, ok?: string) => {
+    setBusy(true);
+    try {
+      await step();
+      if (ok) showToast(ok, "success");
+    } catch {
+      showToast(t("accounts.failed"), "error");
+    } finally {
+      setBusy(false);
+      p.onChange();
+    }
+  };
+  return (
+    <Show
+      when={p.s.accounts.lastfm_user}
+      fallback={
+        <div data-ui="account-form">
+          <p data-ui="setting-hint">{t("accounts.lastfmHelp")}</p>
+          <input
+            data-ui="input"
+            type="text"
+            autocomplete="off"
+            spellcheck={false}
+            aria-label={t("accounts.apiKey")}
+            placeholder={t("accounts.apiKey")}
+            value={key()}
+            onInput={(e) => setKey(e.currentTarget.value)}
+          />
+          <input
+            data-ui="input"
+            type="password"
+            autocomplete="off"
+            aria-label={t("accounts.apiSecret")}
+            placeholder={t("accounts.apiSecret")}
+            value={secret()}
+            onInput={(e) => setSecret(e.currentTarget.value)}
+          />
+          <Show
+            when={waiting()}
+            fallback={
+              <Dynamic
+                component={slot("Button")}
+                disabled={busy() || !key().trim() || !secret().trim()}
+                onClick={() =>
+                  void run(async () => {
+                    await ipc.scrobbleLastfmBegin(key(), secret());
+                    setWaiting(true);
+                  })
+                }
+              >
+                {t("accounts.connect")}
+              </Dynamic>
+            }
+          >
+            <p data-ui="setting-hint">{t("accounts.lastfmApprove")}</p>
+            <Dynamic
+              component={slot("Button")}
+              variant="primary"
+              disabled={busy()}
+              onClick={() =>
+                void run(async () => {
+                  await ipc.scrobbleLastfmFinish();
+                  setWaiting(false);
+                  setSecret("");
+                }, t("accounts.connected"))
+              }
+            >
+              {t("accounts.finish")}
+            </Dynamic>
+          </Show>
+        </div>
+      }
+    >
+      {(user) => (
+        <div data-ui="account-form">
+          <p data-ui="setting-hint">
+            {t("accounts.connectedAs", { user: user() })}
+            <Show when={p.pending > 0}> · {t("accounts.pending", { n: p.pending })}</Show>
+          </p>
+          <Dynamic
+            component={slot("Button")}
+            variant="ghost"
+            disabled={busy()}
+            onClick={() => void run(() => ipc.scrobbleDisconnect("lastfm"))}
+          >
+            {t("accounts.disconnect")}
+          </Dynamic>
+        </div>
+      )}
+    </Show>
+  );
+}
+
+function ListenBrainz(p: { s: Settings; pending: number; onChange: () => void }) {
+  const [token, setToken] = createSignal("");
+  const [busy, setBusy] = createSignal(false);
+  const run = async (step: () => Promise<unknown>, ok?: string) => {
+    setBusy(true);
+    try {
+      await step();
+      if (ok) showToast(ok, "success");
+    } catch {
+      showToast(t("accounts.failed"), "error");
+    } finally {
+      setBusy(false);
+      p.onChange();
+    }
+  };
+  return (
+    <Show
+      when={p.s.accounts.listenbrainz_user}
+      fallback={
+        <div data-ui="account-form">
+          <p data-ui="setting-hint">{t("accounts.listenbrainzHelp")}</p>
+          <input
+            data-ui="input"
+            type="password"
+            autocomplete="off"
+            aria-label={t("accounts.token")}
+            placeholder={t("accounts.token")}
+            value={token()}
+            onInput={(e) => setToken(e.currentTarget.value)}
+          />
+          <Dynamic
+            component={slot("Button")}
+            disabled={busy() || !token().trim()}
+            onClick={() =>
+              void run(async () => {
+                await ipc.scrobbleListenbrainzConnect(token());
+                setToken("");
+              }, t("accounts.connected"))
+            }
+          >
+            {t("accounts.connect")}
+          </Dynamic>
+        </div>
+      }
+    >
+      {(user) => (
+        <div data-ui="account-form">
+          <p data-ui="setting-hint">
+            {t("accounts.connectedAs", { user: user() })}
+            <Show when={p.pending > 0}> · {t("accounts.pending", { n: p.pending })}</Show>
+          </p>
+          <Dynamic
+            component={slot("Button")}
+            variant="ghost"
+            disabled={busy()}
+            onClick={() => void run(() => ipc.scrobbleDisconnect("listenbrainz"))}
+          >
+            {t("accounts.disconnect")}
+          </Dynamic>
+        </div>
+      )}
+    </Show>
+  );
+}
+
+function Accounts(p: { s: Settings }) {
+  const [status, { refetch }] = createResource(() => ipc.scrobbleStatus().catch(() => null));
+  const refresh = () => void refetch();
+  return (
+    <Group id="accounts" title={t("settings.section.accounts")}>
+      <Row label={t("accounts.scrobbling")} hint={t("accounts.scrobblingHint")}>
+        <Check
+          label={t("accounts.scrobbling")}
+          checked={p.s.accounts.scrobbling}
+          onChange={(scrobbling) => patch("accounts", { scrobbling })}
+        />
+      </Row>
+      <Row label="Last.fm">
+        <LastFm s={p.s} pending={status()?.lastfm.pending ?? 0} onChange={refresh} />
+      </Row>
+      <Row label="ListenBrainz">
+        <ListenBrainz s={p.s} pending={status()?.listenbrainz.pending ?? 0} onChange={refresh} />
+      </Row>
+    </Group>
+  );
+}
+
 export default function SettingsView() {
   onMount(() => {
     // /settings/<section> scrolls to that section.
@@ -573,6 +758,7 @@ export default function SettingsView() {
             <Downloads s={s()} />
             <Storage s={s()} />
             <Region s={s()} />
+            <Accounts s={s()} />
             <Shortcuts s={s()} />
             <Advanced />
           </div>

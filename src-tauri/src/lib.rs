@@ -9,6 +9,8 @@ mod media;
 pub mod perf;
 mod player;
 mod protocols;
+mod scrobble;
+mod secrets;
 mod shortcuts;
 mod state;
 
@@ -147,6 +149,9 @@ pub fn run() {
             }
             open_database(app.handle().clone(), db_path);
             media::start(app.handle());
+            let scrobbler = scrobble::Scrobbler::new(app.handle().clone());
+            scrobbler.start();
+            app.manage(scrobbler);
             let downloader = downloads::Downloader::new(app.handle().clone());
             downloader.start();
             app.manage(downloader);

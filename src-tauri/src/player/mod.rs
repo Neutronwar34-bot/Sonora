@@ -349,12 +349,20 @@ impl Player {
                     tracing::debug!("position channel closed");
                 }
             }
-            EngineEvent::TrackStarted(_) => {
+            EngineEvent::TrackStarted(id) => {
                 let mut i = lock(&self.inner);
                 i.loaded = true;
                 i.error = None;
+                let track = i
+                    .queue
+                    .current()
+                    .map(|e| e.track.clone())
+                    .filter(|t| t.video_id == id);
                 drop(i);
                 self.emit_state();
+                if let (Some(t), Some(s)) = (track, self.scrobbler()) {
+                    s.now_playing(&t);
+                }
             }
             EngineEvent::TrackEnded(_) => {
                 lock(&self.inner).preloaded = None;
@@ -1096,6 +1104,12 @@ impl Player {
 
     /// Records the current entry in history if it was listened to enough, or as
     /// a skip when the user moved on early.
+    fn scrobbler(&self) -> Option<Arc<crate::scrobble::Scrobbler>> {
+        self.app
+            .try_state::<Arc<crate::scrobble::Scrobbler>>()
+            .map(|s| s.inner().clone())
+    }
+
     fn finish_current(&self, manual: bool) {
         let (entry, listened, duration, context) = {
             let mut i = lock(&self.inner);
@@ -1108,6 +1122,9 @@ impl Player {
             )
         };
         let Some(entry) = entry else { return };
+        if let Some(s) = self.scrobbler() {
+            s.listened(&entry.track, listened, duration);
+        }
         let counts = listened >= COUNT_AS_PLAY_MS || (duration > 0 && listened * 2 >= duration);
         let skipped = !counts && manual && listened > 0;
         if !counts && !skipped {

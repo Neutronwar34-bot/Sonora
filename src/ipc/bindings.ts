@@ -172,6 +172,16 @@ export const commands = {
 } | null, AppError>(__TAURI_INVOKE("lyrics_get", { track })),
 	/**  Manual sync correction for a track, in ms (±5000; positive = later). */
 	lyricsSetOffset: (trackId: string, offsetMs: number) => typedError<null, AppError>(__TAURI_INVOKE("lyrics_set_offset", { trackId, offsetMs })),
+	scrobbleStatus: () => typedError<ScrobbleStatus, AppError>(__TAURI_INVOKE("scrobble_status")),
+	/**
+	 *  Last.fm, step 1: opens the browser page where the user approves Sonora
+	 *  (and returns its address).
+	 */
+	scrobbleLastfmBegin: (apiKey: string, apiSecret: string) => typedError<string, AppError>(__TAURI_INVOKE("scrobble_lastfm_begin", { apiKey, apiSecret })),
+	/**  Last.fm, step 2: once approved, stores the session. */
+	scrobbleLastfmFinish: () => typedError<string, AppError>(__TAURI_INVOKE("scrobble_lastfm_finish")),
+	scrobbleListenbrainzConnect: (token: string) => typedError<string, AppError>(__TAURI_INVOKE("scrobble_listenbrainz_connect", { token })),
+	scrobbleDisconnect: (service: ScrobbleService) => typedError<null, AppError>(__TAURI_INVOKE("scrobble_disconnect", { service })),
 };
 
 /** Events */
@@ -186,6 +196,20 @@ export const events = {
 };
 
 /* Types */
+/**
+ *  Connected services. Only names and public keys live here; secrets
+ *  (Last.fm secret and session, ListenBrainz token) are in the OS keychain.
+ */
+export type AccountSettings = {
+	/**  Send listens to the connected scrobbling services. */
+	scrobbling: boolean,
+	lastfm_api_key: string,
+	/**  Set when Last.fm is connected. */
+	lastfm_user: string | null,
+	/**  Set when ListenBrainz is connected. */
+	listenbrainz_user: string | null,
+};
+
 export type Album = {
 	id: string,
 	title: string,
@@ -564,6 +588,13 @@ export type RouteStats = {
 	skipped: boolean,
 };
 
+export type ScrobbleService = "lastfm" | "listenbrainz";
+
+export type ScrobbleStatus = {
+	lastfm: ServiceStatus,
+	listenbrainz: ServiceStatus,
+};
+
 /**  Result filters. `None` (no filter) returns the mixed "top results" page. */
 export type SearchFilter = "songs" | "videos" | "albums" | "artists" | "community_playlists" | "featured_playlists";
 
@@ -589,6 +620,12 @@ export type SegmentSkipped = {
 	to_ms: number,
 };
 
+export type ServiceStatus = {
+	user: string | null,
+	/**  Listens waiting to be sent. */
+	pending: number,
+};
+
 export type Settings = {
 	appearance: AppearanceSettings,
 	playback: PlaybackSettings,
@@ -599,6 +636,7 @@ export type Settings = {
 	region: RegionSettings,
 	shortcuts: ShortcutSettings,
 	equalizer: EqualizerSettings,
+	accounts: AccountSettings,
 };
 
 /**  Emitted after settings change, with the names of the changed sections. */
@@ -618,6 +656,7 @@ export type SettingsPatch = {
 	region?: RegionSettings | null,
 	shortcuts?: ShortcutSettings | null,
 	equalizer?: EqualizerSettings | null,
+	accounts?: AccountSettings | null,
 };
 
 export type ShelfItem = { type: "track"; item: Track } | { type: "album"; item: AlbumSummary } | { type: "artist"; item: ArtistSummary } | { type: "playlist"; item: PlaylistSummary };

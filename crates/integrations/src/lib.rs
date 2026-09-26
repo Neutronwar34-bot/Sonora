@@ -4,6 +4,7 @@
 
 pub mod lyrics;
 pub mod media;
+pub mod scrobble;
 pub mod sponsorblock;
 
 /// Errors produced by this crate.

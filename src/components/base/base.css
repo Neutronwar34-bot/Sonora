@@ -1520,3 +1520,21 @@ button:disabled {
 [data-ui="now-playing-lyrics"] {
   height: min(40vh, 420px);
 }
+
+/* Accounts */
+[data-ui="account-form"] {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: calc(var(--space-unit) * 2);
+  max-width: 340px;
+}
+
+[data-ui="account-form"] [data-ui="input"] {
+  width: 100%;
+}
+
+[data-ui="account-form"] [data-ui="setting-hint"] {
+  margin: 0;
+  text-align: right;
+}

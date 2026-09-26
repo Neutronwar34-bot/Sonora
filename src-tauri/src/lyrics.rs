@@ -120,7 +120,7 @@ fn sidecar(audio: &Path) -> Option<LyricsView> {
 
 /// Title as a lyrics site knows it: music videos lose "Artist - " and
 /// "(Official Video)"-style suffixes.
-fn search_title(track: &Track) -> String {
+pub fn search_title(track: &Track) -> String {
     if track.kind == TrackKind::Song {
         return track.title.clone();
     }

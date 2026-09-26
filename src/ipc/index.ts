@@ -171,6 +171,13 @@ export const ipc = {
   playerSetShuffle: (on: boolean) => commands.playerSetShuffle(on),
   playerSetRepeat: (...a: Args<typeof commands.playerSetRepeat>) => commands.playerSetRepeat(...a),
   playerState: () => commands.playerState(),
+  scrobbleStatus: () => call(commands.scrobbleStatus()),
+  scrobbleLastfmBegin: (apiKey: string, apiSecret: string) =>
+    call(commands.scrobbleLastfmBegin(apiKey, apiSecret)),
+  scrobbleLastfmFinish: () => call(commands.scrobbleLastfmFinish()),
+  scrobbleListenbrainzConnect: (token: string) => call(commands.scrobbleListenbrainzConnect(token)),
+  scrobbleDisconnect: (...a: Args<typeof commands.scrobbleDisconnect>) =>
+    call(commands.scrobbleDisconnect(...a)),
   lyricsGet: (...a: Args<typeof commands.lyricsGet>) => call(commands.lyricsGet(...a)),
   lyricsSetOffset: (trackId: string, offsetMs: number) =>
     call(commands.lyricsSetOffset(trackId, Math.round(offsetMs))),

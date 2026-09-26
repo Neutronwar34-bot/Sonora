@@ -37,6 +37,7 @@ sonora-downloads.workspace = true
 sonora-sync.workspace = true
 sonora-integrations.workspace = true
 tauri-plugin-dialog = "2"
+keyring = { version = "3", features = ["windows-native", "apple-native", "sync-secret-service", "crypto-rust"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_ProcessStatus", "Win32_System_Threading"] }
