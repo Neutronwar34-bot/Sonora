@@ -776,6 +776,24 @@ pub fn sync_remote(
     Ok((id, added))
 }
 
+/// A new playlist with the union of `ids` (in order: the first playlist,
+/// then what the next ones add), without repeated tracks. Returns its id.
+pub fn merge(conn: &mut Connection, ids: &[String], name: &str) -> Result<String> {
+    let mut seen = std::collections::HashSet::new();
+    let mut tracks = Vec::new();
+    for id in ids {
+        exists(conn, id)?;
+        for t in all_tracks(conn, id)? {
+            if seen.insert(t.video_id.clone()) {
+                tracks.push(t);
+            }
+        }
+    }
+    let new = create(conn, name, None)?;
+    add_items(conn, &new, &tracks, None)?;
+    Ok(new)
+}
+
 #[cfg(test)]
 mod tests {
     use sonora_common::{ArtistRef, TrackKind};
@@ -1033,5 +1051,27 @@ mod tests {
                 .is_err()
         );
         assert_eq!(db.read(move |c| all_tracks(c, &id)).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn merge_keeps_order_without_repeats() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Database::open(&dir.path().join("sonora.db")).unwrap();
+        let merged = db
+            .write_blocking(|c| {
+                let a = create(c, "A", None)?;
+                let b = create(c, "B", None)?;
+                add_items(c, &a, &[track("x"), track("y")], None)?;
+                add_items(c, &b, &[track("y"), track("z"), track("x")], None)?;
+                merge(c, &[a, b], "A + B")
+            })
+            .unwrap();
+        let ids: Vec<String> = db
+            .read(move |c| all_tracks(c, &merged))
+            .unwrap()
+            .into_iter()
+            .map(|t| t.video_id)
+            .collect();
+        assert_eq!(ids, ["x", "y", "z"]);
     }
 }

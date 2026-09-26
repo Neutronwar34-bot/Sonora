@@ -7,7 +7,13 @@ import { defaultPlaylistName, readDraggedTracks, TRACKS_MIME } from "../hooks/tr
 import { t } from "../i18n";
 import { ipc, type PlaylistFolder, type PlaylistInfo } from "../ipc";
 import { addToPlaylist, createPlaylist, library } from "../stores/library";
-import { type MenuItem, openContextMenu, openSmartEditor, showToast } from "../stores/ui";
+import {
+  type MenuItem,
+  openContextMenu,
+  openPlaylistTool,
+  openSmartEditor,
+  showToast,
+} from "../stores/ui";
 import { Icon } from "./Icon";
 
 const PLAYLIST_MIME = "application/x-sonora-playlist";
@@ -127,6 +133,20 @@ export function playlistMenu(
       },
     },
     ...folderMoves(p),
+    ...(p.smart
+      ? []
+      : [
+          {
+            id: "duplicates",
+            label: t("dupes.find"),
+            run: () => openPlaylistTool({ kind: "duplicates", playlist: p }),
+          },
+        ]),
+    {
+      id: "merge",
+      label: t("merge.menu"),
+      run: () => openPlaylistTool({ kind: "merge", playlist: p }),
+    },
     {
       id: "pin",
       label: t(p.pinned ? "playlist.unpin" : "playlist.pin"),

@@ -1846,3 +1846,47 @@ button[data-ui="sidebar-item"] [data-ui="sidebar-name"] {
   margin: 0;
   font-weight: 600;
 }
+
+/* Playlist tools */
+[data-ui="dupes"],
+[data-ui="merge"] {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--space-unit) * 3);
+  max-height: 60vh;
+  overflow-y: auto;
+}
+
+[data-ui="dupes-list"],
+[data-ui="merge-list"] {
+  margin: 0 0 calc(var(--space-unit) * 3);
+  padding: 0;
+  list-style: none;
+}
+
+[data-ui="dupes-list"] li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 calc(var(--space-unit) * 2);
+  padding: calc(var(--space-unit) * 1) 0;
+}
+
+[data-ui="dupes-list"][data-group] {
+  padding-left: calc(var(--space-unit) * 3);
+  border-left: 3px solid var(--border);
+}
+
+[data-ui="dupes-list"] [data-ui="track-artists"] {
+  flex: 1;
+  color: var(--fg-muted);
+}
+
+[data-ui="dupes-count"] {
+  color: var(--fg-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+[data-ui="merge-list"] li {
+  padding: calc(var(--space-unit) * 1) 0;
+}

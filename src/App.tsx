@@ -8,6 +8,7 @@ import LyricsPanel from "./components/LyricsPanel";
 import MainNav from "./components/MainNav";
 import { ContextMenuHost, Toasts } from "./components/Overlays";
 import PlayerBar from "./components/PlayerBar";
+import PlaylistTools from "./components/PlaylistTools";
 import QueuePanel from "./components/QueuePanel";
 import Shortcuts from "./components/Shortcuts";
 import SmartPlaylistEditor from "./components/SmartPlaylistEditor";
@@ -53,6 +54,7 @@ function Layout(props: RouteSectionProps) {
       <ContextMenuHost />
       <Shortcuts />
       <CommandPalette />
+      <PlaylistTools />
       <Show when={smartEditor()} keyed>
         {(ed) => (
           <SmartPlaylistEditor

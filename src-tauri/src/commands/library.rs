@@ -679,3 +679,85 @@ pub async fn lib_smart_preview(
     })
     .await
 }
+
+#[derive(Debug, Clone, serde::Serialize, specta::Type)]
+pub struct ExactDuplicate {
+    pub track: Track,
+    /// Every repeat after the first occurrence (safe to remove).
+    pub extra_item_ids: Vec<i64>,
+}
+
+#[derive(Debug, Clone, serde::Serialize, specta::Type)]
+pub struct DuplicateReport {
+    pub exact: Vec<ExactDuplicate>,
+    /// Groups of items that are probably the same song (review one by one).
+    pub probable: Vec<Vec<PlaylistItem>>,
+}
+
+/// Exact and probable duplicates of a playlist.
+#[tauri::command]
+#[specta::specta]
+pub async fn lib_playlist_duplicates(
+    state: State<'_, AppState>,
+    id: String,
+) -> AppResult<DuplicateReport> {
+    let items = read(&state, move |c| {
+        let mut all = Vec::new();
+        loop {
+            let page = playlists::items_range(c, &id, all.len() as u32, 1000)?;
+            let done = page.len() < 1000;
+            all.extend(page);
+            if done || all.len() >= 20_000 {
+                return Ok(all);
+            }
+        }
+    })
+    .await?;
+    let mut first: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
+    let mut exact: Vec<ExactDuplicate> = Vec::new();
+    let mut unique: Vec<&PlaylistItem> = Vec::new();
+    for item in &items {
+        match first.get(item.track.video_id.as_str()) {
+            Some(&i) => exact[i].extra_item_ids.push(item.item_id),
+            None => {
+                first.insert(&item.track.video_id, exact.len());
+                exact.push(ExactDuplicate {
+                    track: item.track.clone(),
+                    extra_item_ids: Vec::new(),
+                });
+                unique.push(item);
+            }
+        }
+    }
+    exact.retain(|d| !d.extra_item_ids.is_empty());
+    let keyed: Vec<(usize, &Track)> = unique
+        .iter()
+        .enumerate()
+        .map(|(i, it)| (i, &it.track))
+        .collect();
+    let probable = sonora_sync::matcher::probable_duplicates(&keyed)
+        .into_iter()
+        .map(|g| g.into_iter().map(|i| unique[i].clone()).collect())
+        .collect();
+    Ok(DuplicateReport { exact, probable })
+}
+
+/// A new playlist with the union of several (no repeats). Returns its id.
+#[tauri::command]
+#[specta::specta]
+pub async fn lib_playlist_merge(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    ids: Vec<String>,
+    name: String,
+) -> AppResult<String> {
+    if ids.len() < 2 {
+        return Err(AppError::new(
+            ErrorCode::InvalidInput,
+            "pick at least two playlists",
+        ));
+    }
+    let id = write(&state, move |c| playlists::merge(c, &ids, &name)).await?;
+    changed(&app, LibraryScope::Playlists, Some(&id));
+    Ok(id)
+}

@@ -30,6 +30,24 @@ export function closeSmartEditor() {
   setSmartEditor(null);
 }
 
+/** Playlist tool dialog (duplicates or merge) for one playlist. */
+export interface PlaylistToolState {
+  kind: "duplicates" | "merge";
+  playlist: import("../ipc").PlaylistInfo;
+}
+
+const [playlistTool, setPlaylistTool] = createSignal<PlaylistToolState | null>(null);
+
+export { playlistTool };
+
+export function openPlaylistTool(state: PlaylistToolState) {
+  setPlaylistTool(state);
+}
+
+export function closePlaylistTool() {
+  setPlaylistTool(null);
+}
+
 const [paletteOpen, setPaletteOpen] = createSignal(false);
 
 export { paletteOpen };

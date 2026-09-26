@@ -318,6 +318,45 @@ pub fn best_match<'a>(
         .max_by(|a, b| a.1.total_cmp(&b.1))
 }
 
+/// Duplicates "probably the same song" (docs/specs/playlists-export.md):
+/// same normalized title (and variants) and main artist, durations within
+/// ±3 s. Tracks are `(key, track)`; returns groups of ≥ 2 keys, in input
+/// order. Identical track ids are left to the exact-duplicate check.
+pub fn probable_duplicates<K: Clone>(tracks: &[(K, &Track)]) -> Vec<Vec<K>> {
+    const TOLERANCE_MS: u64 = 3_000;
+    let key = |t: &Track| {
+        let n = normalize_title(&t.title);
+        let artist = t.artists.first().map(|a| fold(&a.name)).unwrap_or_default();
+        (n.title, n.variants, artist)
+    };
+    let keys: Vec<_> = tracks.iter().map(|(_, t)| key(t)).collect();
+    let mut used = vec![false; tracks.len()];
+    let mut groups = Vec::new();
+    for i in 0..tracks.len() {
+        if used[i] || keys[i].0.is_empty() {
+            continue;
+        }
+        let mut group = vec![i];
+        for j in i + 1..tracks.len() {
+            let (a, b) = (tracks[i].1, tracks[j].1);
+            let close = match (a.duration_ms, b.duration_ms) {
+                (Some(x), Some(y)) => x.abs_diff(y) <= TOLERANCE_MS,
+                _ => true,
+            };
+            if !used[j] && keys[j] == keys[i] && close && a.video_id != b.video_id {
+                group.push(j);
+            }
+        }
+        if group.len() > 1 {
+            for &g in &group {
+                used[g] = true;
+            }
+            groups.push(group.into_iter().map(|g| tracks[g].0.clone()).collect());
+        }
+    }
+    groups
+}
+
 #[cfg(test)]
 mod tests {
     use sonora_common::{AlbumRef, ArtistRef, TrackKind};
@@ -444,5 +483,33 @@ mod tests {
         let candidates = [far.clone(), near.clone()];
         let picked = best_match(&a, &candidates, AUTO_MATCH).unwrap();
         assert_eq!(picked.0.duration_ms, Some(321_000));
+    }
+
+    #[test]
+    fn probable_duplicates_need_same_song_artist_and_length() {
+        let mut a = t(
+            "Instant Crush (Official Video)",
+            "Daft Punk",
+            Some(337_000),
+            TrackKind::Video,
+        );
+        a.video_id = "v1".into();
+        let mut b = t("Instant Crush", "daft punk", Some(338_500), TrackKind::Song);
+        b.video_id = "s1".into();
+        let mut live = t(
+            "Instant Crush (Live)",
+            "Daft Punk",
+            Some(337_000),
+            TrackKind::Song,
+        );
+        live.video_id = "l1".into();
+        let mut long = t("Instant Crush", "Daft Punk", Some(400_000), TrackKind::Song);
+        long.video_id = "x1".into();
+        let mut other = t("Get Lucky", "Daft Punk", Some(337_000), TrackKind::Song);
+        other.video_id = "g1".into();
+        let list = [(1, &a), (2, &live), (3, &b), (4, &long), (5, &other)];
+        assert_eq!(probable_duplicates(&list), [vec![1, 3]]);
+        // The same id twice is an exact duplicate, not a probable one.
+        assert!(probable_duplicates(&[(1, &a), (2, &a)]).is_empty());
     }
 }

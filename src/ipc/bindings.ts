@@ -182,6 +182,10 @@ export const commands = {
 	searchHistoryList: (prefix: string, limit: number) => typedError<string[], AppError>(__TAURI_INVOKE("search_history_list", { prefix, limit })),
 	/**  Sidebar folders. */
 	libFolders: () => typedError<PlaylistFolder[], AppError>(__TAURI_INVOKE("lib_folders")),
+	/**  Exact and probable duplicates of a playlist. */
+	libPlaylistDuplicates: (id: string) => typedError<DuplicateReport, AppError>(__TAURI_INVOKE("lib_playlist_duplicates", { id })),
+	/**  A new playlist with the union of several (no repeats). Returns its id. */
+	libPlaylistMerge: (ids: string[], name: string) => typedError<string, AppError>(__TAURI_INVOKE("lib_playlist_merge", { ids, name })),
 	/**  Creates a smart playlist. */
 	libSmartCreate: (name: string, rules: SmartRules) => typedError<string, AppError>(__TAURI_INVOKE("lib_smart_create", { name, rules })),
 	/**  Replaces the rules of a smart playlist. */
@@ -423,6 +427,12 @@ export type DownloadsProgress = {
 	items: DownloadProgress[],
 };
 
+export type DuplicateReport = {
+	exact: ExactDuplicate[],
+	/**  Groups of items that are probably the same song (review one by one). */
+	probable: PlaylistItem[][],
+};
+
 /**  10-band equalizer (31 Hz … 16 kHz), gains in dB (±12). */
 export type EqualizerSettings = {
 	enabled: boolean,
@@ -437,6 +447,12 @@ export type EqualizerSettings = {
  *  contract even before a command uses them.
  */
 export type ErrorCode = "internal" | "not_found" | "invalid_input" | "network" | "database" | "not_ready";
+
+export type ExactDuplicate = {
+	track: Track,
+	/**  Every repeat after the first occurrence (safe to remove). */
+	extra_item_ids: number[],
+};
 
 export type Field = "title" | "artist" | "album" | "year" | "duration_ms" | "play_count" | "skip_count" | "liked" | "downloaded" | "kind" | "added_at" | "last_played_at";
 
