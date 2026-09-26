@@ -1,12 +1,18 @@
-//! The engine thread: owns the decoder, resampler and output, reacts to
-//! commands and emits events. Decoding runs ahead of playback into the ring
-//! buffer; the device callback only copies from it.
+//! The engine thread: owns two decks (current and next), the resampler and the
+//! output; reacts to commands and emits events. Decoding runs ahead of
+//! playback into the ring buffer; the device callback only copies from it.
+//!
+//! Gapless: when the current deck runs out, the next deck's samples follow in
+//! the same ring buffer with no gap. Crossfade: during the last N seconds both
+//! decks are mixed with a constant-power (cos/sin) curve. Either way the
+//! transition is announced when the device reaches it, not when it's decoded.
 
+use std::f32::consts::FRAC_PI_2;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
-use crossbeam_channel::{Receiver, RecvTimeoutError, Sender};
+use crossbeam_channel::{Receiver, Sender, select, unbounded};
 
 use crate::decode::{Decoder, hint_for, remix};
 use crate::gain::db_to_linear;
@@ -21,6 +27,12 @@ pub(crate) enum Command {
         start: Duration,
         autoplay: bool,
     },
+    /// Prepare the track that follows the current one (gapless or crossfade).
+    PreloadNext {
+        item: PlayableItem,
+        crossfade: Duration,
+    },
+    ClearNext,
     Play,
     Pause,
     Seek(Duration),
@@ -30,6 +42,8 @@ pub(crate) enum Command {
 }
 
 const POSITION_EVERY: Duration = Duration::from_millis(250);
+/// `NearEnd` fires this long before the current track ends.
+pub(crate) const NEAR_END: Duration = Duration::from_secs(15);
 
 /// Cache file extension for a stream MIME type.
 fn ext_for_mime(mime: Option<&str>) -> &'static str {
@@ -40,20 +54,152 @@ fn ext_for_mime(mime: Option<&str>) -> &'static str {
     }
 }
 
-struct Current {
+/// One decoding pipeline: source → decoder → gain → resampler → remix, with
+/// the converted samples waiting in `buf`.
+pub(crate) struct Deck {
     id: String,
     decoder: Decoder,
     resampler: StreamResampler,
     gain: f32,
     eof: bool,
     duration: Option<Duration>,
-    /// Position at `base_frames` (set on load and seek).
+    /// Track position of the first produced frame (after a start offset or seek).
+    start_pos: Duration,
+    /// Output frames produced since `start_pos`.
+    produced: u64,
+    out_channels: usize,
+    scratch: Vec<f32>,
+    buf: Vec<f32>,
+    at: usize,
+}
+
+impl Deck {
+    fn open(
+        item: &PlayableItem,
+        source: Box<dyn symphonia::core::io::MediaSource>,
+        hint: &symphonia::core::formats::probe::Hint,
+        start: Duration,
+        out_rate: u32,
+        out_channels: usize,
+    ) -> Result<Self> {
+        let mut decoder = Decoder::open(source, hint)?;
+        let start_pos = if start > Duration::ZERO {
+            decoder.seek(start)?
+        } else {
+            Duration::ZERO
+        };
+        let resampler = StreamResampler::new(decoder.rate, out_rate, decoder.channels)?;
+        let duration = decoder.duration.or(item.duration_hint);
+        Ok(Self {
+            id: item.id.clone(),
+            decoder,
+            resampler,
+            gain: db_to_linear(item.gain_db.clamp(-12.0, 12.0)),
+            eof: false,
+            duration,
+            start_pos,
+            produced: 0,
+            out_channels,
+            scratch: Vec::with_capacity(8192),
+            buf: Vec::with_capacity(16_384),
+            at: 0,
+        })
+    }
+
+    fn available(&self) -> usize {
+        self.buf.len() - self.at
+    }
+
+    fn drained(&self) -> bool {
+        self.eof && self.available() == 0
+    }
+
+    /// Frames left until the end of the track, if its duration is known.
+    fn remaining_frames(&self, rate: u32) -> Option<u64> {
+        let d = self.duration?.checked_sub(self.start_pos)?;
+        let total = (d.as_secs_f64() * f64::from(rate)) as u64;
+        Some(total.saturating_sub(self.produced))
+    }
+
+    /// Decodes one block into `buf` (or flushes the resampler at the end).
+    fn decode_more(&mut self) -> Result<()> {
+        if self.at > 0 && self.at == self.buf.len() {
+            self.buf.clear();
+            self.at = 0;
+        }
+        self.scratch.clear();
+        let mut converted = Vec::new();
+        let block = self.decoder.next_block(&mut self.scratch).map_err(|e| {
+            // I/O failures (expired URL, network) are recoverable by re-resolving.
+            if matches!(e, AudioError::Decode(ref m) if m.contains("download failed") || m.contains("network"))
+            {
+                AudioError::Source(e.to_string())
+            } else {
+                e
+            }
+        })?;
+        match block {
+            Some(_) => {
+                if self.gain != 1.0 {
+                    for s in &mut self.scratch {
+                        *s *= self.gain;
+                    }
+                }
+                self.resampler.process(&self.scratch, &mut converted)?;
+            }
+            None => {
+                self.resampler.finish(&mut converted)?;
+                self.eof = true;
+            }
+        }
+        if self.decoder.channels == self.out_channels {
+            self.buf.extend_from_slice(&converted);
+        } else {
+            remix(
+                &converted,
+                self.decoder.channels,
+                self.out_channels,
+                &mut self.buf,
+            );
+        }
+        Ok(())
+    }
+
+    /// Jumps to `pos`; returns where the decoder actually landed.
+    fn seek(&mut self, pos: Duration) -> Result<Duration> {
+        let pos = self.duration.map_or(pos, |d| pos.min(d));
+        let at = self.decoder.seek(pos)?;
+        self.resampler.reset();
+        self.buf.clear();
+        self.at = 0;
+        self.eof = false;
+        self.start_pos = at;
+        self.produced = 0;
+        Ok(at)
+    }
+}
+
+/// What the listener hears: the position clock of the audible track.
+#[derive(Debug, Clone)]
+struct Timing {
+    id: String,
     base_pos: Duration,
     base_frames: u64,
-    decoded: Vec<f32>,
-    /// Converted samples not yet accepted by the ring buffer.
-    carry: Vec<f32>,
-    carry_at: usize,
+    duration: Option<Duration>,
+}
+
+enum Wake {
+    Command(Command),
+    Opened(Box<Result<Deck>>),
+    Shutdown,
+    Idle,
+}
+
+/// A next deck being opened on a helper thread (HTTP opens can block).
+struct Opening {
+    id: String,
+    crossfade: Duration,
+    rx: Receiver<Result<Deck>>,
 }
 
 pub(crate) struct Engine {
@@ -61,11 +207,26 @@ pub(crate) struct Engine {
     output: Option<Output>,
     shared: Arc<Shared>,
     events: Sender<EngineEvent>,
-    current: Option<Current>,
     state: PlaybackState,
     http: Option<reqwest::blocking::Client>,
     last_position: Instant,
     cache: Option<Arc<dyn SourceCache>>,
+    /// Deck feeding the ring buffer now.
+    deck: Option<Deck>,
+    /// Preloaded deck that follows `deck`.
+    next: Option<Deck>,
+    opening: Option<Opening>,
+    /// Crossfade length for the upcoming transition (0 = gapless).
+    fade_frames: u64,
+    /// Frames already mixed while a crossfade is in progress.
+    fading: Option<u64>,
+    /// The audible track.
+    playing: Option<Timing>,
+    /// A transition written to the ring but not audible yet: (frames_played at
+    /// which it becomes audible, timing of the new track).
+    pending: Option<(u64, Timing)>,
+    near_end_sent: bool,
+    mix: Vec<f32>,
 }
 
 impl Engine {
@@ -80,11 +241,19 @@ impl Engine {
             output: None,
             shared,
             events,
-            current: None,
             state: PlaybackState::Stopped,
             http: None,
             last_position: Instant::now(),
             cache,
+            deck: None,
+            next: None,
+            opening: None,
+            fade_frames: 0,
+            fading: None,
+            playing: None,
+            pending: None,
+            near_end_sent: false,
+            mix: Vec::with_capacity(8192),
         }
     }
 
@@ -108,47 +277,77 @@ impl Engine {
         });
     }
 
+    fn frames_played(&self) -> u64 {
+        self.shared.frames_played.load(Ordering::Relaxed)
+    }
+
     pub(crate) fn run(mut self, commands: Receiver<Command>) {
         loop {
             let busy = self.needs_data();
             let wait = if busy {
                 Duration::ZERO
-            } else if self.current.is_some() {
+            } else if self.deck.is_some() || self.opening.is_some() {
                 Duration::from_millis(20)
             } else {
                 Duration::MAX
             };
-            let cmd = if wait == Duration::MAX {
-                commands.recv().map_err(|_| RecvTimeoutError::Disconnected)
-            } else {
-                commands.recv_timeout(wait)
-            };
-            match cmd {
-                Ok(Command::Shutdown) | Err(RecvTimeoutError::Disconnected) => break,
-                Ok(c) => self.handle(c),
-                Err(RecvTimeoutError::Timeout) => {}
+            match self.wait(&commands, wait) {
+                Wake::Shutdown => break,
+                Wake::Command(c) => self.handle(c),
+                Wake::Opened(result) => self.on_opened(*result),
+                Wake::Idle => {}
             }
             if self.shared.device_lost.swap(false, Ordering::Relaxed) {
                 self.reopen_output();
             }
             if let Err(e) = self.fill() {
-                let id = self.current.as_ref().map(|c| c.id.clone());
+                let id = self.deck.as_ref().map(|c| c.id.clone());
                 self.error(id, &e);
                 self.stop();
             }
-            self.check_end();
+            self.advance();
             self.report_position(false);
         }
         self.shared.running.store(false, Ordering::Relaxed);
     }
 
+    /// Waits for a command, the next deck finishing to open, or the timeout.
+    fn wait(&self, commands: &Receiver<Command>, wait: Duration) -> Wake {
+        let timeout = if wait == Duration::MAX {
+            crossbeam_channel::never()
+        } else {
+            crossbeam_channel::after(wait)
+        };
+        let opening = self
+            .opening
+            .as_ref()
+            .map_or_else(crossbeam_channel::never, |op| op.rx.clone());
+        select! {
+            recv(commands) -> c => match c {
+                Ok(Command::Shutdown) | Err(_) => Wake::Shutdown,
+                Ok(c) => Wake::Command(c),
+            },
+            recv(opening) -> r => match r {
+                Ok(result) => Wake::Opened(Box::new(result)),
+                Err(_) => Wake::Idle,
+            },
+            recv(timeout) -> _ => Wake::Idle,
+        }
+    }
+
     fn needs_data(&self) -> bool {
-        let (Some(c), Some(out)) = (&self.current, &self.output) else {
+        let (Some(d), Some(out)) = (&self.deck, &self.output) else {
             return false;
         };
-        let pending = c.carry.len() - c.carry_at;
-        !c.eof && pending == 0 && out.producer.slots() > out.producer.buffer().capacity() / 4
-            || pending > 0 && out.producer.slots() > 0
+        let capacity = out.producer.buffer().capacity();
+        let has_room = out.producer.slots() > capacity / 4;
+        let can_produce = d.available() > 0
+            || !d.eof
+            || self
+                .next
+                .as_ref()
+                .is_some_and(|n| n.available() > 0 || !n.eof);
+        (has_room && can_produce) || (d.available() > 0 && out.producer.slots() > 0)
     }
 
     fn handle(&mut self, cmd: Command) {
@@ -164,15 +363,17 @@ impl Engine {
                     self.stop();
                 }
             }
+            Command::PreloadNext { item, crossfade } => self.preload(item, crossfade),
+            Command::ClearNext => self.clear_next(),
             Command::Play => {
-                if self.current.is_some() {
+                if self.deck.is_some() {
                     self.shared.running.store(true, Ordering::Relaxed);
                     self.set_state(PlaybackState::Playing);
                     self.report_position(true);
                 }
             }
             Command::Pause => {
-                if self.current.is_some() {
+                if self.deck.is_some() {
                     self.shared.running.store(false, Ordering::Relaxed);
                     self.set_state(PlaybackState::Paused);
                     self.report_position(true);
@@ -180,7 +381,7 @@ impl Engine {
             }
             Command::Seek(pos) => {
                 if let Err(e) = self.seek(pos) {
-                    let id = self.current.as_ref().map(|c| c.id.clone());
+                    let id = self.playing.as_ref().map(|c| c.id.clone());
                     self.error(id, &e);
                 }
             }
@@ -204,8 +405,21 @@ impl Engine {
             .ok_or_else(|| AudioError::Output("no output".into()))
     }
 
+    fn http_client(&mut self) -> Result<reqwest::blocking::Client> {
+        if let Some(c) = &self.http {
+            return Ok(c.clone());
+        }
+        let c = reqwest::blocking::Client::builder()
+            .connect_timeout(Duration::from_secs(5))
+            .build()
+            .map_err(|e| AudioError::Source(e.to_string()))?;
+        self.http = Some(c.clone());
+        Ok(c)
+    }
+
     fn open_source(
-        &mut self,
+        http: Option<reqwest::blocking::Client>,
+        cache: Option<Arc<dyn SourceCache>>,
         id: &str,
         source: &Source,
     ) -> Result<(
@@ -223,19 +437,9 @@ impl Engine {
                 content_length,
                 mime,
             } => {
-                let client = match &self.http {
-                    Some(c) => c.clone(),
-                    None => {
-                        let c = reqwest::blocking::Client::builder()
-                            .connect_timeout(Duration::from_secs(5))
-                            .build()
-                            .map_err(|e| AudioError::Source(e.to_string()))?;
-                        self.http = Some(c.clone());
-                        c
-                    }
-                };
-                let seed = self.cache.as_ref().and_then(|c| c.head(id));
-                let hook = self.cache.clone().map(|cache| {
+                let client = http.ok_or_else(|| AudioError::Source("no http client".into()))?;
+                let seed = cache.as_ref().and_then(|c| c.head(id));
+                let hook = cache.map(|cache| {
                     let (id, ext) = (id.to_owned(), ext_for_mime(mime.as_deref()));
                     Box::new(move |bytes: Vec<u8>| cache.store_complete(&id, ext, bytes))
                         as crate::source::OnComplete
@@ -253,38 +457,37 @@ impl Engine {
         }
     }
 
+    fn open_deck(&mut self, item: &PlayableItem, start: Duration) -> Result<Deck> {
+        let (rate, channels) = {
+            let out = self.ensure_output()?;
+            (out.rate, out.channels as usize)
+        };
+        let http = match item.source {
+            Source::Http { .. } => Some(self.http_client()?),
+            Source::File(_) => None,
+        };
+        let (source, hint) = Self::open_source(http, self.cache.clone(), &item.id, &item.source)?;
+        Deck::open(item, source, &hint, start, rate, channels)
+    }
+
     fn load(&mut self, item: PlayableItem, start: Duration, autoplay: bool) -> Result<()> {
         self.set_state(PlaybackState::Loading);
         self.shared.running.store(false, Ordering::Relaxed);
-        let out_rate = {
-            let out = self.ensure_output()?;
-            out.flush();
-            out.rate
-        };
-        self.current = None;
+        self.ensure_output()?.flush();
+        self.deck = None;
+        self.clear_next();
+        self.pending = None;
+        self.playing = None;
 
-        let (source, hint) = self.open_source(&item.id, &item.source)?;
-        let mut decoder = Decoder::open(source, &hint)?;
-        let base_pos = if start > Duration::ZERO {
-            decoder.seek(start)?
-        } else {
-            Duration::ZERO
-        };
-        let resampler = StreamResampler::new(decoder.rate, out_rate, decoder.channels)?;
-        let duration = decoder.duration.or(item.duration_hint);
-        self.current = Some(Current {
-            id: item.id.clone(),
-            decoder,
-            resampler,
-            gain: db_to_linear(item.gain_db.clamp(-12.0, 12.0)),
-            eof: false,
-            duration,
-            base_pos,
-            base_frames: self.shared.frames_played.load(Ordering::Relaxed),
-            decoded: Vec::with_capacity(8192),
-            carry: Vec::with_capacity(16_384),
-            carry_at: 0,
+        let deck = self.open_deck(&item, start)?;
+        self.playing = Some(Timing {
+            id: deck.id.clone(),
+            base_pos: deck.start_pos,
+            base_frames: self.frames_played(),
+            duration: deck.duration,
         });
+        self.deck = Some(deck);
+        self.near_end_sent = false;
         // Prime the ring before starting so the first callback has audio.
         self.fill()?;
         self.emit(EngineEvent::TrackStarted(item.id));
@@ -298,22 +501,102 @@ impl Engine {
         Ok(())
     }
 
+    /// Opens the next deck on a helper thread so the ring keeps being fed.
+    fn preload(&mut self, item: PlayableItem, crossfade: Duration) {
+        if self.deck.is_none() {
+            return;
+        }
+        let (rate, channels) = match self.ensure_output() {
+            Ok(out) => (out.rate, out.channels as usize),
+            Err(_) => return,
+        };
+        let http = match item.source {
+            Source::Http { .. } => self.http_client().ok(),
+            Source::File(_) => None,
+        };
+        let cache = self.cache.clone();
+        let (tx, rx) = unbounded();
+        let id = item.id.clone();
+        let spawned = std::thread::Builder::new()
+            .name("sonora-audio-preload".into())
+            .spawn(move || {
+                let deck = Self::open_source(http, cache, &item.id, &item.source).and_then(
+                    |(source, hint)| {
+                        Deck::open(&item, source, &hint, Duration::ZERO, rate, channels)
+                    },
+                );
+                let _ = tx.send(deck);
+            });
+        if spawned.is_ok() {
+            self.next = None;
+            self.opening = Some(Opening { id, crossfade, rx });
+        }
+    }
+
+    fn on_opened(&mut self, result: Result<Deck>) {
+        let Some(op) = self.opening.take() else {
+            return;
+        };
+        match result {
+            Ok(deck) => {
+                let rate = self.output.as_ref().map_or(48_000, |o| o.rate);
+                self.fade_frames = (op.crossfade.as_secs_f64() * f64::from(rate)) as u64;
+                tracing::debug!(
+                    id = op.id,
+                    fade_frames = self.fade_frames,
+                    "next deck ready"
+                );
+                self.next = Some(deck);
+            }
+            // The track will just end; the player loads the next one normally.
+            Err(e) => tracing::warn!(id = op.id, "cannot preload next track: {e}"),
+        }
+    }
+
+    /// Drops the preloaded deck (queue changed). An audible transition stays.
+    fn clear_next(&mut self) {
+        self.opening = None;
+        if let Some((_, t)) = &self.pending
+            && self.fading.is_some()
+            && self.next.as_ref().is_some_and(|n| n.id == t.id)
+        {
+            // Mid-crossfade and not audible yet: cancel it; the ring keeps the mix
+            // already written, which fades back into the current deck.
+            self.pending = None;
+        }
+        self.fading = None;
+        self.next = None;
+        self.near_end_sent = false;
+    }
+
     fn seek(&mut self, pos: Duration) -> Result<()> {
-        let Some(out) = &self.output else {
+        if self.output.is_none() || self.deck.is_none() {
+            return Ok(());
+        }
+        if let Some(out) = &self.output {
+            out.flush();
+        }
+        // During a transition, seek the track the listener hears.
+        let audible = self.playing.as_ref().map(|t| t.id.clone());
+        if let Some(next) = self.next.take()
+            && audible.as_deref() == Some(next.id.as_str())
+        {
+            self.deck = Some(next);
+        }
+        self.pending = None;
+        self.fading = None;
+        self.opening = None;
+        self.near_end_sent = false;
+        let Some(d) = &mut self.deck else {
             return Ok(());
         };
-        let Some(c) = &mut self.current else {
-            return Ok(());
-        };
-        out.flush();
-        let pos = c.duration.map_or(pos, |d| pos.min(d));
-        let at = c.decoder.seek(pos)?;
-        c.resampler.reset();
-        c.carry.clear();
-        c.carry_at = 0;
-        c.eof = false;
-        c.base_pos = at;
-        c.base_frames = self.shared.frames_played.load(Ordering::Relaxed);
+        let at = d.seek(pos)?;
+        self.playing = Some(Timing {
+            id: d.id.clone(),
+            base_pos: at,
+            base_frames: self.shared.frames_played.load(Ordering::Relaxed),
+            duration: d.duration,
+        });
         self.fill()?;
         self.report_position(true);
         Ok(())
@@ -324,84 +607,186 @@ impl Engine {
         if let Some(out) = &self.output {
             out.flush();
         }
-        self.current = None;
+        self.deck = None;
+        self.next = None;
+        self.opening = None;
+        self.fading = None;
+        self.pending = None;
+        self.playing = None;
         self.set_state(PlaybackState::Stopped);
     }
 
-    /// Decodes ahead until the ring buffer is full or the track ends.
-    fn fill(&mut self) -> Result<()> {
-        let (Some(out), Some(c)) = (&mut self.output, &mut self.current) else {
-            return Ok(());
+    /// Schedules the switch to the next deck at the current write position.
+    fn schedule_transition(&mut self) {
+        let (Some(out), Some(next)) = (&self.output, &self.next) else {
+            return;
         };
-        let out_channels = out.channels as usize;
-        loop {
-            // Push what's pending first.
-            if c.carry_at < c.carry.len() {
-                let free = out.producer.slots();
-                let n = free.min(c.carry.len() - c.carry_at);
-                if n == 0 {
-                    return Ok(());
-                }
-                if let Ok(chunk) = out.producer.write_chunk_uninit(n) {
-                    let written =
-                        chunk.fill_from_iter(c.carry[c.carry_at..c.carry_at + n].iter().copied());
-                    c.carry_at += written;
-                }
-                continue;
-            }
-            c.carry.clear();
-            c.carry_at = 0;
-            if c.eof {
-                return Ok(());
-            }
-            // Keep decode bursts short so commands stay responsive.
-            if out.producer.slots() < out.producer.buffer().capacity() / 8 {
-                return Ok(());
-            }
-            c.decoded.clear();
-            let mut converted = Vec::new();
-            match c.decoder.next_block(&mut c.decoded).map_err(|e| {
-                // I/O failures (expired URL, network) are recoverable by re-resolving.
-                if matches!(e, AudioError::Decode(ref m) if m.contains("download failed") || m.contains("network")) {
-                    AudioError::Source(e.to_string())
-                } else {
-                    e
-                }
-            })? {
-                Some(_) => {
-                    if c.gain != 1.0 {
-                        for s in &mut c.decoded {
-                            *s *= c.gain;
-                        }
-                    }
-                    c.resampler.process(&c.decoded, &mut converted)?;
-                }
-                None => {
-                    c.resampler.finish(&mut converted)?;
-                    c.eof = true;
-                }
-            }
-            if c.decoder.channels == out_channels {
-                c.carry.extend_from_slice(&converted);
-            } else {
-                remix(&converted, c.decoder.channels, out_channels, &mut c.carry);
-            }
+        let at = self.frames_played() + out.queued_frames() as u64;
+        self.pending = Some((
+            at,
+            Timing {
+                id: next.id.clone(),
+                base_pos: next.start_pos,
+                base_frames: at,
+                duration: next.duration,
+            },
+        ));
+    }
+
+    /// Writes `samples` to the ring; returns how many were accepted.
+    fn push(out: &mut Output, samples: &[f32]) -> usize {
+        let n = samples.len().min(out.producer.slots());
+        if n == 0 {
+            return 0;
+        }
+        match out.producer.write_chunk_uninit(n) {
+            Ok(chunk) => chunk.fill_from_iter(samples[..n].iter().copied()),
+            Err(_) => 0,
         }
     }
 
+    /// Decodes ahead until the ring buffer is full or nothing is left.
+    fn fill(&mut self) -> Result<()> {
+        let Some(out) = &self.output else {
+            return Ok(());
+        };
+        let (rate, ch) = (out.rate, out.channels as usize);
+        loop {
+            let Some(out) = self.output.as_mut() else {
+                return Ok(());
+            };
+            let free = out.producer.slots() / ch * ch;
+            if free == 0 {
+                return Ok(());
+            }
+            let capacity = out.producer.buffer().capacity();
+            let Some(deck) = self.deck.as_mut() else {
+                return Ok(());
+            };
+
+            // Start a crossfade when the current deck enters its last N seconds.
+            if self.fading.is_none()
+                && self.fade_frames > 0
+                && self.next.is_some()
+                && !deck.drained()
+                && deck
+                    .remaining_frames(rate)
+                    .is_some_and(|r| r <= self.fade_frames)
+            {
+                self.fading = Some(0);
+                self.schedule_transition();
+                continue;
+            }
+
+            if let Some(done) = self.fading {
+                let Some(next) = self.next.as_mut() else {
+                    self.fading = None;
+                    continue;
+                };
+                if next.available() == 0 && !next.eof {
+                    if let Err(e) = next.decode_more() {
+                        tracing::warn!(id = next.id, "next deck failed mid-fade: {e}");
+                        self.next = None;
+                        self.fading = None;
+                        self.pending = None;
+                    }
+                    continue;
+                }
+                if deck.available() == 0 && !deck.eof {
+                    if free < capacity / 8 {
+                        return Ok(());
+                    }
+                    deck.decode_more()?;
+                    continue;
+                }
+                let b = next.available();
+                let a = if deck.drained() {
+                    usize::MAX
+                } else {
+                    deck.available()
+                };
+                let left = (self.fade_frames.saturating_sub(done) as usize) * ch;
+                let n = free.min(b).min(a).min(left.max(ch)) / ch * ch;
+                if b == 0 || n == 0 {
+                    // Next deck ended during the fade (very short track): finish now.
+                    self.finish_fade();
+                    continue;
+                }
+                self.mix.clear();
+                let fade = self.fade_frames.max(1) as f32;
+                for f in 0..n / ch {
+                    let t = ((done + f as u64) as f32 / fade).min(1.0);
+                    let (ga, gb) = ((t * FRAC_PI_2).cos(), (t * FRAC_PI_2).sin());
+                    for c in 0..ch {
+                        let i = f * ch + c;
+                        let sa = if deck.drained() {
+                            0.0
+                        } else {
+                            deck.buf[deck.at + i]
+                        };
+                        let sb = next.buf[next.at + i];
+                        self.mix.push(sa * ga + sb * gb);
+                    }
+                }
+                let written = Self::push(out, &self.mix) / ch * ch;
+                if !deck.drained() {
+                    deck.at += written;
+                    deck.produced += (written / ch) as u64;
+                }
+                next.at += written;
+                next.produced += (written / ch) as u64;
+                let done = done + (written / ch) as u64;
+                self.fading = Some(done);
+                if done >= self.fade_frames {
+                    self.finish_fade();
+                }
+                continue;
+            }
+
+            if deck.available() > 0 {
+                let n = free.min(deck.available()) / ch * ch;
+                let written = Self::push(out, &deck.buf[deck.at..deck.at + n]) / ch * ch;
+                deck.at += written;
+                deck.produced += (written / ch) as u64;
+                if written == 0 {
+                    return Ok(());
+                }
+                continue;
+            }
+            if !deck.eof {
+                // Keep decode bursts short so commands stay responsive.
+                if out.producer.slots() < capacity / 8 {
+                    return Ok(());
+                }
+                deck.decode_more()?;
+                continue;
+            }
+            // Drained: gapless switch to the next deck, if one is ready.
+            if self.next.is_some() {
+                self.schedule_transition();
+                self.deck = self.next.take();
+                self.near_end_sent = false;
+                continue;
+            }
+            return Ok(());
+        }
+    }
+
+    fn finish_fade(&mut self) {
+        self.fading = None;
+        self.deck = self.next.take();
+        self.near_end_sent = false;
+    }
+
     fn position(&self) -> Option<(Duration, Option<Duration>)> {
-        let c = self.current.as_ref()?;
+        let t = self.playing.as_ref()?;
         let rate = self.output.as_ref()?.rate as f64;
-        let played = self
-            .shared
-            .frames_played
-            .load(Ordering::Relaxed)
-            .saturating_sub(c.base_frames);
-        let mut pos = c.base_pos + Duration::from_secs_f64(played as f64 / rate);
-        if let Some(d) = c.duration {
+        let played = self.frames_played().saturating_sub(t.base_frames);
+        let mut pos = t.base_pos + Duration::from_secs_f64(played as f64 / rate);
+        if let Some(d) = t.duration {
             pos = pos.min(d);
         }
-        Some((pos, c.duration))
+        Some((pos, t.duration))
     }
 
     fn report_position(&mut self, force: bool) {
@@ -420,22 +805,63 @@ impl Engine {
         }
     }
 
-    fn check_end(&mut self) {
-        let ended = match (&self.current, &self.output) {
-            (Some(c), Some(out)) => {
-                c.eof && c.carry_at >= c.carry.len() && out.queued_frames() == 0
+    /// Transitions that became audible, "near end" notices and the final end.
+    fn advance(&mut self) {
+        // A switch written earlier has reached the speakers.
+        if let Some((at, _)) = &self.pending
+            && self.frames_played() >= *at
+            && let Some((_, timing)) = self.pending.take()
+        {
+            let from = self
+                .playing
+                .replace(timing.clone())
+                .map(|t| t.id)
+                .unwrap_or_default();
+            self.emit(EngineEvent::Transition {
+                from,
+                to: timing.id.clone(),
+            });
+            self.emit(EngineEvent::TrackStarted(timing.id));
+            self.report_position(true);
+        }
+
+        // Ask for the next track ~15 s before the end (once per deck).
+        if !self.near_end_sent
+            && self.next.is_none()
+            && self.opening.is_none()
+            && let (Some(d), Some(out)) = (&self.deck, &self.output)
+        {
+            let near_frames = (NEAR_END.as_secs_f64() * f64::from(out.rate)) as u64;
+            if d.eof
+                || d.remaining_frames(out.rate)
+                    .is_some_and(|r| r <= near_frames)
+            {
+                self.near_end_sent = true;
+                self.emit(EngineEvent::NearEnd(d.id.clone()));
+            }
+        }
+
+        // Nothing left to play and the ring has run dry.
+        let ended = match (&self.deck, &self.output) {
+            (Some(d), Some(out)) => {
+                d.drained()
+                    && self.next.is_none()
+                    && self.opening.is_none()
+                    && self.pending.is_none()
+                    && out.queued_frames() == 0
             }
             _ => false,
         };
         if ended {
             let id = self
-                .current
+                .playing
                 .as_ref()
-                .map(|c| c.id.clone())
+                .map(|t| t.id.clone())
                 .unwrap_or_default();
             self.report_position(true);
             self.shared.running.store(false, Ordering::Relaxed);
-            self.current = None;
+            self.deck = None;
+            self.playing = None;
             self.emit(EngineEvent::TrackEnded(id));
             self.set_state(PlaybackState::Stopped);
         }
@@ -449,13 +875,16 @@ impl Engine {
         self.output = None;
         match Output::open(&self.target, self.shared.clone()) {
             Ok(out) => {
-                let rate = out.rate;
+                let (rate, ch) = (out.rate, out.channels as usize);
                 self.output = Some(out);
-                if let (Some(c), Some(pos)) = (&mut self.current, resume) {
-                    match StreamResampler::new(c.decoder.rate, rate, c.decoder.channels) {
-                        Ok(r) => c.resampler = r,
+                // A preloaded deck was built for the old device: rebuild on demand.
+                self.clear_next();
+                if let (Some(d), Some(pos)) = (&mut self.deck, resume) {
+                    match StreamResampler::new(d.decoder.rate, rate, d.decoder.channels) {
+                        Ok(r) => d.resampler = r,
                         Err(e) => tracing::warn!("resampler after device change: {e}"),
                     }
+                    d.out_channels = ch;
                     if let Err(e) = self.seek(pos) {
                         tracing::warn!("resume after device change failed: {e}");
                     }
@@ -464,7 +893,7 @@ impl Engine {
                 tracing::info!("audio output reopened");
             }
             Err(e) => {
-                let id = self.current.as_ref().map(|c| c.id.clone());
+                let id = self.playing.as_ref().map(|c| c.id.clone());
                 self.error(id, &e);
                 self.stop();
             }

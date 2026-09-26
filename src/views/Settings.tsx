@@ -183,6 +183,19 @@ function Playback(p: { s: Settings }) {
           onChange={(quality) => patch("playback", { quality })}
         />
       </Row>
+      <Row label={t("settings.crossfade")} hint={t("settings.crossfadeHint")}>
+        <input
+          type="range"
+          min={0}
+          max={12}
+          step={1}
+          aria-label={t("settings.crossfade")}
+          aria-valuetext={t("settings.seconds", { n: p.s.playback.crossfade_secs })}
+          value={p.s.playback.crossfade_secs}
+          onChange={(e) => patch("playback", { crossfade_secs: Number(e.currentTarget.value) })}
+        />
+        <span data-ui="unit">{t("settings.seconds", { n: p.s.playback.crossfade_secs })}</span>
+      </Row>
       <Row label={t("settings.outputDevice")}>
         <select
           data-ui="select"

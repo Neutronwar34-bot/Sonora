@@ -395,6 +395,16 @@ impl Queue {
     }
 
     /// The next `n` entries that `next(false)` would play, in order.
+    /// The entry an automatic advance (track ended) would play, without
+    /// changing anything. Same result as the next `next(true)` call, since the
+    /// shuffle generator is cloned too.
+    pub fn peek_auto_next(&self) -> Option<QueueEntry> {
+        match self.clone().next(true) {
+            Step::Play(entry) => Some(entry),
+            Step::Restart | Step::Stop => None,
+        }
+    }
+
     pub fn peek_next(&self, n: usize) -> Vec<&QueueEntry> {
         self.user_queue
             .iter()
@@ -459,6 +469,37 @@ mod tests {
             tracks(&["1", "2", "3", "4"]),
             start,
         )
+    }
+
+    #[test]
+    fn peek_auto_next_predicts_the_automatic_advance() {
+        // Every combination the gapless preload can meet: in order, shuffled,
+        // repeat all/one, user queue, and the end of the context.
+        for (shuffle, repeat) in [
+            (false, RepeatMode::Off),
+            (true, RepeatMode::Off),
+            (false, RepeatMode::All),
+            (true, RepeatMode::All),
+            (false, RepeatMode::One),
+        ] {
+            let mut q = q();
+            album(&mut q, 0);
+            q.set_shuffle(shuffle);
+            q.set_repeat(repeat);
+            q.play_next(tracks(&["u1"]));
+            for _ in 0..10 {
+                let predicted = q.peek_auto_next().map(|e| e.track.video_id);
+                let step = q.next(true);
+                let actual = match &step {
+                    Step::Play(e) => Some(e.track.video_id.clone()),
+                    _ => None,
+                };
+                assert_eq!(predicted, actual, "shuffle={shuffle} repeat={repeat:?}");
+                if actual.is_none() {
+                    break;
+                }
+            }
+        }
     }
 
     #[test]

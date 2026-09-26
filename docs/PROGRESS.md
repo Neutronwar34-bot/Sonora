@@ -5,7 +5,7 @@ Leyenda: `[ ]` pendiente · `[~]` en curso · `[x]` hecha · `[!]` bloqueada (in
 Formato de nota: `[x] T0.1 — 2026-09-24 — qué se hizo / decisiones / deudas`
 
 ## Tarea actual
-T2.1
+T2.2
 
 ## Fase 0 — Fundaciones
 - [x] T0.1 — 2026-09-23 — Plantilla oficial solid-ts integrada; ventana oculta hasta `app_ready` (con respaldo a 5 s); Biome, rustfmt y clippy configurados; workspace Cargo en la raíz (edition 2024). Toolchain local en `../.toolchain` (MSVC portable, rustup, pnpm) con `env.sh`/`env.ps1`. La primera compilación tarda ~30 min en esta máquina.
@@ -35,7 +35,7 @@ T2.1
 - [x] T1.14 — 2026-09-26 — `pnpm perf` con biblioteca sembrada de 10 000 pistas (`crates/library/examples/seed.rs`) y una serie de sondeos por tema (Neo y Brutal). Todo dentro de los techos salvo el arranque total, que es el bloqueo ya registrado (WebView2 desde HDD; la parte de interfaz es 176–194 ms). Arreglos: fuentes solo con subconjunto latino (Brutal pasaba de 150 KB), el script contaba las fuentes como JS+CSS del tema. Accesibilidad por teclado revisada vista por vista: foco visible global, Alt+↑/↓ para reordenar filas de playlist y entradas de la cola, «Mover arriba/abajo» en el menú de playlists de la barra lateral (alternativas al arrastre); el resto (listas, menús, diálogos, controles, búsqueda, ajustes) ya era navegable. Pendiente de medir a mano: scroll a 60 fps con traza de rendimiento en cada tema; RAM reproduciendo (requiere red en el sondeo).
 
 ## Fase 2 — Reproductor completo
-- [ ] T2.1 Gapless y crossfade
+- [x] T2.1 — 2026-09-26 — Motor con dos decks: el siguiente se abre en un hilo auxiliar (la apertura HTTP no frena el ring), `NearEnd` 15 s antes del final, cambio al siguiente deck en la misma muestra (gapless) o mezcla de potencia constante cos/sin durante los últimos N s (crossfade); la transición se anuncia (`Transition` + `TrackStarted`) cuando el dispositivo la alcanza, calculado con los frames en cola, y la posición sigue a la pista audible. Seek durante una transición actúa sobre la pista que suena; `clear_next` si la cola cambia. Reproductor: precarga en `NearEnd` con la misma entrada que daría el avance automático (`Queue::peek_auto_next`, probado con aleatorio/repetición/cola de usuario), avanza la cola en `Transition` sin recargar, sin crossfade dentro de un álbum en orden. Ajuste «Fundido entre canciones» (0–12 s). Salida `Capture` para tests: unión gapless de 1,2 s sin ninguna muestra a cero y crossfade de 0,4 s que dura 1,6 s con la mezcla a 0,707 en el centro. Pendiente: escucha real del crossfade (el usuario no estaba).
 - [ ] T2.2 Normalización
 - [ ] T2.3 EQ, velocidad, temporizador
 - [ ] T2.4 Soporte Opus

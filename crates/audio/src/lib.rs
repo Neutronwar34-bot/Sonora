@@ -86,6 +86,14 @@ pub enum EngineEvent {
     },
     TrackStarted(String),
     TrackEnded(String),
+    /// About 15 s before the current track ends (once): time to `preload_next`.
+    NearEnd(String),
+    /// The preloaded track took over without a gap (or after a crossfade),
+    /// at the moment it became audible. Followed by `TrackStarted(to)`.
+    Transition {
+        from: String,
+        to: String,
+    },
     /// `recoverable`: the source failed (e.g. expired URL); re-resolve and reload.
     Error {
         track_id: Option<String>,
@@ -170,6 +178,17 @@ impl AudioEngine {
             start: start_at,
             autoplay,
         });
+    }
+
+    /// Prepares the track that follows the current one. With `crossfade` > 0
+    /// the two overlap for that long; otherwise they join without a gap.
+    pub fn preload_next(&self, item: PlayableItem, crossfade: Duration) {
+        self.send(Command::PreloadNext { item, crossfade });
+    }
+
+    /// Forgets the preloaded track (the queue changed). `NearEnd` fires again.
+    pub fn clear_next(&self) {
+        self.send(Command::ClearNext);
     }
 
     pub fn play(&self) {
@@ -334,6 +353,126 @@ mod tests {
         };
         assert!((5_800..=6_200).contains(pos_ms), "{pos_ms}");
         assert!((9_900..=10_100).contains(dur_ms), "{dur_ms}");
+    }
+
+    /// 16-bit PCM WAV with a constant value (any gap shows up as zeros).
+    fn dc_wav(dir: &std::path::Path, name: &str, seconds: f32, value: i16) -> PathBuf {
+        let (rate, channels) = (48_000u32, 2u16);
+        let frames = (rate as f32 * seconds) as u32;
+        let data_len = frames * u32::from(channels) * 2;
+        let mut v = Vec::with_capacity(44 + data_len as usize);
+        v.extend_from_slice(b"RIFF");
+        v.extend_from_slice(&(36 + data_len).to_le_bytes());
+        v.extend_from_slice(b"WAVEfmt ");
+        v.extend_from_slice(&16u32.to_le_bytes());
+        v.extend_from_slice(&1u16.to_le_bytes());
+        v.extend_from_slice(&channels.to_le_bytes());
+        v.extend_from_slice(&rate.to_le_bytes());
+        v.extend_from_slice(&(rate * u32::from(channels) * 2).to_le_bytes());
+        v.extend_from_slice(&(channels * 2).to_le_bytes());
+        v.extend_from_slice(&16u16.to_le_bytes());
+        v.extend_from_slice(b"data");
+        v.extend_from_slice(&data_len.to_le_bytes());
+        for _ in 0..frames * u32::from(channels) {
+            v.extend_from_slice(&value.to_le_bytes());
+        }
+        let p = dir.join(name);
+        std::fs::write(&p, v).unwrap();
+        p
+    }
+
+    fn capture_engine() -> (
+        AudioEngine,
+        Receiver<EngineEvent>,
+        Arc<std::sync::Mutex<Vec<f32>>>,
+    ) {
+        let sink = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let (eng, rx) = AudioEngine::new(EngineConfig {
+            output: OutputTarget::Capture {
+                rate: 48_000,
+                channels: 2,
+                sink: sink.clone(),
+            },
+            volume: 1.0,
+            cache: None,
+        })
+        .unwrap();
+        (eng, rx, sink)
+    }
+
+    fn file_item(id: &str, path: PathBuf) -> PlayableItem {
+        PlayableItem {
+            id: id.into(),
+            source: Source::File(path),
+            gain_db: 0.0,
+            duration_hint: None,
+        }
+    }
+
+    /// Plays `a` then `b` (preloaded on `NearEnd`) and returns the captured
+    /// samples between the first and last non-silent frame, plus the events.
+    fn play_pair(a: PathBuf, b: PathBuf, crossfade: Duration) -> (Vec<f32>, Vec<EngineEvent>) {
+        let (eng, rx, sink) = capture_engine();
+        eng.load(file_item("a", a), Duration::ZERO, true);
+        let mut events = next_matching(
+            &rx,
+            Duration::from_secs(5),
+            |e| matches!(e, EngineEvent::NearEnd(id) if id == "a"),
+        );
+        eng.preload_next(file_item("b", b), crossfade);
+        events.extend(next_matching(
+            &rx,
+            Duration::from_secs(10),
+            |e| matches!(e, EngineEvent::TrackEnded(id) if id == "b"),
+        ));
+        std::thread::sleep(Duration::from_millis(50));
+        let all = sink.lock().unwrap().clone();
+        let first = all.iter().position(|s| *s != 0.0).unwrap();
+        let last = all.iter().rposition(|s| *s != 0.0).unwrap();
+        (all[first..=last].to_vec(), events)
+    }
+
+    #[test]
+    fn gapless_join_has_no_silent_samples() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = dc_wav(dir.path(), "a.wav", 0.6, 8_000);
+        let b = dc_wav(dir.path(), "b.wav", 0.6, 4_000);
+        let (audible, events) = play_pair(a, b, Duration::ZERO);
+        assert!(
+            audible.iter().all(|s| *s != 0.0),
+            "{} zero samples at the join",
+            audible.iter().filter(|s| **s == 0.0).count()
+        );
+        // Both tracks, back to back: 1.2 s of audio (±15 ms for the start ramp).
+        let secs = audible.len() as f64 / 2.0 / 48_000.0;
+        assert!((secs - 1.2).abs() < 0.015, "{secs} s");
+        assert!(events.contains(&EngineEvent::Transition {
+            from: "a".into(),
+            to: "b".into()
+        }));
+        assert!(events.contains(&EngineEvent::TrackStarted("b".into())));
+        assert!(!events.contains(&EngineEvent::TrackEnded("a".into())));
+    }
+
+    #[test]
+    fn crossfade_overlaps_the_tracks() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = dc_wav(dir.path(), "a.wav", 1.0, 16_000);
+        let b = dc_wav(dir.path(), "b.wav", 1.0, 8_000);
+        let (audible, events) = play_pair(a, b, Duration::from_millis(400));
+        // 1.0 + 1.0 − 0.4 s of overlap.
+        let secs = audible.len() as f64 / 2.0 / 48_000.0;
+        assert!((secs - 1.6).abs() < 0.02, "{secs} s");
+        assert!(events.contains(&EngineEvent::Transition {
+            from: "a".into(),
+            to: "b".into()
+        }));
+        // Constant power: mid-fade both are at cos/sin(π/4) ≈ 0.707.
+        let (va, vb) = (16_000.0 / 32_768.0, 8_000.0 / 32_768.0);
+        let mid = (0.6 + 0.2) * 48_000.0 * 2.0;
+        let s = audible[mid as usize];
+        let expected = (va + vb) * std::f32::consts::FRAC_1_SQRT_2;
+        assert!((s - expected).abs() < 0.01, "{s} vs {expected}");
     }
 
     #[test]

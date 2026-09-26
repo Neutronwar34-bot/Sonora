@@ -130,6 +130,12 @@ pub enum OutputTarget {
     Device(Option<String>),
     /// No device: a thread consumes in real time (tests, headless).
     Null { rate: u32, channels: u16 },
+    /// Like `Null`, but keeps every rendered sample (tests of joins and fades).
+    Capture {
+        rate: u32,
+        channels: u16,
+        sink: Arc<std::sync::Mutex<Vec<f32>>>,
+    },
 }
 
 /// An open output. Dropping it stops the stream.
@@ -195,6 +201,30 @@ fn ring(rate: u32, channels: u16) -> (Producer<f32>, Consumer<f32>) {
     RingBuffer::new(len.max(4096))
 }
 
+/// Consumes the ring in real time without a device, optionally recording.
+fn run_headless(
+    rate: u32,
+    channels: u16,
+    sink: Option<Arc<std::sync::Mutex<Vec<f32>>>>,
+    shared: Arc<Shared>,
+    ready: Sender<Result<(u32, u16, Producer<f32>)>>,
+    stop: Receiver<()>,
+) {
+    let (producer, consumer) = ring(rate, channels);
+    let _ = ready.send(Ok((rate, channels, producer)));
+    let mut renderer = Renderer::new(consumer, shared, rate, channels as usize);
+    let period = Duration::from_millis(10);
+    let mut buf = vec![0.0f32; (rate as usize / 100) * channels as usize];
+    while stop.recv_timeout(period).is_err() {
+        renderer.render(&mut buf);
+        if let Some(sink) = &sink
+            && let Ok(mut v) = sink.lock()
+        {
+            v.extend_from_slice(&buf);
+        }
+    }
+}
+
 fn run_output(
     target: OutputTarget,
     shared: Arc<Shared>,
@@ -203,15 +233,13 @@ fn run_output(
 ) {
     match target {
         OutputTarget::Null { rate, channels } => {
-            let (producer, consumer) = ring(rate, channels);
-            let _ = ready.send(Ok((rate, channels, producer)));
-            let mut renderer = Renderer::new(consumer, shared, rate, channels as usize);
-            let period = Duration::from_millis(10);
-            let mut buf = vec![0.0f32; (rate as usize / 100) * channels as usize];
-            while stop.recv_timeout(period).is_err() {
-                renderer.render(&mut buf);
-            }
+            run_headless(rate, channels, None, shared, ready, stop)
         }
+        OutputTarget::Capture {
+            rate,
+            channels,
+            sink,
+        } => run_headless(rate, channels, Some(sink), shared, ready, stop),
         OutputTarget::Device(id) => match device::build(id.as_deref(), shared) {
             Ok((stream, rate, channels, producer)) => {
                 let _ = ready.send(Ok((rate, channels, producer)));

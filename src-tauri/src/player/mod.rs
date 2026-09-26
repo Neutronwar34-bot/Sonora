@@ -117,6 +117,8 @@ struct Inner {
     last_pos_ms: u64,
     error: Option<String>,
     dirty: bool,
+    /// Entry handed to the engine as the next deck (gapless/crossfade).
+    preloaded: Option<QueueEntry>,
 }
 
 pub struct Player {
@@ -168,6 +170,7 @@ impl Player {
                 last_pos_ms: 0,
                 error: None,
                 dirty: false,
+                preloaded: None,
             }),
             engine,
             resolver,
@@ -273,6 +276,7 @@ impl Player {
     }
 
     fn emit_queue(&self) {
+        self.check_preloaded();
         let view = self.queue_page(0, QUEUE_VIEW_LIMIT);
         if let Err(e) = QueueChanged(view).emit(&self.app) {
             tracing::debug!("cannot emit queue: {e}");
@@ -322,10 +326,13 @@ impl Player {
                 self.emit_state();
             }
             EngineEvent::TrackEnded(_) => {
+                lock(&self.inner).preloaded = None;
                 self.finish_current(false);
                 let step = lock(&self.inner).queue.next(true);
                 self.apply(step);
             }
+            EngineEvent::NearEnd(id) => self.preload_next(&id),
+            EngineEvent::Transition { to, .. } => self.on_transition(&to),
             EngineEvent::Error {
                 message,
                 recoverable,
@@ -372,6 +379,7 @@ impl Player {
         let token = {
             let mut i = lock(&self.inner);
             i.token += 1;
+            i.preloaded = None;
             i.status = PlaybackState::Loading;
             i.position_ms = start_ms;
             i.last_pos_ms = start_ms;
@@ -531,6 +539,99 @@ impl Player {
                 }
             }
         });
+    }
+
+    /// Crossfade for the transition from the current entry to `next`: none
+    /// inside an album played in order (live and continuous albums).
+    fn crossfade_for(&self, next: &QueueEntry) -> Duration {
+        let secs = self
+            .app
+            .state::<crate::state::AppState>()
+            .settings
+            .lock()
+            .map_or(0, |s| s.playback.crossfade_secs.min(12));
+        let i = lock(&self.inner);
+        let same_album = matches!(i.queue.context, Some(PlayContext::Album { .. }))
+            && !i.queue.shuffle
+            && i.queue.current().is_some_and(|cur| {
+                cur.track.album.as_ref().and_then(|a| a.id.as_ref())
+                    == next.track.album.as_ref().and_then(|a| a.id.as_ref())
+            });
+        if same_album {
+            Duration::ZERO
+        } else {
+            Duration::from_secs(u64::from(secs))
+        }
+    }
+
+    /// `NearEnd`: hands the engine the entry that follows (gapless or crossfade).
+    fn preload_next(self: &Arc<Self>, ending: &str) {
+        let (next, token) = {
+            let i = lock(&self.inner);
+            let current = i.queue.current().map(|e| e.track.video_id.as_str());
+            if current != Some(ending) {
+                return;
+            }
+            (i.queue.peek_auto_next(), i.token)
+        };
+        let Some(next) = next else { return };
+        let fade = self.crossfade_for(&next);
+        let this = self.clone();
+        tauri::async_runtime::spawn(async move {
+            let Ok(item) = this.playable(&next.track).await else {
+                return; // it will be loaded normally when the current one ends
+            };
+            let mut i = lock(&this.inner);
+            if i.token != token || i.queue.peek_auto_next().as_ref() != Some(&next) {
+                return; // the user moved on or the queue changed meanwhile
+            }
+            i.preloaded = Some(next);
+            drop(i);
+            this.engine.preload_next(item, fade);
+        });
+    }
+
+    /// The preloaded entry became audible: advance the queue without reloading.
+    fn on_transition(self: &Arc<Self>, to: &str) {
+        let expected = lock(&self.inner).preloaded.take();
+        self.finish_current(false);
+        let step = lock(&self.inner).queue.next(true);
+        match step {
+            Step::Play(entry)
+                if expected.as_ref().is_some_and(|e| e.track.video_id == to)
+                    && entry.track.video_id == to =>
+            {
+                self.pin(&entry.track.video_id);
+                {
+                    let mut i = lock(&self.inner);
+                    i.token += 1;
+                    i.loaded = true;
+                    i.retries = 0;
+                    i.listened_ms = 0;
+                    i.last_pos_ms = 0;
+                    i.position_ms = 0;
+                    i.duration_ms = entry.track.duration_ms.unwrap_or(0);
+                    i.error = None;
+                    i.dirty = true;
+                }
+                self.emit_state();
+                self.emit_queue();
+                self.prefetch_next();
+            }
+            // The queue no longer agrees with what the engine played: follow the queue.
+            other => self.apply(other),
+        }
+    }
+
+    /// Drops the engine's next deck if the queue now leads somewhere else.
+    fn check_preloaded(&self) {
+        let mut i = lock(&self.inner);
+        let Some(pre) = &i.preloaded else { return };
+        if i.queue.peek_auto_next().as_ref() != Some(pre) {
+            i.preloaded = None;
+            drop(i);
+            self.engine.clear_next();
+        }
     }
 
     fn apply(self: &Arc<Self>, step: Step) {

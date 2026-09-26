@@ -111,6 +111,10 @@ const es = {
   "errors.loadMessage": "Sin conexión con YouTube Music. Revisa tu red e inténtalo de nuevo.",
   "errors.radioFailed": "No se pudo iniciar la radio.",
   "common.retry": "Reintentar",
+  "settings.crossfade": "Fundido entre canciones",
+  "settings.crossfadeHint":
+    "0 = sin huecos (gapless). No se aplica dentro de un álbum reproducido en orden.",
+  "settings.seconds": "{n} s",
   "queue.moveHint": "Quitar de la cola (Alt+↑/↓ para moverla)",
   "playlist.moveUp": "Mover arriba",
   "playlist.moveDown": "Mover abajo",
