@@ -86,6 +86,39 @@ pub fn local_file(conn: &Connection, id: &str) -> Result<Option<String>> {
         .flatten())
 }
 
+/// Stores a track's integrated loudness in LUFS (`tracks.loudness_db`).
+pub fn set_loudness(conn: &Connection, id: &str, lufs: f64) -> Result<()> {
+    conn.prepare_cached("UPDATE tracks SET loudness_db = ?2 WHERE id = ?1")?
+        .execute((id, lufs))?;
+    Ok(())
+}
+
+/// Loudness (LUFS) of a track, and the average of its album's known tracks.
+pub fn loudness(conn: &Connection, id: &str) -> Result<(Option<f64>, Option<f64>)> {
+    Ok(conn
+        .prepare_cached(
+            "SELECT t.loudness_db,
+                    (SELECT avg(o.loudness_db) FROM tracks o
+                      WHERE t.album_id IS NOT NULL AND o.album_id = t.album_id
+                        AND o.loudness_db IS NOT NULL)
+               FROM tracks t WHERE t.id = ?1",
+        )?
+        .query_row([id], |r| Ok((r.get(0)?, r.get(1)?)))
+        .optional()?
+        .unwrap_or((None, None)))
+}
+
+/// Downloaded or imported files whose loudness hasn't been measured yet.
+pub fn unmeasured_files(conn: &Connection, limit: u32) -> Result<Vec<(String, String)>> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT id, COALESCE(download_path, local_path) FROM tracks
+          WHERE loudness_db IS NULL AND COALESCE(download_path, local_path) IS NOT NULL
+          LIMIT ?1",
+    )?;
+    let rows = stmt.query_map([limit], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
 /// One listening event (see `docs/specs/player-queue.md`, "Historial de escuchas").
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Play {
@@ -171,6 +204,38 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let db = Database::open(&dir.path().join("sonora.db")).unwrap();
         (dir, db)
+    }
+
+    #[test]
+    fn loudness_per_track_and_album() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = crate::Database::open(&dir.path().join("sonora.db")).unwrap();
+        let mk = |id: &str| Track {
+            video_id: id.into(),
+            title: id.into(),
+            artists: vec![],
+            album: Some(AlbumRef {
+                id: Some("MPRE1".into()),
+                title: "A".into(),
+            }),
+            duration_ms: None,
+            thumbnail: None,
+            explicit: false,
+            kind: TrackKind::Song,
+            year: None,
+        };
+        db.write_blocking(move |c| {
+            upsert_tracks(c, &[mk("a"), mk("b"), mk("c")])?;
+            set_loudness(c, "a", -10.0)?;
+            set_loudness(c, "b", -16.0)
+        })
+        .unwrap();
+        assert_eq!(
+            db.read(|c| loudness(c, "a")).unwrap(),
+            (Some(-10.0), Some(-13.0))
+        );
+        assert_eq!(db.read(|c| loudness(c, "c")).unwrap(), (None, Some(-13.0)));
+        assert_eq!(db.read(|c| loudness(c, "zzz")).unwrap(), (None, None));
     }
 
     #[test]

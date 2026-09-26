@@ -111,6 +111,12 @@ const es = {
   "errors.loadMessage": "Sin conexión con YouTube Music. Revisa tu red e inténtalo de nuevo.",
   "errors.radioFailed": "No se pudo iniciar la radio.",
   "common.retry": "Reintentar",
+  "settings.normalization": "Normalizar volumen",
+  "settings.normalizationHint": "Iguala el volumen entre canciones (se aplica desde la siguiente).",
+  "settings.normalization.off": "Desactivado",
+  "settings.normalization.track": "Por canción",
+  "settings.normalization.album": "Por álbum",
+  "settings.normalizationTarget": "Nivel objetivo",
   "settings.crossfade": "Fundido entre canciones",
   "settings.crossfadeHint":
     "0 = sin huecos (gapless). No se aplica dentro de un álbum reproducido en orden.",

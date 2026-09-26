@@ -133,6 +133,9 @@ pub struct Player {
     pinned: Mutex<Option<String>>,
     /// In-process observers of state changes (OS media session).
     observers: Mutex<Vec<StateObserver>>,
+    /// Loudness (LUFS) learned from resolved streams, for cached replays of
+    /// tracks that aren't in the library yet.
+    loudness_memo: Mutex<std::collections::HashMap<String, f64>>,
 }
 
 type StateObserver = Box<dyn Fn(&PlayerStateView) + Send + Sync>;
@@ -180,6 +183,7 @@ impl Player {
             position_channel: Mutex::new(None),
             pinned: Mutex::new(None),
             observers: Mutex::default(),
+            loudness_memo: Mutex::default(),
         });
         player.engine.set_volume(0.8);
         let weak = Arc::downgrade(&player);
@@ -410,6 +414,59 @@ impl Player {
         });
     }
 
+    /// Normalization gain (dB) for `id` from the playback settings: per-track
+    /// or album loudness from the library, else what the stream told us.
+    fn gain_for(&self, id: &str, stream_lufs: Option<f64>) -> f32 {
+        use sonora_common::settings::Normalization;
+        let (mode, target) = self
+            .app
+            .state::<crate::state::AppState>()
+            .settings
+            .lock()
+            .map_or((Normalization::Off, -14.0), |s| {
+                (
+                    s.playback.normalization,
+                    f64::from(s.playback.normalization_target),
+                )
+            });
+        if mode == Normalization::Off {
+            return 0.0;
+        }
+        let (track_lufs, album_lufs) = self
+            .database()
+            .and_then(|db| {
+                let id = id.to_owned();
+                db.read(move |c| sonora_library::tracks::loudness(c, &id))
+                    .ok()
+            })
+            .unwrap_or((None, None));
+        let memo = self
+            .loudness_memo
+            .lock()
+            .ok()
+            .and_then(|m| m.get(id).copied());
+        let own = track_lufs.or(stream_lufs).or(memo);
+        let lufs = match mode {
+            Normalization::Album => album_lufs.or(own),
+            _ => own,
+        };
+        lufs.map_or(0.0, |l| sonora_audio::loudness::gain_db(target, l) as f32)
+    }
+
+    /// Remembers a stream's loudness (memory now, library when the track is in it).
+    fn learn_loudness(&self, id: &str, lufs: f64) {
+        if let Ok(mut m) = self.loudness_memo.lock() {
+            if m.len() > 2_000 {
+                m.clear();
+            }
+            m.insert(id.to_owned(), lufs);
+        }
+        if let Some(db) = self.database() {
+            let id = id.to_owned();
+            db.write_detached(move |c| sonora_library::tracks::set_loudness(c, &id, lufs));
+        }
+    }
+
     async fn playable(&self, track: &Track) -> Result<PlayableItem, String> {
         let local = self.database().and_then(|db| {
             let id = track.video_id.clone();
@@ -422,7 +479,7 @@ impl Player {
             return Ok(PlayableItem {
                 id: track.video_id.clone(),
                 source: Source::File(path.into()),
-                gain_db: 0.0,
+                gain_db: self.gain_for(&track.video_id, None),
                 duration_hint,
             });
         }
@@ -434,7 +491,7 @@ impl Player {
             return Ok(PlayableItem {
                 id: track.video_id.clone(),
                 source: Source::File(path),
-                gain_db: 0.0,
+                gain_db: self.gain_for(&track.video_id, None),
                 duration_hint,
             });
         }
@@ -449,6 +506,12 @@ impl Player {
             .resolve(&track.video_id, &self.prefs())
             .await
             .map_err(|e| e.to_string())?;
+        let stream_lufs = s
+            .loudness_db
+            .map(|db| sonora_audio::loudness::lufs_from_youtube(f64::from(db)));
+        if let Some(lufs) = stream_lufs {
+            self.learn_loudness(&track.video_id, lufs);
+        }
         Ok(PlayableItem {
             id: track.video_id.clone(),
             source: Source::Http {
@@ -457,7 +520,7 @@ impl Player {
                 content_length: s.content_length,
                 mime: Some(s.mime),
             },
-            gain_db: 0.0,
+            gain_db: self.gain_for(&track.video_id, stream_lufs),
             duration_hint: s.duration_ms.map(Duration::from_millis).or(duration_hint),
         })
     }

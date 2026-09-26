@@ -144,6 +144,22 @@ impl Downloader {
         let Ok(db) = self.state().db().await else {
             return;
         };
+        // Files downloaded or imported before loudness existed: measure them slowly.
+        let sweep_db = db.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            let Ok(files) = sweep_db.read(|c| sonora_library::tracks::unmeasured_files(c, 500))
+            else {
+                return;
+            };
+            for (id, path) in files {
+                if let Ok(lufs) = sonora_audio::loudness::measure_file(std::path::Path::new(&path))
+                {
+                    sweep_db.write_detached(move |c| {
+                        sonora_library::tracks::set_loudness(c, &id, lufs)
+                    });
+                }
+            }
+        });
         match db.write(|c| queue::reset_running(c)).await {
             Ok(n) if n > 0 => tracing::info!(n, "resuming interrupted downloads"),
             Ok(_) => {}
@@ -184,11 +200,22 @@ impl Downloader {
             lock(&this.progress).remove(&id);
             let finished = match result {
                 Ok(path) => {
+                    let file = path.clone();
                     let path = path.to_string_lossy().into_owned();
                     let tid = track_id.clone();
                     if let Err(e) = db.write(move |c| queue::complete(c, id, &tid, &path)).await {
                         tracing::warn!(id, "cannot record finished download: {e}");
                     }
+                    // EBU R128 loudness for normalization, in the background.
+                    let (db2, tid) = (db.clone(), track_id.clone());
+                    tauri::async_runtime::spawn_blocking(move || {
+                        match sonora_audio::loudness::measure_file(&file) {
+                            Ok(lufs) => db2.write_detached(move |c| {
+                                sonora_library::tracks::set_loudness(c, &tid, lufs)
+                            }),
+                            Err(e) => tracing::debug!(track = tid, "loudness not measured: {e}"),
+                        }
+                    });
                     Some(track_id)
                 }
                 // Paused or cancelled: the row already says so (requeue covers shutdown races).

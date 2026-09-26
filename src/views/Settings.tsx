@@ -183,6 +183,29 @@ function Playback(p: { s: Settings }) {
           onChange={(quality) => patch("playback", { quality })}
         />
       </Row>
+      <Row label={t("settings.normalization")} hint={t("settings.normalizationHint")}>
+        <Select
+          label={t("settings.normalization")}
+          value={p.s.playback.normalization}
+          options={[
+            { value: "off", label: t("settings.normalization.off") },
+            { value: "track", label: t("settings.normalization.track") },
+            { value: "album", label: t("settings.normalization.album") },
+          ]}
+          onChange={(normalization) => patch("playback", { normalization })}
+        />
+        <Show when={p.s.playback.normalization !== "off"}>
+          <Select
+            label={t("settings.normalizationTarget")}
+            value={String(p.s.playback.normalization_target)}
+            options={["-11", "-14", "-16", "-18", "-23"].map((v) => ({
+              value: v,
+              label: `${v} LUFS`,
+            }))}
+            onChange={(v) => patch("playback", { normalization_target: Number(v) })}
+          />
+        </Show>
+      </Row>
       <Row label={t("settings.crossfade")} hint={t("settings.crossfadeHint")}>
         <input
           type="range"

@@ -5,7 +5,7 @@ Leyenda: `[ ]` pendiente · `[~]` en curso · `[x]` hecha · `[!]` bloqueada (in
 Formato de nota: `[x] T0.1 — 2026-09-24 — qué se hizo / decisiones / deudas`
 
 ## Tarea actual
-T2.2
+T2.3
 
 ## Fase 0 — Fundaciones
 - [x] T0.1 — 2026-09-23 — Plantilla oficial solid-ts integrada; ventana oculta hasta `app_ready` (con respaldo a 5 s); Biome, rustfmt y clippy configurados; workspace Cargo en la raíz (edition 2024). Toolchain local en `../.toolchain` (MSVC portable, rustup, pnpm) con `env.sh`/`env.ps1`. La primera compilación tarda ~30 min en esta máquina.
@@ -36,7 +36,7 @@ T2.2
 
 ## Fase 2 — Reproductor completo
 - [x] T2.1 — 2026-09-26 — Motor con dos decks: el siguiente se abre en un hilo auxiliar (la apertura HTTP no frena el ring), `NearEnd` 15 s antes del final, cambio al siguiente deck en la misma muestra (gapless) o mezcla de potencia constante cos/sin durante los últimos N s (crossfade); la transición se anuncia (`Transition` + `TrackStarted`) cuando el dispositivo la alcanza, calculado con los frames en cola, y la posición sigue a la pista audible. Seek durante una transición actúa sobre la pista que suena; `clear_next` si la cola cambia. Reproductor: precarga en `NearEnd` con la misma entrada que daría el avance automático (`Queue::peek_auto_next`, probado con aleatorio/repetición/cola de usuario), avanza la cola en `Transition` sin recargar, sin crossfade dentro de un álbum en orden. Ajuste «Fundido entre canciones» (0–12 s). Salida `Capture` para tests: unión gapless de 1,2 s sin ninguna muestra a cero y crossfade de 0,4 s que dura 1,6 s con la mezcla a 0,707 en el centro. Pendiente: escucha real del crossfade (el usuario no estaba).
-- [ ] T2.2 Normalización
+- [x] T2.2 — 2026-09-26 — `sonora_audio::loudness`: medición EBU R128 de archivos (`ebur128`), `loudnessDb` de YouTube convertido a LUFS (referencia −14), ganancia = objetivo − loudness limitada a ±12 dB, limitador suave (tanh sobre −1 dBFS) aplicado solo cuando la ganancia sube. `tracks.loudness_db` guarda LUFS: se mide en segundo plano al terminar una descarga y en un barrido inicial de archivos sin medir; los streams lo aprenden al resolverse (memoria + biblioteca). Modos apagado / por canción / por álbum (media de las pistas del álbum) y nivel objetivo en ajustes. Aceptación por test: dos pistas a 14 dB de distancia quedan a < 0,5 LU tras la ganancia; el limitador nunca supera la escala completa.
 - [ ] T2.3 EQ, velocidad, temporizador
 - [ ] T2.4 Soporte Opus
 - [ ] T2.5 Autoplay radio, aleatorio inteligente, preferir audio

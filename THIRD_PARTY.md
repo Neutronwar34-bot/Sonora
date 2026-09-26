@@ -60,3 +60,4 @@ Vite, vite-plugin-solid, TypeScript, Biome, Vitest, jsdom, @solidjs/testing-libr
 | [Onest](https://github.com/simpals/onest) (vía Fontsource) | Tipografía de texto del tema Neo | SIL OFL 1.1 |
 | [Archivo](https://github.com/Omnibus-Type/Archivo) (vía Fontsource, variable con eje `wdth`) | Títulos del tema Brutal (`src/themes/brutal/fonts`) | SIL OFL 1.1 |
 | [IBM Plex Mono](https://github.com/IBM/plex) (vía Fontsource) | Texto y datos del tema Brutal | SIL OFL 1.1 |
+| [ebur128](https://github.com/sdroege/ebur128) | Medición de loudness EBU R128 para normalizar | MIT |

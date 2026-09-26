@@ -4,6 +4,7 @@
 pub mod decode;
 mod engine;
 pub mod gain;
+pub mod loudness;
 pub mod output;
 pub mod resample;
 pub mod source;

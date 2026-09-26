@@ -16,6 +16,7 @@ use crossbeam_channel::{Receiver, Sender, select, unbounded};
 
 use crate::decode::{Decoder, hint_for, remix};
 use crate::gain::db_to_linear;
+use crate::loudness::soft_limit;
 use crate::output::{Output, OutputTarget, Shared};
 use crate::resample::StreamResampler;
 use crate::source::{HttpRangeSource, open_file};
@@ -140,7 +141,12 @@ impl Deck {
         })?;
         match block {
             Some(_) => {
-                if self.gain != 1.0 {
+                if self.gain > 1.0 {
+                    // Boosting quiet tracks: the soft limiter prevents clipping.
+                    for s in &mut self.scratch {
+                        *s = soft_limit(*s * self.gain);
+                    }
+                } else if self.gain != 1.0 {
                     for s in &mut self.scratch {
                         *s *= self.gain;
                     }
