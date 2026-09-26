@@ -5,6 +5,7 @@
 
 pub mod fetch;
 pub mod paths;
+pub mod scan;
 pub mod tag;
 
 /// Errors produced by this crate.

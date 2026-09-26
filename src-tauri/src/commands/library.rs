@@ -612,3 +612,27 @@ pub async fn lib_playlist_set_folder(
     changed(&app, LibraryScope::Playlists, None);
     Ok(())
 }
+
+#[derive(Debug, Clone, serde::Serialize, specta::Type)]
+pub struct LocalScanStatus {
+    pub scanning: bool,
+    pub last: Option<crate::local_files::ScanReport>,
+}
+
+/// Rescans the local music folders in the background.
+#[tauri::command]
+#[specta::specta]
+pub fn local_rescan(local: State<'_, std::sync::Arc<crate::local_files::LocalLibrary>>) {
+    local.request_scan();
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn local_scan_status(
+    local: State<'_, std::sync::Arc<crate::local_files::LocalLibrary>>,
+) -> LocalScanStatus {
+    LocalScanStatus {
+        scanning: local.is_scanning(),
+        last: local.last_report(),
+    }
+}

@@ -182,6 +182,8 @@ export const ipc = {
   searchHistoryRemove: (query: string) => call(commands.searchHistoryRemove(query)),
   searchHistoryClear: () => call(commands.searchHistoryClear()),
   libFolders: () => call(commands.libFolders()),
+  localRescan: () => commands.localRescan(),
+  localScanStatus: () => commands.localScanStatus(),
   libFolderCreate: (name: string, parent: string | null) =>
     call(commands.libFolderCreate(name, parent)),
   libFolderRename: (id: string, name: string) => call(commands.libFolderRename(id, name)),

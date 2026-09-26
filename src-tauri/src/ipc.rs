@@ -97,6 +97,8 @@ pub fn builder() -> Builder<tauri::Wry> {
             catalog::ytm_home,
             library::search_history_list,
             library::lib_folders,
+            library::local_rescan,
+            library::local_scan_status,
             library::lib_folder_create,
             library::lib_folder_rename,
             library::lib_folder_delete,

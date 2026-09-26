@@ -5,6 +5,7 @@ mod downloads;
 mod error;
 mod events;
 pub mod ipc;
+mod local_files;
 mod lyrics;
 mod media;
 pub mod perf;
@@ -151,6 +152,9 @@ pub fn run() {
             open_database(app.handle().clone(), db_path);
             media::start(app.handle());
             discovery::start(app.handle().clone());
+            let local = local_files::LocalLibrary::new(app.handle().clone());
+            local.start();
+            app.manage(local);
             let scrobbler = scrobble::Scrobbler::new(app.handle().clone());
             scrobbler.start();
             app.manage(scrobbler);

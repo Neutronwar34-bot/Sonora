@@ -24,6 +24,8 @@ pub enum LibraryScope {
     Downloads,
     /// Generated playlists (mixes, discovery, radar) and new releases.
     Mixes,
+    /// Imported local files.
+    Local,
 }
 
 /// Emitted after every library write so every view refreshes instantly.

@@ -49,6 +49,11 @@ pub async fn settings_set(
         player.set_output_device(settings.playback.output_device.clone());
         player.apply_audio_settings(&settings);
     }
+    if changed.contains(&"library")
+        && let Some(local) = app.try_state::<std::sync::Arc<crate::local_files::LocalLibrary>>()
+    {
+        local.request_scan();
+    }
     if changed.contains(&"shortcuts") {
         crate::shortcuts::apply(&app, &settings.shortcuts);
     }

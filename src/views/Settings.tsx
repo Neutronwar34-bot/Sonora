@@ -1,6 +1,6 @@
 // Settings: appearance, playback, downloads, storage, region, accounts,
 // shortcuts and advanced. Every change applies immediately (no restart).
-import { createResource, createSignal, For, type JSX, onMount, Show } from "solid-js";
+import { createResource, createSignal, For, type JSX, onCleanup, onMount, Show } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { DEFAULT_SHORTCUTS, type ShortcutAction } from "../hooks/shortcuts";
 import { type LanguagePref, locale, type MessageKey, t } from "../i18n";
@@ -554,6 +554,75 @@ function Advanced() {
   );
 }
 
+function LibraryFolders(p: { s: Settings }) {
+  const [status, { refetch }] = createResource(() => ipc.localScanStatus().catch(() => null));
+  // While a scan runs, check again every couple of seconds.
+  const timer = setInterval(() => {
+    if (status()?.scanning) void refetch();
+  }, 2000);
+  onCleanup(() => clearInterval(timer));
+  const folders = () => p.s.library.local_folders;
+  const add = async () => {
+    const picked = await ipc.pickFolder();
+    if (picked && !folders().includes(picked)) {
+      patch("library", { local_folders: [...folders(), picked] });
+      setTimeout(() => void refetch(), 500);
+    }
+  };
+  const summary = () => {
+    const st = status();
+    if (st?.scanning) return t("settings.localScanning");
+    const r = st?.last;
+    return r ? t("settings.localSummary", { files: r.files, failed: r.failed }) : "";
+  };
+  return (
+    <Group id="library" title={t("settings.section.library")}>
+      <Row label={t("settings.localFolders")} hint={t("settings.localFoldersHint")}>
+        <div data-ui="account-form">
+          <For each={folders()}>
+            {(f) => (
+              <div data-ui="folder-row">
+                <span data-ui="folder-path" title={f}>
+                  {f}
+                </span>
+                <button
+                  type="button"
+                  data-ui="icon-button"
+                  aria-label={t("settings.localRemove", { folder: f })}
+                  title={t("settings.localRemove", { folder: f })}
+                  onClick={() =>
+                    patch("library", { local_folders: folders().filter((x) => x !== f) })
+                  }
+                >
+                  ✕
+                </button>
+              </div>
+            )}
+          </For>
+          <Dynamic component={slot("Button")} onClick={() => void add()}>
+            {t("settings.localAdd")}
+          </Dynamic>
+        </div>
+      </Row>
+      <Show when={folders().length > 0}>
+        <Row label={t("settings.localRescan")} hint={summary()}>
+          <Dynamic
+            component={slot("Button")}
+            variant="ghost"
+            disabled={status()?.scanning ?? false}
+            onClick={() => {
+              void ipc.localRescan();
+              setTimeout(() => void refetch(), 300);
+            }}
+          >
+            {t("settings.localRescan")}
+          </Dynamic>
+        </Row>
+      </Show>
+    </Group>
+  );
+}
+
 function LastFm(p: { s: Settings; pending: number; onChange: () => void }) {
   const [key, setKey] = createSignal(p.s.accounts.lastfm_api_key);
   const [secret, setSecret] = createSignal("");
@@ -758,6 +827,7 @@ export default function SettingsView() {
             <Playback s={s()} />
             <Downloads s={s()} />
             <Storage s={s()} />
+            <LibraryFolders s={s()} />
             <Region s={s()} />
             <Accounts s={s()} />
             <Shortcuts s={s()} />

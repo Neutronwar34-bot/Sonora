@@ -1766,3 +1766,21 @@ button[data-ui="sidebar-item"] [data-ui="sidebar-name"] {
 [data-ui="search-history-query"]:hover {
   text-decoration: underline;
 }
+
+[data-ui="folder-row"] {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--space-unit) * 2);
+  width: 100%;
+}
+
+[data-ui="folder-path"] {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  direction: rtl;
+  text-align: left;
+  font-size: 13px;
+}

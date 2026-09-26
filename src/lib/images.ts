@@ -6,6 +6,8 @@ const isWindows = typeof navigator !== "undefined" && /windows/i.test(navigator.
 const BASE = isWindows ? "http://sonora.localhost/" : "sonora://localhost/";
 
 const SIZES = [64, 128, 256, 512, 1024] as const;
+/** Thumbnail URLs of local files (see `crates/library/src/local.rs`). */
+const LOCAL_COVER = "sonora-cover:";
 
 /** base64url without padding, UTF-8 safe. */
 export function encodeUrl(url: string): string {
@@ -26,6 +28,8 @@ export function imgUrl(url: string | null | undefined, cssPx: number): string | 
   if (!url) return undefined;
   // Already local (e.g. a custom playlist cover): serve as is.
   if (url.startsWith(BASE)) return url;
+  // Cover of an imported local file, stored by Sonora.
+  if (url.startsWith(LOCAL_COVER)) return coverUrl(url.slice(LOCAL_COVER.length)) ?? undefined;
   return `${BASE}img/${encodeUrl(url)}?s=${normalizedSize(cssPx)}`;
 }
 

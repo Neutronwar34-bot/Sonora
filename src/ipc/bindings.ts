@@ -170,6 +170,9 @@ export const commands = {
 	searchHistoryList: (prefix: string, limit: number) => typedError<string[], AppError>(__TAURI_INVOKE("search_history_list", { prefix, limit })),
 	/**  Sidebar folders. */
 	libFolders: () => typedError<PlaylistFolder[], AppError>(__TAURI_INVOKE("lib_folders")),
+	/**  Rescans the local music folders in the background. */
+	localRescan: () => __TAURI_INVOKE<void>("local_rescan"),
+	localScanStatus: () => __TAURI_INVOKE<LocalScanStatus>("local_scan_status"),
 	libFolderCreate: (name: string, parent: string | null) => typedError<string, AppError>(__TAURI_INVOKE("lib_folder_create", { name, parent })),
 	libFolderRename: (id: string, name: string) => typedError<null, AppError>(__TAURI_INVOKE("lib_folder_rename", { id, name })),
 	/**  Deletes a folder; its playlists stay (they move up a level). */
@@ -453,10 +456,17 @@ export type LibraryScope = "likes" |
 /**  Downloaded files (badges, "downloaded only" filters). */
 "downloads" | 
 /**  Generated playlists (mixes, discovery, radar) and new releases. */
-"mixes";
+"mixes" | 
+/**  Imported local files. */
+"local";
 
 export type LibrarySettings = {
 	local_folders: string[],
+};
+
+export type LocalScanStatus = {
+	scanning: boolean,
+	last: ScanReport | null,
 };
 
 export type LyricLineView = {
@@ -668,6 +678,17 @@ export type RouteStats = {
 	successes: number,
 	failures: number,
 	skipped: boolean,
+};
+
+export type ScanReport = {
+	/**  Audio files found in the folders. */
+	files: number,
+	/**  New or changed files read. */
+	updated: number,
+	/**  Files that disappeared. */
+	removed: number,
+	/**  Files whose tags couldn't be read. */
+	failed: number,
 };
 
 export type ScrobbleService = "lastfm" | "listenbrainz";
