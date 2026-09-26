@@ -434,6 +434,7 @@ const SHORTCUT_LABELS: Record<ShortcutAction, MessageKey> = {
   searchSlash: "shortcut.searchAlt",
   queue: "shortcut.queue",
   lyrics: "shortcut.lyrics",
+  palette: "shortcut.palette",
   nowPlaying: "shortcut.nowPlaying",
   back: "shortcut.back",
   forward: "shortcut.forward",

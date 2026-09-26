@@ -5,7 +5,7 @@ import { actionFor, resolveShortcuts, type ShortcutAction } from "../hooks/short
 import { toggleLiked } from "../stores/library";
 import { interpolatedPosition, player, playerActions } from "../stores/player";
 import { settings } from "../stores/settings";
-import { togglePanel } from "../stores/ui";
+import { togglePalette, togglePanel } from "../stores/ui";
 
 const SEEK_MS = 5_000;
 const VOLUME_STEP = 0.05;
@@ -57,6 +57,8 @@ export default function Shortcuts() {
         return togglePanel("queue");
       case "lyrics":
         return togglePanel("lyrics");
+      case "palette":
+        return togglePalette();
       case "nowPlaying":
         return navigate("/now-playing");
       case "back":

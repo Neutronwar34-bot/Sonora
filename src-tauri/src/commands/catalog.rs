@@ -25,6 +25,13 @@ pub async fn ytm_search(
     if query.trim().is_empty() {
         return Ok(SearchPage::default());
     }
+    // New searches (not "more results") go to the search history.
+    if continuation.is_none()
+        && let Ok(db) = state.db().await
+    {
+        let q = query.clone();
+        db.write_detached(move |c| sonora_library::search_history::record(c, &q));
+    }
     Ok(ytm(&state)?
         .search(&query, filter, continuation.as_deref())
         .await?)

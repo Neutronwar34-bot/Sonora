@@ -12,6 +12,18 @@ export function togglePanel(panel: Exclude<RightPanel, null>) {
   setRightPanel((p) => (p === panel ? null : panel));
 }
 
+const [paletteOpen, setPaletteOpen] = createSignal(false);
+
+export { paletteOpen };
+
+export function togglePalette() {
+  setPaletteOpen((o) => !o);
+}
+
+export function closePalette() {
+  setPaletteOpen(false);
+}
+
 export interface MenuItem {
   id: string;
   label: string;

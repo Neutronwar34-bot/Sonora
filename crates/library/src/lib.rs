@@ -15,6 +15,7 @@ pub mod query;
 pub mod releases;
 pub mod scrobbles;
 pub mod search;
+pub mod search_history;
 pub mod settings;
 pub mod stream_urls;
 pub mod tracks;

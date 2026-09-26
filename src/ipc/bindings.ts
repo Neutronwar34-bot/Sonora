@@ -164,6 +164,10 @@ export const commands = {
 	appFlagSet: (key: string, value: string) => typedError<null, AppError>(__TAURI_INVOKE("app_flag_set", { key, value })),
 	/**  Home shelves (cached one hour, revalidated in the background). */
 	ytmHome: () => typedError<HomePage, AppError>(__TAURI_INVOKE("ytm_home")),
+	/**  Recent searches starting with `prefix`, newest first. */
+	searchHistoryList: (prefix: string, limit: number) => typedError<string[], AppError>(__TAURI_INVOKE("search_history_list", { prefix, limit })),
+	searchHistoryRemove: (query: string) => typedError<null, AppError>(__TAURI_INVOKE("search_history_remove", { query })),
+	searchHistoryClear: () => typedError<null, AppError>(__TAURI_INVOKE("search_history_clear")),
 	/**  Charts for the country set in Region. */
 	ytmCharts: () => typedError<HomePage, AppError>(__TAURI_INVOKE("ytm_charts")),
 	/**  New albums, singles and videos. */

@@ -517,3 +517,32 @@ mod tests {
         assert_eq!(cover_extension(b"<svg>"), None);
     }
 }
+
+/// Recent searches starting with `prefix`, newest first.
+#[tauri::command]
+#[specta::specta]
+pub async fn search_history_list(
+    state: State<'_, AppState>,
+    prefix: String,
+    limit: u32,
+) -> AppResult<Vec<String>> {
+    read(&state, move |c| {
+        sonora_library::search_history::recent(c, &prefix, limit)
+    })
+    .await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn search_history_remove(state: State<'_, AppState>, query: String) -> AppResult<()> {
+    write(&state, move |c| {
+        sonora_library::search_history::remove(c, &query)
+    })
+    .await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn search_history_clear(state: State<'_, AppState>) -> AppResult<()> {
+    write(&state, |c| sonora_library::search_history::clear(c)).await
+}
