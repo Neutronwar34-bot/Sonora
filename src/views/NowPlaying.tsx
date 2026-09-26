@@ -81,7 +81,7 @@ export default function NowPlayingView() {
               <Dynamic
                 component={slot("ProgressBar")}
                 positionMs={pos()}
-                durationMs={position().durMs || state()?.duration_ms || 0}
+                durationMs={position().durMs || state()?.duration_ms || tr().duration_ms || 0}
                 bufferedMs={0}
                 onSeek={playerActions.seek}
               />

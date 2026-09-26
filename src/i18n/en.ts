@@ -188,6 +188,7 @@ const en: Messages = {
   "shortcut.shuffle": "Shuffle",
   "shortcut.repeat": "Repeat",
   "shortcut.search": "Search",
+  "shortcut.searchAlt": "Search (alternative)",
   "shortcut.queue": "Queue",
   "shortcut.nowPlaying": "Now playing",
   "shortcut.back": "Back",

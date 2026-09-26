@@ -186,6 +186,7 @@ const es = {
   "shortcut.shuffle": "Aleatorio",
   "shortcut.repeat": "Repetir",
   "shortcut.search": "Buscar",
+  "shortcut.searchAlt": "Buscar (alternativo)",
   "shortcut.queue": "Cola",
   "shortcut.nowPlaying": "Ahora suena",
   "shortcut.back": "Atrás",

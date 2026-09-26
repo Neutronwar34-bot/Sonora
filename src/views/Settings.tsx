@@ -283,14 +283,18 @@ function Storage(p: { s: Settings }) {
 }
 
 function Region(p: { s: Settings }) {
-  const auto = t("settings.auto");
+  // A function, not a constant: the label must follow language changes.
+  const auto = () => t("settings.auto");
   return (
     <Group id="region" title={t("settings.section.region")}>
       <Row label={t("settings.country")} hint={t("settings.countryHint")}>
         <Select
           label={t("settings.country")}
           value={p.s.region.country ?? ""}
-          options={[{ value: "", label: auto }, ...COUNTRIES.map((c) => ({ value: c, label: c }))]}
+          options={[
+            { value: "", label: auto() },
+            ...COUNTRIES.map((c) => ({ value: c, label: c })),
+          ]}
           onChange={(c) => patch("region", { country: c || null })}
         />
       </Row>
@@ -299,7 +303,7 @@ function Region(p: { s: Settings }) {
           label={t("settings.contentLanguage")}
           value={p.s.region.content_language ?? ""}
           options={[
-            { value: "", label: auto },
+            { value: "", label: auto() },
             ...CONTENT_LANGUAGES.map((l) => ({ value: l, label: l })),
           ]}
           onChange={(l) => patch("region", { content_language: l || null })}
@@ -322,7 +326,7 @@ const SHORTCUT_LABELS: Record<ShortcutAction, MessageKey> = {
   shuffle: "shortcut.shuffle",
   repeat: "shortcut.repeat",
   search: "shortcut.search",
-  searchSlash: "shortcut.search",
+  searchSlash: "shortcut.searchAlt",
   queue: "shortcut.queue",
   nowPlaying: "shortcut.nowPlaying",
   back: "shortcut.back",
