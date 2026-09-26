@@ -13,6 +13,7 @@ use crate::state::AppState;
 const COVER_PX: u32 = 512;
 
 fn handle_command(app: &AppHandle, cmd: MediaCommand) {
+    tracing::debug!(?cmd, "media command from the OS");
     let Some(player) = app.try_state::<Arc<Player>>() else {
         return;
     };
