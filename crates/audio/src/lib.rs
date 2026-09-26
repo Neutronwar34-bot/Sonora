@@ -3,6 +3,7 @@
 
 pub mod decode;
 mod engine;
+pub mod eq;
 pub mod gain;
 pub mod loudness;
 pub mod output;
@@ -190,6 +191,20 @@ impl AudioEngine {
     /// Forgets the preloaded track (the queue changed). `NearEnd` fires again.
     pub fn clear_next(&self) {
         self.send(Command::ClearNext);
+    }
+
+    /// 10-band EQ (dB, ±12) with preamp; `enabled = false` bypasses it.
+    pub fn set_eq(&self, enabled: bool, bands: [f32; 10], preamp: f32) {
+        self.send(Command::SetEq {
+            enabled,
+            bands,
+            preamp,
+        });
+    }
+
+    /// Playback speed 0.5–2.0 by resampling (pitch follows).
+    pub fn set_speed(&self, speed: f32) {
+        self.send(Command::SetSpeed(speed));
     }
 
     pub fn play(&self) {
@@ -474,6 +489,33 @@ mod tests {
         let s = audible[mid as usize];
         let expected = (va + vb) * std::f32::consts::FRAC_1_SQRT_2;
         assert!((s - expected).abs() < 0.01, "{s} vs {expected}");
+    }
+
+    #[test]
+    fn double_speed_halves_the_duration_but_keeps_positions() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = dc_wav(dir.path(), "a.wav", 1.0, 8_000);
+        let (eng, rx, sink) = capture_engine();
+        eng.set_speed(2.0);
+        eng.load(file_item("a", a), Duration::ZERO, true);
+        let events = next_matching(&rx, Duration::from_secs(5), |e| {
+            matches!(e, EngineEvent::TrackEnded(_))
+        });
+        std::thread::sleep(Duration::from_millis(50));
+        let all = sink.lock().unwrap().clone();
+        let first = all.iter().position(|s| *s != 0.0).unwrap();
+        let last = all.iter().rposition(|s| *s != 0.0).unwrap();
+        let secs = (last - first) as f64 / 2.0 / 48_000.0;
+        assert!((secs - 0.5).abs() < 0.03, "{secs} s");
+        let last_pos = events
+            .iter()
+            .filter_map(|e| match e {
+                EngineEvent::Position { pos_ms, .. } => Some(*pos_ms),
+                _ => None,
+            })
+            .max()
+            .unwrap();
+        assert!(last_pos >= 950, "position reached {last_pos} ms");
     }
 
     #[test]

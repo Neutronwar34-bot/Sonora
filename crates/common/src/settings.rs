@@ -16,6 +16,7 @@ pub struct Settings {
     pub library: LibrarySettings,
     pub region: RegionSettings,
     pub shortcuts: ShortcutSettings,
+    pub equalizer: EqualizerSettings,
 }
 
 /// Partial update: each present section replaces the stored one.
@@ -30,6 +31,7 @@ pub struct SettingsPatch {
     pub library: Option<LibrarySettings>,
     pub region: Option<RegionSettings>,
     pub shortcuts: Option<ShortcutSettings>,
+    pub equalizer: Option<EqualizerSettings>,
 }
 
 impl Settings {
@@ -47,7 +49,8 @@ impl Settings {
             )*};
         }
         merge!(
-            appearance, playback, segments, downloads, storage, library, region, shortcuts
+            appearance, playback, segments, downloads, storage, library, region, shortcuts,
+            equalizer
         );
         changed
     }
@@ -179,6 +182,48 @@ pub struct PlaybackSettings {
     pub output_device: Option<String>,
     #[specta(type = specta_typescript::Number)]
     pub volume: f32,
+    /// Playback speed 0.5–2.0 (by resampling: pitch follows).
+    #[serde(default = "one")]
+    #[specta(type = specta_typescript::Number)]
+    pub speed: f32,
+}
+
+fn one() -> f32 {
+    1.0
+}
+
+/// 10-band equalizer (31 Hz … 16 kHz), gains in dB (±12).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+pub struct EqualizerSettings {
+    pub enabled: bool,
+    /// Preset id from the interface, or "custom".
+    pub preset: String,
+    #[specta(type = Vec<specta_typescript::Number>)]
+    pub bands: Vec<f32>,
+    #[specta(type = specta_typescript::Number)]
+    pub preamp: f32,
+}
+
+impl Default for EqualizerSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            preset: "flat".into(),
+            bands: vec![0.0; 10],
+            preamp: 0.0,
+        }
+    }
+}
+
+impl EqualizerSettings {
+    /// Exactly 10 bands, whatever was stored.
+    pub fn band_array(&self) -> [f32; 10] {
+        let mut out = [0.0; 10];
+        for (o, b) in out.iter_mut().zip(&self.bands) {
+            *o = *b;
+        }
+        out
+    }
 }
 
 impl Default for PlaybackSettings {
@@ -195,6 +240,7 @@ impl Default for PlaybackSettings {
             trim_silence: false,
             output_device: None,
             volume: 0.8,
+            speed: 1.0,
         }
     }
 }

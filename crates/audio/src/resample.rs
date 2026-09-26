@@ -27,13 +27,19 @@ pub struct StreamResampler {
 
 impl StreamResampler {
     pub fn new(from: u32, to: u32, channels: usize) -> Result<Self> {
-        let inner = if from == to {
+        Self::with_speed(from, to, channels, 1.0)
+    }
+
+    /// Converts `from` → `to` while playing `speed` times faster (pitch follows,
+    /// like a turntable: "velocidad por resampleo").
+    pub fn with_speed(from: u32, to: u32, channels: usize, speed: f64) -> Result<Self> {
+        let ratio = to as f64 / (from as f64 * speed);
+        let inner = if (ratio - 1.0).abs() < 1e-9 {
             None
         } else {
             let params = SincInterpolationParameters::new(64, WindowFunction::BlackmanHarris2)
                 .oversampling_factor(128)
                 .interpolation(SincInterpolationType::Linear);
-            let ratio = to as f64 / from as f64;
             Some(
                 Async::<f32>::new_sinc(ratio, 2.0, &params, CHUNK, channels, FixedAsync::Input)
                     .map_err(|e| AudioError::Decode(format!("resampler: {e}")))?,
@@ -45,7 +51,7 @@ impl StreamResampler {
             pending: Vec::new(),
             scratch: Vec::new(),
             delay_left: 0,
-            ratio: to as f64 / from as f64,
+            ratio,
             frames_in: 0,
             frames_out: 0,
         };

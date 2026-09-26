@@ -49,6 +49,14 @@ pub struct PlayerStateView {
     pub context: Option<PlayContext>,
     /// Last playback error, cleared when a track starts.
     pub error: Option<String>,
+    pub sleep_timer: Option<SleepTimerView>,
+}
+
+/// Sleep timer: pauses at `ends_at_ms` (Unix ms) or when the current track ends.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
+pub struct SleepTimerView {
+    pub ends_at_ms: Option<i64>,
+    pub end_of_track: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Type)]
@@ -119,6 +127,9 @@ struct Inner {
     dirty: bool,
     /// Entry handed to the engine as the next deck (gapless/crossfade).
     preloaded: Option<QueueEntry>,
+    sleep: Option<SleepTimerView>,
+    /// Bumped when the timer changes, so an old countdown task does nothing.
+    sleep_gen: u64,
 }
 
 pub struct Player {
@@ -174,6 +185,8 @@ impl Player {
                 error: None,
                 dirty: false,
                 preloaded: None,
+                sleep: None,
+                sleep_gen: 0,
             }),
             engine,
             resolver,
@@ -222,6 +235,7 @@ impl Player {
             has_previous: inner.queue.has_previous(),
             context: inner.queue.context.clone(),
             error: inner.error.clone(),
+            sleep_timer: inner.sleep,
         }
     }
 
@@ -332,8 +346,13 @@ impl Player {
             EngineEvent::TrackEnded(_) => {
                 lock(&self.inner).preloaded = None;
                 self.finish_current(false);
+                let stop_here = self.take_end_of_track_timer();
                 let step = lock(&self.inner).queue.next(true);
-                self.apply(step);
+                match step {
+                    // Sleep timer: the next track is ready, but paused.
+                    Step::Play(entry) if stop_here => self.start(entry, 0, false),
+                    step => self.apply(step),
+                }
             }
             EngineEvent::NearEnd(id) => self.preload_next(&id),
             EngineEvent::Transition { to, .. } => self.on_transition(&to),
@@ -557,6 +576,73 @@ impl Player {
         self.engine.set_output_device(id);
     }
 
+    /// EQ and speed from settings (applied live).
+    pub fn apply_audio_settings(&self, settings: &sonora_common::settings::Settings) {
+        let eq = &settings.equalizer;
+        self.engine.set_eq(eq.enabled, eq.band_array(), eq.preamp);
+        self.engine.set_speed(settings.playback.speed);
+    }
+
+    /// Sleep timer: pause after `minutes`, or at the end of the current track;
+    /// both `None`/false cancel it.
+    pub fn set_sleep_timer(self: &Arc<Self>, minutes: Option<u32>, end_of_track: bool) {
+        let generation = {
+            let mut i = lock(&self.inner);
+            i.sleep_gen += 1;
+            i.sleep = if end_of_track {
+                Some(SleepTimerView {
+                    ends_at_ms: None,
+                    end_of_track: true,
+                })
+            } else {
+                minutes.map(|m| SleepTimerView {
+                    ends_at_ms: Some(
+                        sonora_common::cache::unix_now() * 1000 + i64::from(m) * 60_000,
+                    ),
+                    end_of_track: false,
+                })
+            };
+            i.sleep_gen
+        };
+        if end_of_track {
+            // Don't glide into the next track: it must stop where this one ends.
+            lock(&self.inner).preloaded = None;
+            self.engine.clear_next();
+        }
+        if let Some(m) = minutes.filter(|_| !end_of_track) {
+            let this = self.clone();
+            tauri::async_runtime::spawn(async move {
+                tokio::time::sleep(Duration::from_secs(u64::from(m) * 60)).await;
+                let fire = {
+                    let mut i = lock(&this.inner);
+                    let fire = i.sleep_gen == generation && i.sleep.is_some();
+                    if fire {
+                        i.sleep = None;
+                    }
+                    fire
+                };
+                if fire {
+                    tracing::info!("sleep timer: pausing");
+                    this.pause();
+                    this.emit_state();
+                }
+            });
+        }
+        self.emit_state();
+    }
+
+    /// True (and clears the timer) when the "end of track" timer should stop here.
+    fn take_end_of_track_timer(&self) -> bool {
+        let mut i = lock(&self.inner);
+        if i.sleep.is_some_and(|s| s.end_of_track) {
+            i.sleep = None;
+            i.sleep_gen += 1;
+            true
+        } else {
+            false
+        }
+    }
+
     /// Offline mode: never touch the network (downloads and cache only).
     fn offline(&self) -> bool {
         self.app
@@ -632,7 +718,7 @@ impl Player {
         let (next, token) = {
             let i = lock(&self.inner);
             let current = i.queue.current().map(|e| e.track.video_id.as_str());
-            if current != Some(ending) {
+            if current != Some(ending) || i.sleep.is_some_and(|s| s.end_of_track) {
                 return;
             }
             (i.queue.peek_auto_next(), i.token)

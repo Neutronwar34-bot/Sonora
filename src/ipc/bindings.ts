@@ -55,6 +55,11 @@ export const commands = {
 	playerSetShuffle: (shuffle: boolean) => __TAURI_INVOKE<void>("player_set_shuffle", { shuffle }),
 	playerSetRepeat: (mode: RepeatMode) => __TAURI_INVOKE<void>("player_set_repeat", { mode }),
 	playerState: () => __TAURI_INVOKE<PlayerStateView>("player_state"),
+	/**
+	 *  Pause after `minutes`, or at the end of the current track (`end_of_track`);
+	 *  `minutes = null` and `end_of_track = false` cancel the timer.
+	 */
+	playerSetSleepTimer: (minutes: number | null, endOfTrack: boolean) => __TAURI_INVOKE<void>("player_set_sleep_timer", { minutes, endOfTrack }),
 	/**  Streams `{ pos_ms, dur_ms }` at 4 Hz while playing (replaces any previous channel). */
 	playerSubscribePosition: (channel: Channel<PositionUpdate>) => __TAURI_INVOKE<void>("player_subscribe_position", { channel }),
 	/**  A page of the upcoming queue (user queue first, then the context). */
@@ -322,6 +327,15 @@ export type DownloadsProgress = {
 	items: DownloadProgress[],
 };
 
+/**  10-band equalizer (31 Hz … 16 kHz), gains in dB (±12). */
+export type EqualizerSettings = {
+	enabled: boolean,
+	/**  Preset id from the interface, or "custom". */
+	preset: string,
+	bands: number[],
+	preamp: number,
+};
+
 /**
  *  Stable error codes the UI can branch on. Variants are part of the IPC
  *  contract even before a command uses them.
@@ -394,6 +408,8 @@ export type PlaybackSettings = {
 	trim_silence: boolean,
 	output_device: string | null,
 	volume: number,
+	/**  Playback speed 0.5–2.0 (by resampling: pitch follows). */
+	speed?: number,
 };
 
 export type PlaybackState = "stopped" | "loading" | "playing" | "paused" | "buffering";
@@ -415,6 +431,7 @@ export type PlayerStateView = {
 	context: PlayContext | null,
 	/**  Last playback error, cleared when a track starts. */
 	error: string | null,
+	sleep_timer: SleepTimerView | null,
 };
 
 export type Playlist = {
@@ -536,6 +553,7 @@ export type Settings = {
 	library: LibrarySettings,
 	region: RegionSettings,
 	shortcuts: ShortcutSettings,
+	equalizer: EqualizerSettings,
 };
 
 /**  Emitted after settings change, with the names of the changed sections. */
@@ -554,6 +572,7 @@ export type SettingsPatch = {
 	library?: LibrarySettings | null,
 	region?: RegionSettings | null,
 	shortcuts?: ShortcutSettings | null,
+	equalizer?: EqualizerSettings | null,
 };
 
 export type ShelfItem = { type: "track"; item: Track } | { type: "album"; item: AlbumSummary } | { type: "artist"; item: ArtistSummary } | { type: "playlist"; item: PlaylistSummary };
@@ -567,6 +586,12 @@ export type ShortcutSettings = {
 	overrides: { [key in string]: string },
 	/**  Global (system-wide) shortcuts; media keys work regardless. */
 	global_enabled: boolean,
+};
+
+/**  Sleep timer: pauses at `ends_at_ms` (Unix ms) or when the current track ends. */
+export type SleepTimerView = {
+	ends_at_ms: number | null,
+	end_of_track: boolean,
 };
 
 export type StorageSettings = {

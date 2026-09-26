@@ -41,6 +41,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             player::player_set_shuffle,
             player::player_set_repeat,
             player::player_state,
+            player::player_set_sleep_timer,
             player::player_subscribe_position,
             player::queue_get,
             player::queue_play_next,

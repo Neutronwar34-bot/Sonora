@@ -34,6 +34,12 @@ pub(crate) enum Command {
         crossfade: Duration,
     },
     ClearNext,
+    SetEq {
+        enabled: bool,
+        bands: [f32; 10],
+        preamp: f32,
+    },
+    SetSpeed(f32),
     Play,
     Pause,
     Seek(Duration),
@@ -69,6 +75,9 @@ pub(crate) struct Deck {
     /// Output frames produced since `start_pos`.
     produced: u64,
     out_channels: usize,
+    out_rate: u32,
+    /// Playback speed (1.0 = normal); pitch follows.
+    speed: f64,
     scratch: Vec<f32>,
     buf: Vec<f32>,
     at: usize,
@@ -82,6 +91,7 @@ impl Deck {
         start: Duration,
         out_rate: u32,
         out_channels: usize,
+        speed: f64,
     ) -> Result<Self> {
         let mut decoder = Decoder::open(source, hint)?;
         let start_pos = if start > Duration::ZERO {
@@ -89,7 +99,8 @@ impl Deck {
         } else {
             Duration::ZERO
         };
-        let resampler = StreamResampler::new(decoder.rate, out_rate, decoder.channels)?;
+        let resampler =
+            StreamResampler::with_speed(decoder.rate, out_rate, decoder.channels, speed)?;
         let duration = decoder.duration.or(item.duration_hint);
         Ok(Self {
             id: item.id.clone(),
@@ -101,6 +112,8 @@ impl Deck {
             start_pos,
             produced: 0,
             out_channels,
+            out_rate,
+            speed,
             scratch: Vec::with_capacity(8192),
             buf: Vec::with_capacity(16_384),
             at: 0,
@@ -115,11 +128,30 @@ impl Deck {
         self.eof && self.available() == 0
     }
 
-    /// Frames left until the end of the track, if its duration is known.
+    /// Output frames left until the end of the track, if its duration is known.
     fn remaining_frames(&self, rate: u32) -> Option<u64> {
         let d = self.duration?.checked_sub(self.start_pos)?;
-        let total = (d.as_secs_f64() * f64::from(rate)) as u64;
+        let total = (d.as_secs_f64() * f64::from(rate) / self.speed) as u64;
         Some(total.saturating_sub(self.produced))
+    }
+
+    /// Changes the speed from here on (the resampler is rebuilt).
+    fn set_speed(&mut self, speed: f64) -> Result<()> {
+        if (speed - self.speed).abs() < 1e-9 {
+            return Ok(());
+        }
+        // Track position reached so far, so `remaining_frames` stays right.
+        let played = self.produced as f64 * self.speed / f64::from(self.out_rate);
+        self.start_pos += Duration::from_secs_f64(played);
+        self.produced = 0;
+        self.speed = speed;
+        self.resampler = StreamResampler::with_speed(
+            self.decoder.rate,
+            self.out_rate,
+            self.decoder.channels,
+            speed,
+        )?;
+        Ok(())
     }
 
     /// Decodes one block into `buf` (or flushes the resampler at the end).
@@ -192,6 +224,7 @@ struct Timing {
     base_pos: Duration,
     base_frames: u64,
     duration: Option<Duration>,
+    speed: f64,
 }
 
 enum Wake {
@@ -233,6 +266,8 @@ pub(crate) struct Engine {
     pending: Option<(u64, Timing)>,
     near_end_sent: bool,
     mix: Vec<f32>,
+    eq: crate::eq::Equalizer,
+    speed: f64,
 }
 
 impl Engine {
@@ -260,6 +295,8 @@ impl Engine {
             pending: None,
             near_end_sent: false,
             mix: Vec::with_capacity(8192),
+            eq: crate::eq::Equalizer::new(48_000, 2),
+            speed: 1.0,
         }
     }
 
@@ -371,6 +408,12 @@ impl Engine {
             }
             Command::PreloadNext { item, crossfade } => self.preload(item, crossfade),
             Command::ClearNext => self.clear_next(),
+            Command::SetEq {
+                enabled,
+                bands,
+                preamp,
+            } => self.eq.set(enabled, bands, preamp),
+            Command::SetSpeed(speed) => self.set_speed(f64::from(speed.clamp(0.5, 2.0))),
             Command::Play => {
                 if self.deck.is_some() {
                     self.shared.running.store(true, Ordering::Relaxed);
@@ -404,7 +447,9 @@ impl Engine {
 
     fn ensure_output(&mut self) -> Result<&Output> {
         if self.output.is_none() {
-            self.output = Some(Output::open(&self.target, self.shared.clone())?);
+            let out = Output::open(&self.target, self.shared.clone())?;
+            self.eq.set_format(out.rate, out.channels as usize);
+            self.output = Some(out);
         }
         self.output
             .as_ref()
@@ -473,7 +518,7 @@ impl Engine {
             Source::File(_) => None,
         };
         let (source, hint) = Self::open_source(http, self.cache.clone(), &item.id, &item.source)?;
-        Deck::open(item, source, &hint, start, rate, channels)
+        Deck::open(item, source, &hint, start, rate, channels, self.speed)
     }
 
     fn load(&mut self, item: PlayableItem, start: Duration, autoplay: bool) -> Result<()> {
@@ -486,11 +531,13 @@ impl Engine {
         self.playing = None;
 
         let deck = self.open_deck(&item, start)?;
+        self.eq.reset();
         self.playing = Some(Timing {
             id: deck.id.clone(),
             base_pos: deck.start_pos,
             base_frames: self.frames_played(),
             duration: deck.duration,
+            speed: deck.speed,
         });
         self.deck = Some(deck);
         self.near_end_sent = false;
@@ -521,6 +568,7 @@ impl Engine {
             Source::File(_) => None,
         };
         let cache = self.cache.clone();
+        let speed = self.speed;
         let (tx, rx) = unbounded();
         let id = item.id.clone();
         let spawned = std::thread::Builder::new()
@@ -528,7 +576,7 @@ impl Engine {
             .spawn(move || {
                 let deck = Self::open_source(http, cache, &item.id, &item.source).and_then(
                     |(source, hint)| {
-                        Deck::open(&item, source, &hint, Duration::ZERO, rate, channels)
+                        Deck::open(&item, source, &hint, Duration::ZERO, rate, channels, speed)
                     },
                 );
                 let _ = tx.send(deck);
@@ -597,15 +645,44 @@ impl Engine {
             return Ok(());
         };
         let at = d.seek(pos)?;
+        self.eq.reset();
         self.playing = Some(Timing {
             id: d.id.clone(),
             base_pos: at,
             base_frames: self.shared.frames_played.load(Ordering::Relaxed),
             duration: d.duration,
+            speed: d.speed,
         });
         self.fill()?;
         self.report_position(true);
         Ok(())
+    }
+
+    fn set_speed(&mut self, speed: f64) {
+        if (speed - self.speed).abs() < 1e-9 {
+            return;
+        }
+        // Rebase the audible clock so the position stays continuous.
+        if let Some((pos, _)) = self.position() {
+            let now = self.frames_played();
+            if let Some(t) = &mut self.playing {
+                t.base_pos = pos;
+                t.base_frames = now;
+                t.speed = speed;
+            }
+        }
+        self.speed = speed;
+        for deck in [self.deck.as_mut(), self.next.as_mut()]
+            .into_iter()
+            .flatten()
+        {
+            if let Err(e) = deck.set_speed(speed) {
+                tracing::warn!("cannot change speed: {e}");
+            }
+        }
+        if let Some((_, t)) = &mut self.pending {
+            t.speed = speed;
+        }
     }
 
     fn stop(&mut self) {
@@ -635,6 +712,7 @@ impl Engine {
                 base_pos: next.start_pos,
                 base_frames: at,
                 duration: next.duration,
+                speed: next.speed,
             },
         ));
     }
@@ -734,6 +812,7 @@ impl Engine {
                         self.mix.push(sa * ga + sb * gb);
                     }
                 }
+                self.eq.process(&mut self.mix);
                 let written = Self::push(out, &self.mix) / ch * ch;
                 if !deck.drained() {
                     deck.at += written;
@@ -751,6 +830,8 @@ impl Engine {
 
             if deck.available() > 0 {
                 let n = free.min(deck.available()) / ch * ch;
+                // n ≤ free slots, so everything processed here is written.
+                self.eq.process(&mut deck.buf[deck.at..deck.at + n]);
                 let written = Self::push(out, &deck.buf[deck.at..deck.at + n]) / ch * ch;
                 deck.at += written;
                 deck.produced += (written / ch) as u64;
@@ -788,7 +869,7 @@ impl Engine {
         let t = self.playing.as_ref()?;
         let rate = self.output.as_ref()?.rate as f64;
         let played = self.frames_played().saturating_sub(t.base_frames);
-        let mut pos = t.base_pos + Duration::from_secs_f64(played as f64 / rate);
+        let mut pos = t.base_pos + Duration::from_secs_f64(played as f64 / rate * t.speed);
         if let Some(d) = t.duration {
             pos = pos.min(d);
         }
@@ -882,11 +963,18 @@ impl Engine {
         match Output::open(&self.target, self.shared.clone()) {
             Ok(out) => {
                 let (rate, ch) = (out.rate, out.channels as usize);
+                self.eq.set_format(rate, ch);
                 self.output = Some(out);
                 // A preloaded deck was built for the old device: rebuild on demand.
                 self.clear_next();
                 if let (Some(d), Some(pos)) = (&mut self.deck, resume) {
-                    match StreamResampler::new(d.decoder.rate, rate, d.decoder.channels) {
+                    d.out_rate = rate;
+                    match StreamResampler::with_speed(
+                        d.decoder.rate,
+                        rate,
+                        d.decoder.channels,
+                        d.speed,
+                    ) {
                         Ok(r) => d.resampler = r,
                         Err(e) => tracing::warn!("resampler after device change: {e}"),
                     }

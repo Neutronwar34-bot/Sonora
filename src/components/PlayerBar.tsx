@@ -3,10 +3,12 @@ import { A } from "@solidjs/router";
 import { createEffect, createSignal, on, onCleanup, onMount, Show } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { t } from "../i18n";
+import { ipc } from "../ipc";
 import { artistNames } from "../lib/format";
 import { likedIds, toggleLiked } from "../stores/library";
 import { interpolatedPosition, player, playerActions, position } from "../stores/player";
-import { rightPanel, togglePanel } from "../stores/ui";
+import { settings, updateSettings } from "../stores/settings";
+import { openContextMenu, rightPanel, togglePanel } from "../stores/ui";
 import { slot } from "../themes/registry";
 import { Icon } from "./Icon";
 
@@ -30,6 +32,47 @@ export function useSmoothPosition() {
     document.removeEventListener("visibilitychange", kick);
   });
   return ms;
+}
+
+const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
+
+function remaining(endsAt: number | null): string {
+  if (endsAt == null) return "";
+  const min = Math.max(0, Math.ceil((endsAt - Date.now()) / 60_000));
+  return `${min} min`;
+}
+
+/** Speed and sleep timer, in one menu. */
+function openPlayerMenu(e: MouseEvent) {
+  const speed = settings.value?.playback.speed ?? 1;
+  const setSpeed = (v: number) => {
+    const playback = settings.value?.playback;
+    if (playback) void updateSettings({ playback: { ...playback, speed: v } });
+  };
+  const timer = player.value?.sleep_timer;
+  openContextMenu(e, [
+    ...SPEEDS.map((v) => ({
+      id: `speed-${v}`,
+      label: `${v === speed ? "✓ " : ""}${t("player.speed", { speed: v })}`,
+      run: () => setSpeed(v),
+    })),
+    ...[15, 30, 45, 60].map((m) => ({
+      id: `sleep-${m}`,
+      label: t("sleep.inMinutes", { n: m }),
+      run: () => void ipc.playerSetSleepTimer(m, false),
+    })),
+    {
+      id: "sleep-end",
+      label: t("sleep.endOfTrack"),
+      run: () => void ipc.playerSetSleepTimer(null, true),
+    },
+    {
+      id: "sleep-off",
+      label: t("sleep.cancel"),
+      disabled: !timer,
+      run: () => void ipc.playerSetSleepTimer(null, false),
+    },
+  ]);
 }
 
 export default function PlayerBar() {
@@ -98,6 +141,33 @@ export default function PlayerBar() {
       </div>
 
       <div data-ui="player-right">
+        <Show when={state()?.sleep_timer}>
+          {(timer) => (
+            <span data-ui="sleep-indicator" title={t("sleep.active")}>
+              <Icon name="moon" size={16} title={t("sleep.active")} />
+              {timer().end_of_track ? t("sleep.endShort") : remaining(timer().ends_at_ms)}
+            </span>
+          )}
+        </Show>
+        <button
+          type="button"
+          data-ui="icon-button"
+          aria-label={t("player.more")}
+          title={t("player.more")}
+          onClick={(e) => openPlayerMenu(e)}
+        >
+          <Icon name="more" />
+        </button>
+        <button
+          type="button"
+          data-ui="icon-button"
+          aria-pressed={rightPanel() === "equalizer"}
+          aria-label={t("eq.title")}
+          title={t("eq.title")}
+          onClick={() => togglePanel("equalizer")}
+        >
+          <Icon name="eq" />
+        </button>
         <button
           type="button"
           data-ui="icon-button"

@@ -1,6 +1,7 @@
 import { Router, type RouteSectionProps } from "@solidjs/router";
 import { type Component, createEffect, lazy, on, onMount } from "solid-js";
 import { Dynamic } from "solid-js/web";
+import EqualizerPanel from "./components/EqualizerPanel";
 import LegalNotice from "./components/LegalNotice";
 import MainNav from "./components/MainNav";
 import { ContextMenuHost, Toasts } from "./components/Overlays";
@@ -33,7 +34,13 @@ function Layout(props: RouteSectionProps) {
         component={shell()}
         nav={<MainNav />}
         player={<PlayerBar />}
-        panel={rightPanel() === "queue" ? <QueuePanel /> : undefined}
+        panel={
+          rightPanel() === "queue" ? (
+            <QueuePanel />
+          ) : rightPanel() === "equalizer" ? (
+            <EqualizerPanel />
+          ) : undefined
+        }
         toasts={<Toasts />}
       >
         {props.children}

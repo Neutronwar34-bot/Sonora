@@ -100,6 +100,14 @@ pub fn player_set_repeat(player: P<'_>, mode: RepeatMode) {
     player.set_repeat(mode);
 }
 
+/// Pause after `minutes`, or at the end of the current track (`end_of_track`);
+/// `minutes = null` and `end_of_track = false` cancel the timer.
+#[tauri::command]
+#[specta::specta]
+pub fn player_set_sleep_timer(player: P<'_>, minutes: Option<u32>, end_of_track: bool) {
+    player.set_sleep_timer(minutes, end_of_track);
+}
+
 #[tauri::command]
 #[specta::specta]
 pub fn player_state(player: P<'_>) -> PlayerStateView {

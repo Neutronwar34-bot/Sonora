@@ -1365,3 +1365,70 @@ button:disabled {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
+
+/* Equalizer panel */
+[data-ui="eq-panel"] {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--space-unit) * 4);
+}
+
+[data-ui="eq-body"] {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+[data-ui="eq-body"]:disabled {
+  opacity: 0.45;
+}
+
+[data-ui="eq-bands"] {
+  display: flex;
+  justify-content: space-between;
+  gap: 2px;
+}
+
+[data-ui="eq-band"] {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: calc(var(--space-unit) * 1);
+  font-size: 11px;
+  color: var(--fg-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* A fixed box with the slider rotated inside: predictable in every layout. */
+[data-ui="eq-track"] {
+  position: relative;
+  width: 24px;
+  height: 140px;
+}
+
+[data-ui="eq-track"] input {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 140px;
+  height: 24px;
+  margin: 0;
+  transform: translate(-50%, -50%) rotate(-90deg);
+  accent-color: var(--accent);
+}
+
+[data-ui="eq-divider"] {
+  width: 1px;
+  align-self: stretch;
+  background: var(--border);
+}
+
+[data-ui="sleep-indicator"] {
+  display: inline-flex;
+  white-space: nowrap;
+  align-items: center;
+  gap: 4px;
+  color: var(--accent);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}

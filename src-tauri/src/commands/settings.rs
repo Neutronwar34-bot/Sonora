@@ -43,10 +43,11 @@ pub async fn settings_set(
     if changed.contains(&"storage") {
         state.apply_storage(&settings);
     }
-    if changed.contains(&"playback")
+    if (changed.contains(&"playback") || changed.contains(&"equalizer"))
         && let Some(player) = app.try_state::<std::sync::Arc<crate::player::Player>>()
     {
         player.set_output_device(settings.playback.output_device.clone());
+        player.apply_audio_settings(&settings);
     }
     if changed.contains(&"shortcuts") {
         crate::shortcuts::apply(&app, &settings.shortcuts);

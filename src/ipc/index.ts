@@ -14,6 +14,7 @@ export type {
   DownloadJob,
   DownloadProgress,
   DownloadStatus,
+  EqualizerSettings,
   LibraryChanged,
   LibraryScope,
   NewDownload,
@@ -167,6 +168,8 @@ export const ipc = {
   playerSetShuffle: (on: boolean) => commands.playerSetShuffle(on),
   playerSetRepeat: (...a: Args<typeof commands.playerSetRepeat>) => commands.playerSetRepeat(...a),
   playerState: () => commands.playerState(),
+  playerSetSleepTimer: (minutes: number | null, endOfTrack: boolean) =>
+    commands.playerSetSleepTimer(minutes, endOfTrack),
   /** Opens the 4 Hz position stream; `onPosition` runs for every update. */
   playerSubscribePosition: (onPosition: (p: PositionUpdate) => void) => {
     const channel = new Channel<PositionUpdate>();

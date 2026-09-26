@@ -2,7 +2,7 @@
 import { createSignal } from "solid-js";
 import { createStore, produce } from "solid-js/store";
 
-export type RightPanel = "queue" | null;
+export type RightPanel = "queue" | "equalizer" | null;
 
 const [rightPanel, setRightPanel] = createSignal<RightPanel>(null);
 

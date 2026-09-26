@@ -2,6 +2,7 @@
 // tokens, so a theme that defines tokens alone is fully functional.
 import { createEffect, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { t } from "../../i18n";
+import { EQ_FREQUENCIES } from "../../lib/eqPresets";
 import { artistNames, formatDuration } from "../../lib/format";
 import { blurUrl, imgUrl } from "../../lib/images";
 import type { SlotComponents, SlotProps } from "../../themes/contracts";
@@ -504,6 +505,47 @@ function Toast(p: SlotProps["Toast"]) {
   );
 }
 
+function EqualizerPanel(p: SlotProps["EqualizerPanel"]) {
+  // `value` is an accessor so sliders follow preset changes.
+  const slider = (label: string, value: () => number, onChange: (v: number) => void) => (
+    <label data-ui="eq-band">
+      <span data-ui="eq-value">
+        {value() > 0 ? "+" : ""}
+        {value()}
+      </span>
+      <span data-ui="eq-track">
+        <input
+          type="range"
+          min={-12}
+          max={12}
+          step={1}
+          value={value()}
+          aria-label={`${label} (dB)`}
+          aria-orientation="vertical"
+          aria-valuetext={`${value()} dB`}
+          onInput={(e) => onChange(Number(e.currentTarget.value))}
+        />
+      </span>
+      <span data-ui="eq-freq">{label}</span>
+    </label>
+  );
+  return (
+    <div data-ui="eq-bands">
+      {slider(t("eq.preamp"), () => p.preamp, p.onPreamp)}
+      <span data-ui="eq-divider" aria-hidden="true" />
+      <For each={EQ_FREQUENCIES}>
+        {(f, i) =>
+          slider(
+            f,
+            () => p.bands[i()] ?? 0,
+            (v) => p.onBand(i(), v),
+          )
+        }
+      </For>
+    </div>
+  );
+}
+
 function Button(p: SlotProps["Button"]) {
   return (
     <button
@@ -536,6 +578,7 @@ export const baseSlots: Partial<SlotComponents> = {
   PageHeader,
   Dialog,
   Input,
+  EqualizerPanel,
   ContextMenu,
   Tabs,
   EmptyState,

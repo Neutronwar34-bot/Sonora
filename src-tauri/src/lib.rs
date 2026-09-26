@@ -57,10 +57,11 @@ fn open_database(handle: tauri::AppHandle, path: Option<std::path::PathBuf>) {
                 state.apply_locale(&settings);
                 state.apply_storage(&settings);
                 shortcuts::apply(&handle, &settings.shortcuts);
-                if settings.playback.output_device.is_some()
-                    && let Some(player) = handle.try_state::<Arc<player::Player>>()
-                {
-                    player.set_output_device(settings.playback.output_device.clone());
+                if let Some(player) = handle.try_state::<Arc<player::Player>>() {
+                    if settings.playback.output_device.is_some() {
+                        player.set_output_device(settings.playback.output_device.clone());
+                    }
+                    player.apply_audio_settings(&settings);
                 }
                 if let Ok(mut current) = state.settings.lock() {
                     *current = settings;
