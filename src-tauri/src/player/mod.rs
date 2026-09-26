@@ -351,6 +351,19 @@ impl Player {
                 match step {
                     // Sleep timer: the next track is ready, but paused.
                     Step::Play(entry) if stop_here => self.start(entry, 0, false),
+                    // Queue exhausted: autoplay a radio seeded by the last track.
+                    Step::Stop if !stop_here && self.autoplay_enabled() => {
+                        let this = self.clone();
+                        let token = lock(&self.inner).token;
+                        tauri::async_runtime::spawn(async move {
+                            let step = if this.extend_with_radio(token).await {
+                                lock(&this.inner).queue.next(true)
+                            } else {
+                                Step::Stop
+                            };
+                            this.apply(step);
+                        });
+                    }
                     step => self.apply(step),
                 }
             }
@@ -521,8 +534,13 @@ impl Player {
             .resolver
             .as_ref()
             .ok_or("stream resolver unavailable")?;
+        // A music video can play as its audio version (the entry keeps its id).
+        let stream_id = self
+            .audio_version_of(track)
+            .await
+            .unwrap_or_else(|| track.video_id.clone());
         let s = resolver
-            .resolve(&track.video_id, &self.prefs())
+            .resolve(&stream_id, &self.prefs())
             .await
             .map_err(|e| e.to_string())?;
         let stream_lufs = s
@@ -696,6 +714,137 @@ impl Player {
         });
     }
 
+    fn autoplay_enabled(&self) -> bool {
+        self.app
+            .state::<crate::state::AppState>()
+            .settings
+            .lock()
+            .is_ok_and(|s| s.playback.autoplay_radio)
+    }
+
+    /// Autoplay (docs/specs/player-queue.md): 25 radio tracks seeded by the
+    /// current one, without what was played in the last hour. Returns true if
+    /// the queue now continues.
+    async fn extend_with_radio(&self, token: u64) -> bool {
+        let Some(seed) = lock(&self.inner).queue.current().map(|e| e.track.clone()) else {
+            return false;
+        };
+        let Some(ytm) = self.app.state::<crate::state::AppState>().ytm.clone() else {
+            return false;
+        };
+        let watch = sonora_common::WatchSeed {
+            video_id: Some(seed.video_id.clone()),
+            playlist_id: None,
+            params: None,
+        };
+        let radio = match ytm.get_watch_playlist(&watch, true, None).await {
+            Ok(r) => r,
+            Err(e) => {
+                tracing::warn!("autoplay radio failed: {e}");
+                return false;
+            }
+        };
+        let hour_ago = sonora_common::cache::unix_now() - 3600;
+        let recent: std::collections::HashSet<String> = self
+            .database()
+            .and_then(|db| {
+                db.read(move |c| sonora_library::tracks::played_since(c, hour_ago))
+                    .ok()
+            })
+            .unwrap_or_default()
+            .into_iter()
+            .collect();
+        let mut i = lock(&self.inner);
+        if i.token != token || i.queue.peek_auto_next().is_some() {
+            return i.queue.peek_auto_next().is_some();
+        }
+        let tracks: Vec<Track> = radio
+            .tracks
+            .into_iter()
+            .filter(|t| t.video_id != seed.video_id && !recent.contains(&t.video_id))
+            .take(25)
+            .collect();
+        if tracks.is_empty() {
+            return false;
+        }
+        let name = format!("Radio · {}", seed.title);
+        i.queue.continue_with_radio(name, tracks);
+        i.dirty = true;
+        drop(i);
+        self.emit_queue();
+        self.emit_state();
+        true
+    }
+
+    /// "Prefer audio versions": the song (ATV) matching a music video, found by
+    /// searching and scoring with the matcher (≥ 0.9). Decisions are cached.
+    async fn audio_version_of(&self, track: &Track) -> Option<String> {
+        use sonora_common::TrackKind;
+        use sonora_sync::matcher::{AUTO_MATCH, best_match, normalize_title, strip_artist_prefix};
+        if track.kind != TrackKind::Video {
+            return None;
+        }
+        let enabled = self
+            .app
+            .state::<crate::state::AppState>()
+            .settings
+            .lock()
+            .is_ok_and(|s| s.playback.prefer_audio_versions);
+        if !enabled || self.offline() {
+            return None;
+        }
+        let key = format!("audio_version:{}", track.video_id);
+        let cache = self
+            .database()
+            .map(sonora_library::api_cache::ApiCache::new);
+        if let Some(entry) = cache.as_ref().and_then(|c| {
+            use sonora_common::cache::KvCache;
+            c.get(&key)
+        }) && let Ok(found) = serde_json::from_slice::<Option<String>>(&entry.value)
+        {
+            return found;
+        }
+        let ytm = self.app.state::<crate::state::AppState>().ytm.clone()?;
+        let artists: Vec<String> = track.artists.iter().map(|a| a.name.clone()).collect();
+        let clean = Track {
+            title: strip_artist_prefix(&track.title, &artists).to_owned(),
+            ..track.clone()
+        };
+        let query = format!(
+            "{} {}",
+            artists.first().map_or("", String::as_str),
+            normalize_title(&clean.title).title
+        );
+        let page = ytm
+            .search(&query, Some(sonora_ytm::SearchFilter::Songs), None)
+            .await
+            .ok()?;
+        let candidates: Vec<Track> = page
+            .items
+            .into_iter()
+            .filter_map(|i| match i {
+                sonora_common::ShelfItem::Track(t) => Some(t),
+                _ => None,
+            })
+            .collect();
+        let found = best_match(&clean, &candidates, AUTO_MATCH).map(|(t, score)| {
+            tracing::debug!(
+                video = track.video_id,
+                song = t.video_id,
+                score,
+                "audio version"
+            );
+            t.video_id.clone()
+        });
+        if let Some(c) = cache
+            && let Ok(bytes) = serde_json::to_vec(&found)
+        {
+            use sonora_common::cache::KvCache;
+            c.put(&key, bytes, 30 * 24 * 3600);
+        }
+        found
+    }
+
     /// Crossfade for the transition from the current entry to `next`: none
     /// inside an album played in order (live and continuous albums).
     fn crossfade_for(&self, next: &QueueEntry) -> Duration {
@@ -729,7 +878,19 @@ impl Player {
             }
             (i.queue.peek_auto_next(), i.token)
         };
-        let Some(next) = next else { return };
+        let Some(next) = next else {
+            // Nothing follows: bring in a radio now so it starts without a gap.
+            if self.autoplay_enabled() {
+                let this = self.clone();
+                let ending = ending.to_owned();
+                tauri::async_runtime::spawn(async move {
+                    if this.extend_with_radio(token).await {
+                        this.preload_next(&ending);
+                    }
+                });
+            }
+            return;
+        };
         let fade = self.crossfade_for(&next);
         let this = self.clone();
         tauri::async_runtime::spawn(async move {

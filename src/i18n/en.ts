@@ -112,6 +112,11 @@ const en: Messages = {
   "errors.loadMessage": "Couldn't reach YouTube Music. Check your network and try again.",
   "errors.radioFailed": "Couldn't start the radio.",
   "common.retry": "Retry",
+  "settings.autoplay": "Autoplay",
+  "settings.autoplayHint": "When the queue ends, keep going with a radio of the last song.",
+  "settings.preferAudio": "Prefer audio versions",
+  "settings.preferAudioHint":
+    "When you pick a music video, the studio version of the song plays if there is one.",
   "settings.streamFormat": "Streaming format",
   "settings.streamFormatHint":
     "Opus sounds better at the same data use. Data saver uses 48 kbps AAC.",

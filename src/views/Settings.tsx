@@ -219,6 +219,20 @@ function Playback(p: { s: Settings }) {
         />
         <span data-ui="unit">{t("settings.seconds", { n: p.s.playback.crossfade_secs })}</span>
       </Row>
+      <Row label={t("settings.autoplay")} hint={t("settings.autoplayHint")}>
+        <Check
+          label={t("settings.autoplay")}
+          checked={p.s.playback.autoplay_radio}
+          onChange={(autoplay_radio) => patch("playback", { autoplay_radio })}
+        />
+      </Row>
+      <Row label={t("settings.preferAudio")} hint={t("settings.preferAudioHint")}>
+        <Check
+          label={t("settings.preferAudio")}
+          checked={p.s.playback.prefer_audio_versions}
+          onChange={(prefer_audio_versions) => patch("playback", { prefer_audio_versions })}
+        />
+      </Row>
       <Row label={t("settings.streamFormat")} hint={t("settings.streamFormatHint")}>
         <Select<StreamFormat>
           label={t("settings.streamFormat")}

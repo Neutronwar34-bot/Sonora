@@ -189,7 +189,42 @@ impl Queue {
             .filter(|i| *i != first)
             .collect();
         self.rng.shuffle(&mut rest);
-        std::iter::once(first).chain(rest).collect()
+        let mut order: Vec<usize> = std::iter::once(first).chain(rest).collect();
+        self.spread_artists(&mut order);
+        order
+    }
+
+    /// Smart shuffle: avoids two tracks by the same (main) artist in a row
+    /// when another track can take the slot. Greedy, keeps the first entry.
+    fn spread_artists(&self, order: &mut [usize]) {
+        let artist = |i: usize| {
+            self.context_items[i]
+                .track
+                .artists
+                .first()
+                .map(|a| a.name.to_lowercase())
+        };
+        for i in 1..order.len() {
+            let prev = artist(order[i - 1]);
+            if prev.is_none() || artist(order[i]) != prev {
+                continue;
+            }
+            if let Some(j) = (i + 1..order.len()).find(|&j| artist(order[j]) != prev) {
+                order.swap(i, j);
+            }
+        }
+    }
+
+    /// Autoplay: when the context runs out, continue with radio tracks (the
+    /// current entry and the user queue stay as they are).
+    pub fn continue_with_radio(&mut self, seed: String, tracks: Vec<Track>) {
+        if tracks.is_empty() {
+            return;
+        }
+        self.context = Some(PlayContext::Radio { seed });
+        self.context_items = self.entries(tracks);
+        self.context_order = (0..self.context_items.len()).collect();
+        self.cursor = None;
     }
 
     /// Replaces the context and starts at `start` (the user queue is kept).
@@ -469,6 +504,50 @@ mod tests {
             tracks(&["1", "2", "3", "4"]),
             start,
         )
+    }
+
+    #[test]
+    fn smart_shuffle_separates_same_artist_tracks() {
+        let mut q = q();
+        let tracks: Vec<Track> = (0..12)
+            .map(|i| {
+                let mut tr = t(&format!("s{i}"));
+                // Two artists, 6 tracks each: a perfect alternation exists.
+                tr.artists = vec![sonora_common::ArtistRef {
+                    id: None,
+                    name: if i % 2 == 0 { "A".into() } else { "B".into() },
+                }];
+                tr
+            })
+            .collect();
+        q.set_shuffle(true);
+        q.play(
+            PlayContext::Album {
+                id: "a".into(),
+                title: "A".into(),
+            },
+            tracks,
+            0,
+        );
+        let mut seen = vec![q.current().unwrap().track.artists[0].name.clone()];
+        while let Step::Play(e) = q.next(true) {
+            seen.push(e.track.artists[0].name.clone());
+        }
+        assert_eq!(seen.len(), 12);
+        assert!(seen.windows(2).all(|w| w[0] != w[1]), "{seen:?}");
+    }
+
+    #[test]
+    fn radio_continues_after_the_context() {
+        let mut q = q();
+        album(&mut q, 3);
+        assert!(q.peek_auto_next().is_none());
+        q.continue_with_radio("Radio de 4".into(), tracks(&["r1", "r2"]));
+        assert_eq!(id(&q.next(true)), "r1");
+        assert_eq!(id(&q.next(true)), "r2");
+        assert!(matches!(q.context, Some(PlayContext::Radio { .. })));
+        // Back goes to the last album track.
+        assert_eq!(id(&q.previous(0)), "r1");
     }
 
     #[test]

@@ -1,4 +1,6 @@
-//! Sonora `sync` crate. See `docs/specs/` for its specification.
+//! Sync with other services (docs/specs/sync.md). F2: the song matcher.
+
+pub mod matcher;
 
 /// Errors produced by this crate.
 #[derive(Debug, thiserror::Error)]

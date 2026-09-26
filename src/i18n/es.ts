@@ -111,6 +111,11 @@ const es = {
   "errors.loadMessage": "Sin conexión con YouTube Music. Revisa tu red e inténtalo de nuevo.",
   "errors.radioFailed": "No se pudo iniciar la radio.",
   "common.retry": "Reintentar",
+  "settings.autoplay": "Reproducción automática",
+  "settings.autoplayHint": "Al acabarse la cola, sigue con una radio de la última canción.",
+  "settings.preferAudio": "Preferir versiones de audio",
+  "settings.preferAudioHint":
+    "Si eliges un videoclip, suena la versión de estudio de la canción cuando existe.",
   "settings.streamFormat": "Formato de streaming",
   "settings.streamFormatHint":
     "Opus suena mejor con el mismo consumo. Con «Ahorro de datos» se usa AAC de 48 kbps.",

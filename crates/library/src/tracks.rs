@@ -108,6 +108,15 @@ pub fn loudness(conn: &Connection, id: &str) -> Result<(Option<f64>, Option<f64>
         .unwrap_or((None, None)))
 }
 
+/// Ids of tracks played (not skipped) since `since` (Unix seconds).
+pub fn played_since(conn: &Connection, since: i64) -> Result<Vec<String>> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT DISTINCT track_id FROM plays WHERE played_at >= ?1 AND skipped = 0",
+    )?;
+    let rows = stmt.query_map([since], |r| r.get(0))?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
 /// Downloaded or imported files whose loudness hasn't been measured yet.
 pub fn unmeasured_files(conn: &Connection, limit: u32) -> Result<Vec<(String, String)>> {
     let mut stmt = conn.prepare_cached(
