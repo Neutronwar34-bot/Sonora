@@ -5,7 +5,7 @@ Leyenda: `[ ]` pendiente · `[~]` en curso · `[x]` hecha · `[!]` bloqueada (in
 Formato de nota: `[x] T0.1 — 2026-09-24 — qué se hizo / decisiones / deudas`
 
 ## Tarea actual
-T2.1 (fase 1 cerrada salvo el bloqueo del arranque en esta máquina)
+T2.1
 
 ## Fase 0 — Fundaciones
 - [x] T0.1 — 2026-09-23 — Plantilla oficial solid-ts integrada; ventana oculta hasta `app_ready` (con respaldo a 5 s); Biome, rustfmt y clippy configurados; workspace Cargo en la raíz (edition 2024). Toolchain local en `../.toolchain` (MSVC portable, rustup, pnpm) con `env.sh`/`env.ps1`. La primera compilación tarda ~30 min en esta máquina.
@@ -92,7 +92,7 @@ T2.1 (fase 1 cerrada salvo el bloqueo del arranque en esta máquina)
 - [ ] T4.10 Empaquetado APK/AAB
 
 ## Bloqueos
-- **Arranque por encima del techo de 800 ms en esta máquina (decisión del usuario).** La mediana es 2.8 s: 2.66 s los consume la creación de la ventana con WebView2 (lanzar Edge embebido) y solo 175 ms nuestra interfaz. El repo, el binario y el perfil de WebView2 están en D:, que es un **disco duro mecánico**; en una instalación normal irían en C: (SSD). Opciones: (a) permitir una medición temporal con binario y perfil en C: para tener la cifra realista, (b) aceptar el presupuesto de arranque solo para la parte controlable (interfaz ≤ 300 ms) en esta máquina, (c) medir en otra máquina de referencia. No bloquea el desarrollo de la fase 1.
+- **Arranque en M1 (decidido 2026-09-26: opción c).** En esta máquina (WebView2 desde HDD) el arranque total es 1,5–2,2 s, pero la parte de la interfaz está en presupuesto (≤ 200 ms). Decisión del usuario: medir el arranque en otra máquina de referencia más adelante; no bloquea las fases siguientes. Pendiente: registrar esa medición en `docs/perf-history.md` cuando haya otra máquina.
 
 ## Deuda
 - Radio infinita: `get_watch_playlist` devuelve continuación, pero el reproductor aún no pide más pistas al acabarse la cola de radio.
