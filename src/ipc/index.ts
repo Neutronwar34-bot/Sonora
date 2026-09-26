@@ -177,6 +177,10 @@ export const ipc = {
   playerSetRepeat: (...a: Args<typeof commands.playerSetRepeat>) => commands.playerSetRepeat(...a),
   playerState: () => commands.playerState(),
   ytmHome: () => call(commands.ytmHome()),
+  ytmSignInCookies: (cookies: string) => call(commands.ytmSignInCookies(cookies)),
+  ytmSignInWindow: () => call(commands.ytmSignInWindow()),
+  ytmSignOut: () => call(commands.ytmSignOut()),
+  ytmSyncLibrary: () => call(commands.ytmSyncLibrary()),
   searchHistoryList: (prefix: string, limit: number) =>
     call(commands.searchHistoryList(prefix, limit)),
   searchHistoryRemove: (query: string) => call(commands.searchHistoryRemove(query)),

@@ -271,6 +271,8 @@ pub struct AccountSettings {
     pub lastfm_user: Option<String>,
     /// Set when ListenBrainz is connected.
     pub listenbrainz_user: Option<String>,
+    /// YouTube Music account name while signed in.
+    pub ytm_user: Option<String>,
 }
 
 impl Default for AccountSettings {
@@ -280,6 +282,7 @@ impl Default for AccountSettings {
             lastfm_api_key: String::new(),
             lastfm_user: None,
             listenbrainz_user: None,
+            ytm_user: None,
         }
     }
 }

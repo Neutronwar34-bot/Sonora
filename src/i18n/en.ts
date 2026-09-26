@@ -112,6 +112,21 @@ const en: Messages = {
   "errors.loadMessage": "Couldn't reach YouTube Music. Check your network and try again.",
   "errors.radioFailed": "Couldn't start the radio.",
   "common.retry": "Retry",
+  "library.onlyLocal": "Local only",
+  "ytm.help":
+    "With your session, Sonora imports your likes and playlists and sends the likes you make here.",
+  "ytm.recommendation":
+    "Recommended: use a secondary account. Your cookies are kept in the system keychain.",
+  "ytm.signInWindow": "Sign in",
+  "ytm.pasteCookies": "Paste browser cookies",
+  "ytm.step1": "Open music.youtube.com signed in and press F12 → Network.",
+  "ytm.step2": "Reload the page and pick a request to “browse”.",
+  "ytm.step3": "Under Request headers, copy the “cookie” value and paste it here.",
+  "ytm.cookiesLabel": "music.youtube.com cookies",
+  "ytm.failed": "Couldn't sign in or sync. Check the session and your connection.",
+  "ytm.syncNow": "Sync now",
+  "ytm.signOut": "Sign out",
+  "ytm.synced": "{likes} likes, {playlists} new playlists and {tracks} songs added",
   "settings.section.library": "Library",
   "settings.localFolders": "Music folders",
   "settings.localFoldersHint":

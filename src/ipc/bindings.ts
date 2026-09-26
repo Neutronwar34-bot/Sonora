@@ -166,6 +166,16 @@ export const commands = {
 	appFlagSet: (key: string, value: string) => typedError<null, AppError>(__TAURI_INVOKE("app_flag_set", { key, value })),
 	/**  Home shelves (cached one hour, revalidated in the background). */
 	ytmHome: () => typedError<HomePage, AppError>(__TAURI_INVOKE("ytm_home")),
+	/**
+	 *  Signs in to YouTube Music with the `cookie` header copied from the browser.
+	 *  Returns the account name.
+	 */
+	ytmSignInCookies: (cookies: string) => typedError<string, AppError>(__TAURI_INVOKE("ytm_sign_in_cookies", { cookies })),
+	/**  Signs in to YouTube Music in a login window. Returns the account name. */
+	ytmSignInWindow: () => typedError<string, AppError>(__TAURI_INVOKE("ytm_sign_in_window")),
+	ytmSignOut: () => typedError<null, AppError>(__TAURI_INVOKE("ytm_sign_out")),
+	/**  Imports likes and library playlists now. */
+	ytmSyncLibrary: () => typedError<YtmSyncReport, AppError>(__TAURI_INVOKE("ytm_sync_library")),
 	/**  Recent searches starting with `prefix`, newest first. */
 	searchHistoryList: (prefix: string, limit: number) => typedError<string[], AppError>(__TAURI_INVOKE("search_history_list", { prefix, limit })),
 	/**  Sidebar folders. */
@@ -244,6 +254,8 @@ export type AccountSettings = {
 	lastfm_user: string | null,
 	/**  Set when ListenBrainz is connected. */
 	listenbrainz_user: string | null,
+	/**  YouTube Music account name while signed in. */
+	ytm_user: string | null,
 };
 
 export type Album = {
@@ -874,6 +886,12 @@ export type WatchSeed = {
 	video_id: string | null,
 	playlist_id: string | null,
 	params: string | null,
+};
+
+export type YtmSyncReport = {
+	likes_added: number,
+	playlists_imported: number,
+	tracks_added: number,
 };
 
 /* Tauri Specta runtime */

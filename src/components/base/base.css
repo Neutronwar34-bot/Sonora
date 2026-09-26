@@ -1784,3 +1784,16 @@ button[data-ui="sidebar-item"] [data-ui="sidebar-name"] {
   text-align: left;
   font-size: 13px;
 }
+
+[data-ui="account-form"] textarea[data-ui="input"] {
+  width: 100%;
+  font-family: var(--font-mono, monospace);
+  font-size: 12px;
+  resize: vertical;
+}
+
+[data-ui="account-form"] ol[data-ui="setting-hint"] {
+  margin: 0;
+  padding-left: 1.2em;
+  text-align: left;
+}

@@ -219,6 +219,23 @@ pub fn parse_mood_categories(json: &Value) -> Vec<MoodSection> {
         .collect()
 }
 
+/// The library's playlist grid (`FEmusic_liked_playlists`), without "Liked
+/// music" (`LM`, imported as likes) and the "New playlist" button.
+pub fn parse_library_playlists(json: &Value) -> Vec<sonora_common::PlaylistSummary> {
+    let Some(grid) = find_key(json, "gridRenderer") else {
+        return Vec::new();
+    };
+    arr(grid.get("items"))
+        .iter()
+        .filter_map(|i| i.get("musicTwoRowItemRenderer"))
+        .filter_map(parse_two_row)
+        .filter_map(|item| match item {
+            ShelfItem::Playlist(p) if p.id != "LM" && !p.id.is_empty() => Some(p),
+            _ => None,
+        })
+        .collect()
+}
+
 pub fn parse_home_continuation(json: &Value) -> HomePage {
     home_from(nav!(
         json,

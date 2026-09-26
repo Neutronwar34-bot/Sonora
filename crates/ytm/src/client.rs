@@ -9,6 +9,7 @@ use reqwest::StatusCode;
 use serde_json::{Value, json};
 use sonora_common::cache::KvCache;
 
+use crate::auth::Session;
 use crate::config::MusicClient;
 use crate::{Error, Result, nav_str};
 
@@ -40,6 +41,8 @@ pub struct InnertubeClient {
     /// Keeps the visitor id across sessions: continuation tokens (and cached
     /// first pages that carry them) only work with the visitor that got them.
     visitor_store: Option<Arc<dyn KvCache>>,
+    /// Signed-in session (library, likes); `None` = anonymous.
+    session: RwLock<Option<Session>>,
 }
 
 const VISITOR_KEY: &str = "ytm:visitor_id";
@@ -53,7 +56,23 @@ impl InnertubeClient {
             locale: RwLock::new(locale),
             visitor_id: RwLock::new(None),
             visitor_store: None,
+            session: RwLock::new(None),
         }
+    }
+
+    /// Signs requests with the user's session (`None` signs out).
+    pub fn set_session(&self, session: Option<Session>) {
+        if let Ok(mut s) = self.session.write() {
+            *s = session;
+        }
+    }
+
+    pub fn session(&self) -> Option<Session> {
+        self.session.read().ok().and_then(|s| s.clone())
+    }
+
+    pub fn has_session(&self) -> bool {
+        self.session.read().is_ok_and(|s| s.is_some())
     }
 
     pub fn with_visitor_store(mut self, store: Option<Arc<dyn KvCache>>) -> Self {
@@ -126,6 +145,17 @@ impl InnertubeClient {
                 .json(&body);
             if let Some(v) = self.current_visitor() {
                 req = req.header("X-Goog-Visitor-Id", v);
+            }
+            let session = self.session.read().ok().and_then(|s| s.clone());
+            if let Some(s) = session {
+                let now = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |d| d.as_secs() as i64);
+                req = req
+                    .header("Cookie", s.cookie())
+                    .header("Authorization", s.authorization(now))
+                    .header("X-Goog-AuthUser", s.auth_user.to_string())
+                    .header("X-Origin", crate::auth::ORIGIN);
             }
 
             let wait = match req.send().await {

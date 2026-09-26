@@ -5,6 +5,7 @@ import { Dynamic } from "solid-js/web";
 import { DEFAULT_SHORTCUTS, type ShortcutAction } from "../hooks/shortcuts";
 import { type LanguagePref, locale, type MessageKey, t } from "../i18n";
 import { ipc, type Settings, type SettingsPatch, type StreamFormat } from "../ipc";
+import { onLibraryChanged } from "../stores/library";
 import { settings, updateSettings } from "../stores/settings";
 import { showToast } from "../stores/ui";
 import { slot, THEMES } from "../themes/registry";
@@ -556,17 +557,24 @@ function Advanced() {
 
 function LibraryFolders(p: { s: Settings }) {
   const [status, { refetch }] = createResource(() => ipc.localScanStatus().catch(() => null));
-  // While a scan runs, check again every couple of seconds.
+  // While a scan runs, check again every couple of seconds; a finished scan
+  // that changed something announces itself with a `local` library event.
   const timer = setInterval(() => {
     if (status()?.scanning) void refetch();
   }, 2000);
   onCleanup(() => clearInterval(timer));
+  onCleanup(
+    onLibraryChanged((e) => {
+      if (e.scope === "local") void refetch();
+    }),
+  );
   const folders = () => p.s.library.local_folders;
   const add = async () => {
     const picked = await ipc.pickFolder();
     if (picked && !folders().includes(picked)) {
       patch("library", { local_folders: [...folders(), picked] });
-      setTimeout(() => void refetch(), 500);
+      // The scan starts after a 2 s quiet period.
+      setTimeout(() => void refetch(), 3000);
     }
   };
   const summary = () => {
@@ -620,6 +628,111 @@ function LibraryFolders(p: { s: Settings }) {
         </Row>
       </Show>
     </Group>
+  );
+}
+
+function YouTubeMusic(p: { s: Settings }) {
+  const [busy, setBusy] = createSignal(false);
+  const [pasting, setPasting] = createSignal(false);
+  const [cookies, setCookies] = createSignal("");
+  const run = async (step: () => Promise<unknown>) => {
+    setBusy(true);
+    try {
+      await step();
+    } catch {
+      showToast(t("ytm.failed"), "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const signedIn = (name: string) =>
+    showToast(t("accounts.connectedAs", { user: name }), "success");
+  return (
+    <Show
+      when={p.s.accounts.ytm_user}
+      fallback={
+        <div data-ui="account-form">
+          <p data-ui="setting-hint">{t("ytm.help")}</p>
+          <Dynamic
+            component={slot("Button")}
+            variant="primary"
+            disabled={busy()}
+            onClick={() => void run(async () => signedIn(await ipc.ytmSignInWindow()))}
+          >
+            {t("ytm.signInWindow")}
+          </Dynamic>
+          <Show
+            when={pasting()}
+            fallback={
+              <Dynamic component={slot("Button")} variant="ghost" onClick={() => setPasting(true)}>
+                {t("ytm.pasteCookies")}
+              </Dynamic>
+            }
+          >
+            <ol data-ui="setting-hint">
+              <li>{t("ytm.step1")}</li>
+              <li>{t("ytm.step2")}</li>
+              <li>{t("ytm.step3")}</li>
+            </ol>
+            <textarea
+              data-ui="input"
+              rows={4}
+              spellcheck={false}
+              aria-label={t("ytm.cookiesLabel")}
+              placeholder="cookie: …"
+              value={cookies()}
+              onInput={(e) => setCookies(e.currentTarget.value)}
+            />
+            <Dynamic
+              component={slot("Button")}
+              disabled={busy() || !cookies().trim()}
+              onClick={() =>
+                void run(async () => {
+                  signedIn(await ipc.ytmSignInCookies(cookies()));
+                  setCookies("");
+                  setPasting(false);
+                })
+              }
+            >
+              {t("accounts.connect")}
+            </Dynamic>
+          </Show>
+        </div>
+      }
+    >
+      {(user) => (
+        <div data-ui="account-form">
+          <p data-ui="setting-hint">{t("accounts.connectedAs", { user: user() })}</p>
+          <Dynamic
+            component={slot("Button")}
+            disabled={busy()}
+            onClick={() =>
+              void run(async () => {
+                const r = await ipc.ytmSyncLibrary();
+                showToast(
+                  t("ytm.synced", {
+                    likes: r.likes_added,
+                    playlists: r.playlists_imported,
+                    tracks: r.tracks_added,
+                  }),
+                  "success",
+                );
+              })
+            }
+          >
+            {t("ytm.syncNow")}
+          </Dynamic>
+          <Dynamic
+            component={slot("Button")}
+            variant="ghost"
+            disabled={busy()}
+            onClick={() => void run(() => ipc.ytmSignOut())}
+          >
+            {t("ytm.signOut")}
+          </Dynamic>
+        </div>
+      )}
+    </Show>
   );
 }
 
@@ -797,6 +910,9 @@ function Accounts(p: { s: Settings }) {
           checked={p.s.accounts.scrobbling}
           onChange={(scrobbling) => patch("accounts", { scrobbling })}
         />
+      </Row>
+      <Row label="YouTube Music" hint={t("ytm.recommendation")}>
+        <YouTubeMusic s={p.s} />
       </Row>
       <Row label="Last.fm">
         <LastFm s={p.s} pending={status()?.lastfm.pending ?? 0} onChange={refresh} />

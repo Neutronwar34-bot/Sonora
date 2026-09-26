@@ -656,6 +656,39 @@ pub fn import_remote(
     Ok(id)
 }
 
+/// Imports a remote playlist, or updates the linked one by adding the tracks
+/// it doesn't have yet (at the end; local order is kept, and a track removed
+/// here comes back while it's still in the remote). Returns the local id and
+/// how many tracks were added.
+pub fn sync_remote(
+    conn: &mut Connection,
+    remote_ytm_id: &str,
+    name: &str,
+    description: Option<&str>,
+    tracks: &[Track],
+) -> Result<(String, u32)> {
+    let Some(id) = find_by_remote(conn, remote_ytm_id)? else {
+        let id = import_remote(conn, remote_ytm_id, name, description, tracks)?;
+        return Ok((id, tracks.len() as u32));
+    };
+    let have: std::collections::HashSet<String> = conn
+        .prepare_cached("SELECT track_id FROM playlist_items WHERE playlist_id = ?1")?
+        .query_map([&id], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut seen = std::collections::HashSet::new();
+    let new: Vec<Track> = tracks
+        .iter()
+        .filter(|t| !have.contains(&t.video_id) && seen.insert(t.video_id.clone()))
+        .cloned()
+        .collect();
+    let added = if new.is_empty() {
+        0
+    } else {
+        add_items(conn, &id, &new, None)?
+    };
+    Ok((id, added))
+}
+
 #[cfg(test)]
 mod tests {
     use sonora_common::{ArtistRef, TrackKind};
@@ -841,5 +874,41 @@ mod tests {
             db.write_blocking(move |c| set_folder(c, &p, Some("nope")))
                 .is_err()
         );
+    }
+
+    #[test]
+    fn remote_sync_adds_only_new_tracks() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Database::open(&dir.path().join("sonora.db")).unwrap();
+        let (id, added) = db
+            .write_blocking(|c| sync_remote(c, "PLx", "Mix", None, &[track("a"), track("b")]))
+            .unwrap();
+        assert_eq!(added, 2);
+        let id2 = id.clone();
+        // The user removed "b" locally; the remote gained "c".
+        db.write_blocking(move |c| {
+            let items = items_range(c, &id2, 0, 10)?;
+            remove_items(c, &id2, &[items[1].item_id])
+        })
+        .unwrap();
+        let (again, added) = db
+            .write_blocking(|c| {
+                sync_remote(
+                    c,
+                    "PLx",
+                    "Mix",
+                    None,
+                    &[track("a"), track("b"), track("c"), track("c")],
+                )
+            })
+            .unwrap();
+        assert_eq!((again.as_str(), added), (id.as_str(), 2));
+        let ids: Vec<String> = db
+            .read(move |c| items_range(c, &id, 0, 10))
+            .unwrap()
+            .into_iter()
+            .map(|i| i.track.video_id)
+            .collect();
+        assert_eq!(ids, ["a", "b", "c"]);
     }
 }

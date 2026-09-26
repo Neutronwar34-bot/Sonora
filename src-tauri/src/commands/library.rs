@@ -89,6 +89,7 @@ pub async fn lib_set_liked(
 ) -> AppResult<()> {
     let id = track.video_id.clone();
     write(&state, move |c| likes::set_liked(c, &track, liked)).await?;
+    crate::ytm_account::push_like(&app, id.clone(), liked);
     if let Some(cache) = &state.audio_cache {
         cache.set_bonus(&id, if liked { LIKED_CACHE_BONUS_S } else { 0 });
     }

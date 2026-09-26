@@ -71,10 +71,11 @@ function Songs() {
   const [text, setText] = createSignal("");
   const [downloaded, setDownloaded] = createSignal(false);
   const [likedOnly, setLikedOnly] = createSignal(false);
+  const [localOnly, setLocalOnly] = createSignal(false);
   const filter = (): TrackFilter => ({
     liked: likedOnly(),
     downloaded: downloaded(),
-    local: false,
+    local: localOnly(),
     artist_id: null,
     album_id: null,
     text: text().trim() || null,
@@ -90,7 +91,7 @@ function Songs() {
   // Reload on any filter/sort change (text is debounced).
   let timer: ReturnType<typeof setTimeout> | undefined;
   createEffect(
-    on([sortIndex, downloaded, likedOnly, text], () => {
+    on([sortIndex, downloaded, likedOnly, localOnly, text], () => {
       clearTimeout(timer);
       timer = setTimeout(() => void list.reload(), 120);
     }),
@@ -135,6 +136,14 @@ function Songs() {
             onChange={(e) => setDownloaded(e.currentTarget.checked)}
           />
           {t("library.onlyDownloaded")}
+        </label>
+        <label data-ui="check">
+          <input
+            type="checkbox"
+            checked={localOnly()}
+            onChange={(e) => setLocalOnly(e.currentTarget.checked)}
+          />
+          {t("library.onlyLocal")}
         </label>
         <span data-ui="toolbar-count">{t("page.songs", { count: list.count() })}</span>
       </div>

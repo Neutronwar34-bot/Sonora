@@ -1,5 +1,6 @@
 //! YouTube Music catalog client over Innertube (see `docs/specs/yt-client.md`).
 
+pub mod auth;
 pub mod browse;
 pub mod client;
 pub mod config;
@@ -36,6 +37,9 @@ pub enum Error {
     Exhausted,
     #[error("invalid client config: {0}")]
     Config(String),
+    /// Missing or rejected YouTube Music session.
+    #[error("session: {0}")]
+    Auth(String),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
@@ -178,7 +182,13 @@ const RADIO_PARAMS: &str = "wAEB";
 impl Ytm {
     fn locale_key(&self, kind: &str, id: &str) -> String {
         let l = self.client.locale();
-        format!("{kind}:{}:{}:{id}", l.hl, l.gl)
+        // Signed-in answers are personal: never mixed with anonymous ones.
+        let who = if self.client.has_session() {
+            "auth:"
+        } else {
+            ""
+        };
+        format!("{who}{kind}:{}:{}:{id}", l.hl, l.gl)
     }
 
     async fn browse(
@@ -309,7 +319,69 @@ impl Ytm {
     }
 }
 
+/// A song rating (`like/*` endpoints).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Rating {
+    Like,
+    Dislike,
+    /// Neither (removes a like or dislike).
+    Indifferent,
+}
+
 impl Ytm {
+    fn require_session(&self) -> Result<()> {
+        if self.client.has_session() {
+            Ok(())
+        } else {
+            Err(Error::Auth("not signed in".into()))
+        }
+    }
+
+    /// Name of the signed-in account (also checks that the session works).
+    pub async fn account_name(&self) -> Result<String> {
+        self.require_session()?;
+        let json = self
+            .client
+            .post("account/account_menu", json!({}), "")
+            .await?;
+        nav::find_key(&json, "accountName")
+            .and_then(|v| nav::runs_text(Some(v)))
+            .ok_or_else(|| Error::Auth("YouTube Music did not recognize the session".into()))
+    }
+
+    /// First page of the liked songs (`VLLM`); follow `continuation` with
+    /// [`Ytm::get_playlist_continuation`]. Not cached.
+    pub async fn get_liked_songs(&self) -> Result<Playlist> {
+        self.require_session()?;
+        let json = Self::browse(&self.client, json!({ "browseId": "VLLM" })).await?;
+        Ok(browse::parse_playlist(&json, "LM"))
+    }
+
+    /// Playlists in the user's library (without "Liked music"). Not cached.
+    pub async fn get_library_playlists(&self) -> Result<Vec<sonora_common::PlaylistSummary>> {
+        self.require_session()?;
+        let json = Self::browse(
+            &self.client,
+            json!({ "browseId": "FEmusic_liked_playlists" }),
+        )
+        .await?;
+        Ok(browse::parse_library_playlists(&json))
+    }
+
+    /// Likes, dislikes or clears the rating of a song.
+    pub async fn rate_song(&self, video_id: &str, rating: Rating) -> Result<()> {
+        self.require_session()?;
+        let endpoint = match rating {
+            Rating::Like => "like/like",
+            Rating::Dislike => "like/dislike",
+            Rating::Indifferent => "like/removelike",
+        };
+        self.client
+            .post(endpoint, json!({ "target": { "videoId": video_id } }), "")
+            .await
+            .map(drop)
+    }
+
     /// Home shelves (first page plus a couple of continuations, repeated
     /// titles dropped). Cached one hour, revalidated in the background.
     pub async fn get_home(&self) -> Result<browse::HomePage> {

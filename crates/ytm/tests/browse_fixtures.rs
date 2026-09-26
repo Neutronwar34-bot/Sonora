@@ -7,7 +7,7 @@ use serde_json::Value;
 use sonora_common::{AlbumKind, ShelfItem, TrackKind};
 use sonora_ytm::browse::{
     parse_album, parse_artist, parse_discography, parse_home, parse_home_continuation,
-    parse_mood_categories, parse_playlist, parse_playlist_continuation,
+    parse_library_playlists, parse_mood_categories, parse_playlist, parse_playlist_continuation,
 };
 use sonora_ytm::watch::{parse_lyrics, parse_watch};
 
@@ -81,6 +81,44 @@ fn explore_pages() {
             .iter()
             .all(|i| matches!(i, ShelfItem::Playlist(_)))
     );
+}
+
+/// First `key` object found depth-first.
+fn first<'a>(v: &'a Value, key: &str) -> Option<&'a Value> {
+    match v {
+        Value::Object(m) => m
+            .get(key)
+            .or_else(|| m.values().find_map(|x| first(x, key))),
+        Value::Array(a) => a.iter().find_map(|x| first(x, key)),
+        _ => None,
+    }
+}
+
+#[test]
+fn library_playlist_grid_skips_liked_music() {
+    // No signed-in fixture: build the grid from real playlist items.
+    let item = first(
+        &fixture("explore_mood_playlists"),
+        "musicTwoRowItemRenderer",
+    )
+    .unwrap()
+    .clone();
+    let mut liked = item.clone();
+    let text = serde_json::to_string(&liked).unwrap();
+    let id = first(&item, "browseId")
+        .unwrap()
+        .as_str()
+        .unwrap()
+        .to_owned();
+    liked = serde_json::from_str(&text.replace(&id, "VLLM")).unwrap();
+    let json = serde_json::json!({ "contents": { "gridRenderer": { "items": [
+        { "musicTwoRowItemRenderer": liked },
+        { "musicTwoRowItemRenderer": item },
+    ] } } });
+    let lists = parse_library_playlists(&json);
+    assert_eq!(lists.len(), 1);
+    assert_eq!(format!("VL{}", lists[0].id), id);
+    assert!(parse_library_playlists(&serde_json::json!({})).is_empty());
 }
 
 #[test]

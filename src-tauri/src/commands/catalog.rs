@@ -140,3 +140,43 @@ pub async fn ytm_mood_playlists(
 pub async fn ytm_home(state: State<'_, AppState>) -> AppResult<sonora_ytm::HomePage> {
     Ok(ytm(&state)?.get_home().await?)
 }
+
+/// Signs in to YouTube Music with the `cookie` header copied from the browser.
+/// Returns the account name.
+#[tauri::command]
+#[specta::specta]
+pub async fn ytm_sign_in_cookies(app: tauri::AppHandle, cookies: String) -> AppResult<String> {
+    let session = sonora_ytm::auth::Session::from_cookie_header(&cookies)
+        .map_err(|e| AppError::new(ErrorCode::InvalidInput, e.to_string()))?;
+    crate::ytm_account::sign_in(&app, session)
+        .await
+        .map_err(|e| AppError::new(ErrorCode::Network, e))
+}
+
+/// Signs in to YouTube Music in a login window. Returns the account name.
+#[tauri::command]
+#[specta::specta]
+pub async fn ytm_sign_in_window(app: tauri::AppHandle) -> AppResult<String> {
+    crate::ytm_account::sign_in_window(&app)
+        .await
+        .map_err(|e| AppError::new(ErrorCode::Network, e))
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn ytm_sign_out(app: tauri::AppHandle) -> AppResult<()> {
+    crate::ytm_account::sign_out(&app)
+        .await
+        .map_err(AppError::internal)
+}
+
+/// Imports likes and library playlists now.
+#[tauri::command]
+#[specta::specta]
+pub async fn ytm_sync_library(
+    app: tauri::AppHandle,
+) -> AppResult<crate::ytm_account::YtmSyncReport> {
+    crate::ytm_account::sync(&app)
+        .await
+        .map_err(|e| AppError::new(ErrorCode::Network, e))
+}

@@ -111,6 +111,21 @@ const es = {
   "errors.loadMessage": "Sin conexión con YouTube Music. Revisa tu red e inténtalo de nuevo.",
   "errors.radioFailed": "No se pudo iniciar la radio.",
   "common.retry": "Reintentar",
+  "library.onlyLocal": "Solo locales",
+  "ytm.help":
+    "Con tu sesión, Sonora importa tus me gusta y tus playlists y envía los me gusta que marques aquí.",
+  "ytm.recommendation":
+    "Recomendado: usa una cuenta secundaria. Tus cookies se guardan en el llavero del sistema.",
+  "ytm.signInWindow": "Iniciar sesión",
+  "ytm.pasteCookies": "Pegar cookies del navegador",
+  "ytm.step1": "Abre music.youtube.com con tu sesión iniciada y pulsa F12 → Red (Network).",
+  "ytm.step2": "Recarga la página y elige una petición a «browse».",
+  "ytm.step3": "En Cabeceras de la petición, copia el valor de «cookie» y pégalo aquí.",
+  "ytm.cookiesLabel": "Cookies de music.youtube.com",
+  "ytm.failed": "No se pudo iniciar sesión o sincronizar. Revisa la sesión y la conexión.",
+  "ytm.syncNow": "Sincronizar ahora",
+  "ytm.signOut": "Cerrar sesión",
+  "ytm.synced": "{likes} me gusta, {playlists} playlists nuevas y {tracks} canciones añadidas",
   "settings.section.library": "Biblioteca",
   "settings.localFolders": "Carpetas de música",
   "settings.localFoldersHint":
