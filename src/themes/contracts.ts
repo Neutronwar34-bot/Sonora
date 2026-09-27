@@ -99,7 +99,8 @@ export interface SlotProps {
     meta?: JSX.Element;
   };
   NowPlaying: WithChildren & { track: TrackView | null };
-  MiniPlayer: { track: TrackView | null; playing: boolean; onToggle: () => void };
+  /** The mini player window; children are the transport and progress controls. */
+  MiniPlayer: WithChildren & { track: TrackView | null; playing: boolean; onToggle: () => void };
   LyricsView: {
     lines: { timeMs: number | null; text: string }[];
     activeIndex: number;

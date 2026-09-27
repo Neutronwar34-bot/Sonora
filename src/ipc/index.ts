@@ -170,6 +170,7 @@ export const ipc = {
   diagnostics: () => commands.diagnostics(),
   audioOutputDevices: () => call(commands.audioOutputDevices()),
   cacheUsage: () => call(commands.cacheUsage()),
+  miniPlayerToggle: () => call(commands.miniPlayerToggle()),
   openDownloadsFolder: () => call(commands.openDownloadsFolder()),
   cacheClear: (kind: Args<typeof commands.cacheClear>[0]) => call(commands.cacheClear(kind)),
   pickFolder: () => commands.pickFolder(),

@@ -1953,3 +1953,73 @@ button[data-ui="sidebar-item"] [data-ui="sidebar-name"] {
 [data-part="other"] {
   background: color-mix(in srgb, var(--fg-muted) 50%, transparent);
 }
+
+/* Mini player window */
+html[data-window="mini"],
+html[data-window="mini"] body {
+  overflow: hidden;
+}
+
+[data-ui="mini-root"] {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: stretch;
+  background: var(--bg);
+  color: var(--fg);
+  border: 1px solid var(--border);
+  user-select: none;
+}
+
+[data-ui="mini-player"] {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  gap: calc(var(--space-unit) * 3);
+  padding: calc(var(--space-unit) * 2);
+}
+
+[data-ui="mini-player"] [data-ui="cover"] {
+  height: 100%;
+  width: auto;
+  aspect-ratio: 1;
+  border-radius: var(--radius-sm);
+}
+
+[data-ui="mini-body"] {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  justify-content: center;
+  gap: calc(var(--space-unit) * 1);
+}
+
+[data-ui="mini-info"] {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+[data-ui="mini-info"] span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+[data-ui="mini-info"] [data-ui="track-artists"] {
+  color: var(--fg-muted);
+  font-size: 12px;
+}
+
+[data-ui="mini-player"] [data-ui="transport"] {
+  justify-content: flex-start;
+  transform: scale(0.85);
+  transform-origin: left center;
+}
+
+[data-ui="mini-actions"] {
+  display: flex;
+  flex-direction: column;
+  padding: calc(var(--space-unit) * 1);
+}

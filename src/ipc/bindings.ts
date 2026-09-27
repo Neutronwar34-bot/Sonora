@@ -166,6 +166,12 @@ export const commands = {
 	cacheUsage: () => typedError<CacheUsage, AppError>(__TAURI_INVOKE("cache_usage")),
 	/**  Empties a cache (the track playing now is kept). */
 	cacheClear: (kind: CacheKind) => typedError<null, AppError>(__TAURI_INVOKE("cache_clear", { kind })),
+	/**
+	 *  Opens the mini player (a small borderless window, always on top), or
+	 *  closes it if it's open. Async: creating a window from a synchronous
+	 *  command deadlocks on Windows.
+	 */
+	miniPlayerToggle: () => typedError<null, AppError>(__TAURI_INVOKE("mini_player_toggle")),
 	/**  Opens the downloads folder in the system file manager. */
 	openDownloadsFolder: () => typedError<null, AppError>(__TAURI_INVOKE("open_downloads_folder")),
 	/**  Opens the system folder picker; `None` if cancelled. */

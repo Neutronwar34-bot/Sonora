@@ -156,6 +156,13 @@ export default function CommandPalette() {
         run: () => togglePanel("queue"),
       },
       {
+        id: "mini",
+        group: "actions",
+        label: t("mini.open"),
+        icon: "nowPlaying",
+        run: () => void ipc.miniPlayerToggle(),
+      },
+      {
         id: "lyrics",
         group: "actions",
         label: t("palette.lyrics"),

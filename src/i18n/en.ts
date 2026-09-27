@@ -112,6 +112,8 @@ const en: Messages = {
   "errors.loadMessage": "Couldn't reach YouTube Music. Check your network and try again.",
   "errors.radioFailed": "Couldn't start the radio.",
   "common.retry": "Retry",
+  "mini.open": "Mini player",
+  "mini.close": "Close the mini player",
   "storage.audio": "Audio cache",
   "storage.images": "Image cache",
   "storage.total": "In use: {size}",

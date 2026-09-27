@@ -152,7 +152,8 @@ pub struct Player {
     cache: Option<Arc<AudioCache>>,
     db: watch::Receiver<DbState>,
     app: AppHandle,
-    position_channel: Mutex<Option<Channel<PositionUpdate>>>,
+    /// Position streams (main window, mini player); closed ones are dropped.
+    position_channels: Mutex<Vec<Channel<PositionUpdate>>>,
     /// Id pinned in the audio cache (the current track).
     pinned: Mutex<Option<String>>,
     /// In-process observers of state changes (OS media session).
@@ -206,7 +207,7 @@ impl Player {
             cache,
             db,
             app,
-            position_channel: Mutex::new(None),
+            position_channels: Mutex::new(Vec::new()),
             pinned: Mutex::new(None),
             observers: Mutex::default(),
             loudness_memo: Mutex::default(),
@@ -315,8 +316,8 @@ impl Player {
     }
 
     pub fn subscribe_position(&self, channel: Channel<PositionUpdate>) {
-        if let Ok(mut c) = self.position_channel.lock() {
-            *c = Some(channel);
+        if let Ok(mut c) = self.position_channels.lock() {
+            c.push(channel);
         }
     }
 
@@ -342,11 +343,9 @@ impl Player {
                     }
                     i.dirty = true;
                 }
-                if let Ok(c) = self.position_channel.lock()
-                    && let Some(ch) = c.as_ref()
-                    && ch.send(PositionUpdate { pos_ms, dur_ms }).is_err()
-                {
-                    tracing::debug!("position channel closed");
+                if let Ok(mut channels) = self.position_channels.lock() {
+                    // A reloaded or closed window's channel fails: forget it.
+                    channels.retain(|ch| ch.send(PositionUpdate { pos_ms, dur_ms }).is_ok());
                 }
             }
             EngineEvent::TrackStarted(id) => {

@@ -181,6 +181,17 @@ pub fn run() {
             });
             Ok(())
         })
+        .on_window_event(|window, event| {
+            // The mini player never outlives the main window.
+            if window.label() == "main"
+                && matches!(event, tauri::WindowEvent::Destroyed)
+                && let Some(mini) = window
+                    .app_handle()
+                    .get_webview_window(commands::app::MINI_WINDOW)
+            {
+                let _ = mini.close();
+            }
+        })
         .build(tauri::generate_context!())
         .map(|app| {
             app.run(|handle, event| {

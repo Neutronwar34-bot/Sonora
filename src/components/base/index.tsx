@@ -537,6 +537,23 @@ function LyricsView(p: SlotProps["LyricsView"]) {
   );
 }
 
+function MiniPlayer(p: SlotProps["MiniPlayer"]) {
+  return (
+    <div data-ui="mini-player" data-tauri-drag-region>
+      <CoverArt url={p.track?.thumbUrl ?? null} size={96} alt={p.track?.title ?? ""} />
+      <div data-ui="mini-body" data-tauri-drag-region>
+        <div data-ui="mini-info" data-tauri-drag-region>
+          <span data-ui="track-title">{p.track?.title ?? t("player.nothing")}</span>
+          <span data-ui="track-artists">
+            {p.track ? p.track.artists.map((a) => a.name).join(", ") : ""}
+          </span>
+        </div>
+        {p.children}
+      </div>
+    </div>
+  );
+}
+
 function Loading(p: SlotProps["Loading"]) {
   return (
     <div data-ui="loading" role="status" aria-live="polite">
@@ -637,6 +654,7 @@ export const baseSlots: Partial<SlotComponents> = {
   Input,
   EqualizerPanel,
   LyricsView,
+  MiniPlayer,
   ContextMenu,
   Tabs,
   EmptyState,

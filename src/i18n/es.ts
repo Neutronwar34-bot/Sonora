@@ -111,6 +111,8 @@ const es = {
   "errors.loadMessage": "Sin conexión con YouTube Music. Revisa tu red e inténtalo de nuevo.",
   "errors.radioFailed": "No se pudo iniciar la radio.",
   "common.retry": "Reintentar",
+  "mini.open": "Reproductor mini",
+  "mini.close": "Cerrar el reproductor mini",
   "storage.audio": "Caché de audio",
   "storage.images": "Caché de imágenes",
   "storage.total": "En uso: {size}",

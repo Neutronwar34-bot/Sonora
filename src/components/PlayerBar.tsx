@@ -72,6 +72,7 @@ function openPlayerMenu(e: MouseEvent) {
       disabled: !timer,
       run: () => void ipc.playerSetSleepTimer(null, false),
     },
+    { id: "mini", label: t("mini.open"), run: () => void ipc.miniPlayerToggle() },
   ]);
 }
 
