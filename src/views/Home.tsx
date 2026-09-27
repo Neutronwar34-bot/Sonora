@@ -111,9 +111,7 @@ export default function HomeView() {
   return (
     <section data-ui="view" data-view="home">
       <h1 class="visually-hidden">{t("nav.home")}</h1>
-      <p data-ui="page-title" aria-hidden="true">
-        {greeting()}
-      </p>
+      <Dynamic component={slot("PageTitle")} text={greeting()} decorative />
 
       <div data-ui="quick-grid">
         <QuickTile href="/liked" title={t("nav.liked")} thumb={null} icon="heart" />

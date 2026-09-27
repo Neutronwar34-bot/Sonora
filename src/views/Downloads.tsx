@@ -125,7 +125,7 @@ export default function DownloadsView() {
 
   return (
     <section data-ui="view" data-view="downloads">
-      <h1 data-ui="page-title">{t("nav.downloads")}</h1>
+      <Dynamic component={slot("PageTitle")} text={t("nav.downloads")} />
       <p data-ui="page-subtitle">
         <Show when={folder()}>{(f) => t("downloads.folder", { folder: f() })}</Show>
       </p>

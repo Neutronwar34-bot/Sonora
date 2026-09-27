@@ -111,7 +111,7 @@ export default function ExploreView() {
   const Releases = catalog(ipc.ytmNewReleases);
   return (
     <section data-ui="view" data-view="explore">
-      <h1 data-ui="page-title">{t("nav.explore")}</h1>
+      <Dynamic component={slot("PageTitle")} text={t("nav.explore")} />
       <Dynamic
         component={slot("Tabs")}
         tabs={TABS.map((id) => ({ id, label: t(`explore.tab.${id}`) }))}
@@ -146,7 +146,7 @@ export function MoodView() {
       <p data-ui="eyebrow">
         <A href="/explore?tab=moods">{t("explore.tab.moods")}</A>
       </p>
-      <h1 data-ui="page-title">{search.title ?? t("nav.explore")}</h1>
+      <Dynamic component={slot("PageTitle")} text={search.title ?? t("nav.explore")} />
       <Shelves page={page} loading={page.loading} retry={() => void refetch()} />
     </section>
   );

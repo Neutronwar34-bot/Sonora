@@ -186,7 +186,7 @@ export default function LibraryView() {
     (TABS as readonly string[]).includes(params.tab ?? "") ? (params.tab as Tab) : "playlists";
   return (
     <section data-ui="view" data-view="library">
-      <h1 data-ui="page-title">{t("nav.library")}</h1>
+      <Dynamic component={slot("PageTitle")} text={t("nav.library")} />
       <Dynamic
         component={slot("Tabs")}
         tabs={TABS.map((id) => ({ id, label: t(`library.tab.${id}`) }))}

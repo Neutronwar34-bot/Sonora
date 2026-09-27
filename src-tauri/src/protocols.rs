@@ -4,6 +4,7 @@
 //! - `sonora://localhost/img/<base64url(url)>?s=<px>`
 //! - `sonora://localhost/art/blur/<base64url(url)>`
 //! - `sonora://localhost/art/palette/<base64url(url)>` (JSON)
+//! - `sonora://localhost/art/duotone/<base64url(url)>?s=<px>&a=<rrggbb>&b=<rrggbb>`
 //! - `sonora://localhost/cover/<file>`: custom playlist covers
 //!
 //! On Windows the WebView reaches it as `http://sonora.localhost/...`.
@@ -101,6 +102,19 @@ pub async fn handle(
         "img" => images.get(&url, size_param(uri.query())).await,
         "blur" => images.blur(&url).await,
         "palette" => images.palette(&url).await,
+        "duotone" => {
+            let param = |name: &str| {
+                uri.query()
+                    .and_then(|q| q.split('&').find_map(|kv| kv.strip_prefix(name)))
+                    .and_then(sonora_cache::art::parse_hex)
+            };
+            let (Some(dark), Some(light)) = (param("a="), param("b=")) else {
+                return error(StatusCode::BAD_REQUEST);
+            };
+            images
+                .duotone(&url, size_param(uri.query()), dark, light)
+                .await
+        }
         _ => return error(StatusCode::NOT_FOUND),
     };
     match result {

@@ -23,6 +23,11 @@ export const THEMES: Record<string, ThemeModule> = {
     tokens: () => import("./brutal/tokens.css?inline"),
     skin: () => import("./brutal/skin.css?inline"),
   },
+  punk: {
+    manifest: () => import("./punk/manifest"),
+    tokens: () => import("./punk/tokens.css?inline"),
+    skin: () => import("./punk/skin.css?inline"),
+  },
 };
 
 export const DEFAULT_THEME = "neo";

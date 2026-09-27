@@ -133,7 +133,7 @@ export default function HistoryView() {
   const tab = () => (params.tab === "searches" ? "searches" : "listening");
   return (
     <section data-ui="view" data-view="history">
-      <h1 data-ui="page-title">{t("nav.history")}</h1>
+      <Dynamic component={slot("PageTitle")} text={t("nav.history")} />
       <Dynamic
         component={slot("Tabs")}
         tabs={[

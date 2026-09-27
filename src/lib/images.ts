@@ -33,6 +33,19 @@ export function imgUrl(url: string | null | undefined, cssPx: number): string | 
   return `${BASE}img/${encodeUrl(url)}?s=${normalizedSize(cssPx)}`;
 }
 
+/** Two-color version of a thumbnail (`dark` → `light`, hex without `#`),
+ *  processed in Rust. Local covers are returned as they are. */
+export function duotoneUrl(
+  url: string | null | undefined,
+  cssPx: number,
+  dark: string,
+  light: string,
+): string | undefined {
+  if (!url) return undefined;
+  if (url.startsWith(BASE) || url.startsWith(LOCAL_COVER)) return imgUrl(url, cssPx);
+  return `${BASE}art/duotone/${encodeUrl(url)}?s=${normalizedSize(cssPx)}&a=${dark}&b=${light}`;
+}
+
 /** Custom playlist cover stored by Sonora (`cover_path` file name). */
 export function coverUrl(name: string | null | undefined): string | null {
   return name ? `${BASE}cover/${encodeURIComponent(name)}` : null;

@@ -1048,7 +1048,7 @@ export default function SettingsView() {
   });
   return (
     <section data-ui="view" data-view="settings">
-      <h1 data-ui="page-title">{t("nav.settings")}</h1>
+      <Dynamic component={slot("PageTitle")} text={t("nav.settings")} />
       <Show
         when={settings.value}
         fallback={<Dynamic component={slot("Loading")} label={t("common.loading")} />}

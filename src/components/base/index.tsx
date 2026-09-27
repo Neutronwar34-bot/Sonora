@@ -1,11 +1,14 @@
 // Base slot implementations (see src/themes/contracts.ts). They only use theme
 // tokens, so a theme that defines tokens alone is fully functional.
 import { createEffect, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
+import { Dynamic } from "solid-js/web";
 import { t } from "../../i18n";
 import { EQ_FREQUENCIES } from "../../lib/eqPresets";
 import { artistNames, formatDuration } from "../../lib/format";
 import { blurUrl, imgUrl } from "../../lib/images";
 import type { SlotComponents, SlotProps } from "../../themes/contracts";
+// Used at render time only (the registry imports this module too).
+import { slot } from "../../themes/registry";
 import { Icon } from "../Icon";
 import "./base.css";
 
@@ -36,7 +39,8 @@ function TransportControls(p: SlotProps["TransportControls"]) {
       >
         <Icon name="previous" />
       </button>
-      <PlayButton
+      <Dynamic
+        component={slot("PlayButton")}
         playing={p.playing}
         label={p.playing ? t("player.pause") : t("player.play")}
         onToggle={p.onToggle}
@@ -211,7 +215,7 @@ function TrackRow(p: SlotProps["TrackRow"]) {
         </Show>
       </span>
       <span data-ui="cell-title">
-        <CoverArt url={p.track.thumbUrl} size={40} alt="" />
+        <Dynamic component={slot("CoverArt")} url={p.track.thumbUrl} size={40} alt="" />
         <span data-ui="title-stack">
           <span data-ui="track-title">{p.track.title}</span>
           <span data-ui="track-artists">
@@ -271,7 +275,7 @@ function Card(p: {
   return (
     <div data-ui="card" data-round={p.round || undefined}>
       <button type="button" data-ui="card-open" onClick={p.onOpen}>
-        <CoverArt url={p.thumbUrl} size={160} alt="" />
+        <Dynamic component={slot("CoverArt")} url={p.thumbUrl} size={160} alt="" />
         <span data-ui="card-title">{p.title}</span>
         <span data-ui="card-subtitle">{p.subtitle}</span>
       </button>
@@ -327,10 +331,15 @@ function PageHeader(p: SlotProps["PageHeader"]) {
         )}
       </Show>
       <div data-ui="page-cover" data-round={p.kind === "artist" || undefined}>
-        <CoverArt url={p.thumbUrl} size={p.kind === "artist" ? 320 : 256} alt="" />
+        <Dynamic
+          component={slot("CoverArt")}
+          url={p.thumbUrl}
+          size={p.kind === "artist" ? 320 : 256}
+          alt=""
+        />
       </div>
       <div data-ui="page-info">
-        <h1 data-ui="page-title">{p.title}</h1>
+        <Dynamic component={slot("PageTitle")} text={p.title} />
         <Show when={p.meta}>
           <p data-ui="page-meta">{p.meta}</p>
         </Show>
@@ -338,6 +347,16 @@ function PageHeader(p: SlotProps["PageHeader"]) {
         <div data-ui="page-actions">{p.children}</div>
       </div>
     </header>
+  );
+}
+
+function PageTitle(p: SlotProps["PageTitle"]) {
+  return (
+    <Show when={p.decorative} fallback={<h1 data-ui="page-title">{p.text}</h1>}>
+      <p data-ui="page-title" aria-hidden="true">
+        {p.text}
+      </p>
+    </Show>
   );
 }
 
@@ -540,7 +559,12 @@ function LyricsView(p: SlotProps["LyricsView"]) {
 function MiniPlayer(p: SlotProps["MiniPlayer"]) {
   return (
     <div data-ui="mini-player" data-tauri-drag-region>
-      <CoverArt url={p.track?.thumbUrl ?? null} size={96} alt={p.track?.title ?? ""} />
+      <Dynamic
+        component={slot("CoverArt")}
+        url={p.track?.thumbUrl ?? null}
+        size={96}
+        alt={p.track?.title ?? ""}
+      />
       <div data-ui="mini-body" data-tauri-drag-region>
         <div data-ui="mini-info" data-tauri-drag-region>
           <span data-ui="track-title">{p.track?.title ?? t("player.nothing")}</span>
@@ -655,6 +679,7 @@ export const baseSlots: Partial<SlotComponents> = {
   EqualizerPanel,
   LyricsView,
   MiniPlayer,
+  PageTitle,
   ContextMenu,
   Tabs,
   EmptyState,

@@ -1,5 +1,6 @@
 //! Artwork derivatives computed in Rust (never with CSS filters): a blurred
-//! background and a color palette with an accent readable on dark themes.
+//! background, a color palette with an accent readable on dark themes, and a
+//! two-color (duotone) print for themes that want it.
 
 use std::io::Cursor;
 
@@ -24,6 +25,61 @@ pub fn blur(bytes: &[u8]) -> Result<Vec<u8>> {
         .write_to(&mut Cursor::new(&mut out), ImageFormat::Png)
         .map_err(|e| Error::Invalid(format!("png encode: {e}")))?;
     Ok(out)
+}
+
+/// Parses `rrggbb` (no `#`).
+pub fn parse_hex(text: &str) -> Option<[u8; 3]> {
+    if text.len() != 6 {
+        return None;
+    }
+    let byte = |i: usize| u8::from_str_radix(text.get(i..i + 2)?, 16).ok();
+    Some([byte(0)?, byte(2)?, byte(4)?])
+}
+
+/// Two-color print: luminance with auto-levels (2nd–98th percentile) and a
+/// contrast curve, mapped from `dark` to `light`. JPEG, `px` square.
+pub fn duotone(bytes: &[u8], px: u32, dark: [u8; 3], light: [u8; 3]) -> Result<Vec<u8>> {
+    let img = decode(bytes)?
+        .resize_to_fill(px, px, FilterType::Triangle)
+        .to_luma8();
+    let mut hist = [0u32; 256];
+    for p in img.pixels() {
+        hist[usize::from(p[0])] += 1;
+    }
+    let total = img.width() * img.height();
+    let level = |fraction: f32| {
+        let target = (total as f32 * fraction) as u32;
+        let mut acc = 0;
+        for (v, n) in hist.iter().enumerate() {
+            acc += n;
+            if acc >= target {
+                return v as f32;
+            }
+        }
+        255.0
+    };
+    let (lo, hi) = (level(0.02), level(0.98).max(level(0.02) + 1.0));
+    let mut out = RgbImage::new(img.width(), img.height());
+    for (x, y, p) in img.enumerate_pixels() {
+        let t = ((f32::from(p[0]) - lo) / (hi - lo)).clamp(0.0, 1.0);
+        // Smoothstep pushes mid-tones apart, like a photocopy.
+        let t = t * t * (3.0 - 2.0 * t);
+        let mix = |a: u8, b: u8| (f32::from(a) + (f32::from(b) - f32::from(a)) * t).round() as u8;
+        out.put_pixel(
+            x,
+            y,
+            image::Rgb([
+                mix(dark[0], light[0]),
+                mix(dark[1], light[1]),
+                mix(dark[2], light[2]),
+            ]),
+        );
+    }
+    let mut buf = Vec::new();
+    let encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut buf, 85);
+    out.write_with_encoder(encoder)
+        .map_err(|e| Error::Invalid(format!("jpeg encode: {e}")))?;
+    Ok(buf)
 }
 
 fn hex(c: [f32; 3]) -> String {
@@ -289,5 +345,35 @@ mod tests {
         // Stripes become a flat grey.
         let px = img.to_rgb8().get_pixel(32, 32)[0];
         assert!((90..=165).contains(&px), "{px}");
+    }
+
+    #[test]
+    fn duotone_maps_dark_and_light_to_the_two_colors() {
+        let mut img = RgbImage::new(8, 8);
+        for (x, _, p) in img.enumerate_pixels_mut() {
+            *p = if x < 4 {
+                image::Rgb([0, 0, 0])
+            } else {
+                image::Rgb([255, 255, 255])
+            };
+        }
+        let mut png = Vec::new();
+        img.write_to(&mut Cursor::new(&mut png), ImageFormat::Png)
+            .unwrap();
+        let out = duotone(&png, 64, [0x14, 0x14, 0x14], [0xff, 0x3e, 0xa5]).unwrap();
+        let back = image::load_from_memory(&out).unwrap().to_rgb8();
+        assert_eq!(back.dimensions(), (64, 64));
+        let near =
+            |p: &image::Rgb<u8>, c: [u8; 3]| p.0.iter().zip(c).all(|(a, b)| a.abs_diff(b) < 24);
+        assert!(near(back.get_pixel(4, 32), [0x14, 0x14, 0x14]));
+        assert!(near(back.get_pixel(60, 32), [0xff, 0x3e, 0xa5]));
+    }
+
+    #[test]
+    fn hex_colors() {
+        assert_eq!(parse_hex("FF3EA5"), Some([0xff, 0x3e, 0xa5]));
+        assert_eq!(parse_hex("141414"), Some([0x14, 0x14, 0x14]));
+        assert_eq!(parse_hex("xyz"), None);
+        assert_eq!(parse_hex("12345G"), None);
     }
 }

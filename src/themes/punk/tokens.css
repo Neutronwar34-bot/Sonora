@@ -1,0 +1,75 @@
+/* Fonts bundled with the theme (OFL-1.1, via Fontsource, Latin subset, 400). */
+@font-face {
+  font-family: "Anton";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400;
+  src: url("./fonts/anton-latin-400-normal.woff2") format("woff2");
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304,
+    U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Special Elite";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400;
+  src: url("./fonts/special-elite-latin-400-normal.woff2") format("woff2");
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304,
+    U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Bungee";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400;
+  src: url("./fonts/bungee-latin-400-normal.woff2") format("woff2");
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304,
+    U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Rubik Mono One";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400;
+  src: url("./fonts/rubik-mono-one-latin-400-normal.woff2") format("woff2");
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304,
+    U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+[data-theme="punk"] {
+  color-scheme: light;
+  --bg: #edeae0;
+  --bg-elevated: #f7f4ea;
+  --bg-sunken: #e2ddd0;
+  --fg: #141414;
+  --fg-muted: #5b5852;
+  --fg-subtle: #75716a;
+  --accent: #ff3ea5;
+  --accent-2: #d7ff3a;
+  --accent-fg: #141414;
+  --danger: #d8141e;
+  --success: #1e7a2e;
+  --border: #141414;
+  --focus-ring: #141414;
+  --font-display: "Anton", "Impact", sans-serif;
+  --font-body: "Special Elite", "Courier New", monospace;
+  --font-mono: "Rubik Mono One", ui-monospace, monospace;
+  --font-ransom-1: "Anton", "Impact", sans-serif;
+  --font-ransom-2: "Special Elite", "Courier New", monospace;
+  --font-ransom-3: "Bungee", "Arial Black", sans-serif;
+  --font-ransom-4: "Rubik Mono One", ui-monospace, monospace;
+  --radius-sm: 2px;
+  --radius-md: 3px;
+  --radius-lg: 4px;
+  --space-unit: 4px;
+  --row-height: 52px;
+  --duration-fast: 150ms;
+  --duration-base: 150ms;
+  --easing: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --tape: rgb(255 255 230 / 0.6);
+  --ink-shadow: 4px 4px 0 #141414;
+}

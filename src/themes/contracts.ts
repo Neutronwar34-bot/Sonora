@@ -141,6 +141,9 @@ export interface SlotProps {
     onPreamp: (gainDb: number) => void;
   };
   WrappedCard: WithChildren & { title: string; value: string };
+  /** A page's big title. `decorative`: shown but hidden from screen readers
+   *  (the page has another heading). */
+  PageTitle: { text: string; decorative?: boolean };
 }
 
 export type SlotName = keyof SlotProps;
@@ -183,6 +186,7 @@ export const SLOT_NAMES = [
   "Loading",
   "EqualizerPanel",
   "WrappedCard",
+  "PageTitle",
 ] as const satisfies readonly SlotName[];
 
 // Compile-time check that SLOT_NAMES lists every slot.

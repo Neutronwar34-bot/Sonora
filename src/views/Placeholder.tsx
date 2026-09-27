@@ -1,6 +1,8 @@
 import { useParams } from "@solidjs/router";
 import { Show } from "solid-js";
+import { Dynamic } from "solid-js/web";
 import { type MessageKey, t } from "../i18n";
+import { slot } from "../themes/registry";
 
 /** Empty view with its title, used until each view is implemented. */
 export function placeholderView(titleKey: MessageKey) {
@@ -8,7 +10,7 @@ export function placeholderView(titleKey: MessageKey) {
     const params = useParams();
     return (
       <section data-ui="view" data-view={titleKey}>
-        <h1 data-ui="page-title">{t(titleKey)}</h1>
+        <Dynamic component={slot("PageTitle")} text={t(titleKey)} />
         <Show when={params.id}>
           <p data-ui="page-subtitle">{params.id}</p>
         </Show>

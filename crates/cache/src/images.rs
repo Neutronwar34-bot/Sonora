@@ -253,6 +253,28 @@ impl ImageCache {
         Ok((out, "image/png"))
     }
 
+    /// Two-color version (`dark` → `light`) at `px`, for themes like Punk Zine.
+    pub async fn duotone(
+        &self,
+        url: &str,
+        px: u32,
+        dark: [u8; 3],
+        light: [u8; 3],
+    ) -> Result<(Vec<u8>, &'static str)> {
+        let px = normalize_size(px);
+        let hexes = |c: [u8; 3]| format!("{:02x}{:02x}{:02x}", c[0], c[1], c[2]);
+        let stem = format!("{}_duo_{}{}_{px}", key(url), hexes(dark), hexes(light));
+        if let Some(hit) = self.read_cached(&stem) {
+            return Ok(hit);
+        }
+        let (src, _) = self.get(url, px).await?;
+        let out = tokio::task::spawn_blocking(move || crate::art::duotone(&src, px, dark, light))
+            .await
+            .map_err(|e| Error::Invalid(e.to_string()))??;
+        self.write(&stem, "jpg", &out);
+        Ok((out, "image/jpeg"))
+    }
+
     /// Dominant colors (JSON) for the dynamic accent.
     pub async fn palette(&self, url: &str) -> Result<(Vec<u8>, &'static str)> {
         let stem = format!("{}_palette", key(url));

@@ -27,7 +27,7 @@ export default function NowPlayingView() {
         when={track()}
         fallback={
           <>
-            <h1 data-ui="page-title">{t("nav.nowPlaying")}</h1>
+            <Dynamic component={slot("PageTitle")} text={t("nav.nowPlaying")} />
             <Dynamic
               component={slot("EmptyState")}
               title={t("player.nothing")}
