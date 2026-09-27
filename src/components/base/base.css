@@ -2023,3 +2023,21 @@ html[data-window="mini"] body {
   flex-direction: column;
   padding: calc(var(--space-unit) * 1);
 }
+
+/* Level meter (themes with wantsLevels) */
+[data-ui="level-meter"] {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  width: 48px;
+}
+
+[data-ui="level-meter"] span {
+  height: 3px;
+  background: linear-gradient(
+    to right,
+    var(--accent) var(--level, 0%),
+    var(--bg-sunken) var(--level, 0%)
+  );
+}

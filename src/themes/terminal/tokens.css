@@ -1,0 +1,77 @@
+/* Fonts bundled with the theme (OFL-1.1, via Fontsource, Latin subset). Box-drawing
+   and block characters come from the system monospace fallback. */
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400;
+  src: url("./fonts/ibm-plex-mono-latin-400-normal.woff2") format("woff2");
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304,
+    U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 600;
+  src: url("./fonts/ibm-plex-mono-latin-600-normal.woff2") format("woff2");
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304,
+    U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "VT323";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400;
+  src: url("./fonts/vt323-latin-400-normal.woff2") format("woff2");
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304,
+    U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* Green phosphor (default) */
+[data-theme="terminal"] {
+  color-scheme: dark;
+  --bg: #0b120c;
+  --bg-elevated: #0e1710;
+  --bg-sunken: #081009;
+  --fg: #5bf08a;
+  --fg-muted: #3a9e5b;
+  --fg-subtle: #2e7d46;
+  --accent: #5bf08a;
+  --accent-fg: #0b120c;
+  --danger: #ff6b5b;
+  --success: #5bf08a;
+  --border: #2e7d46;
+  --focus-ring: #5bf08a;
+  --glow: rgb(91 240 138 / 0.35);
+  --font-display: "VT323", "IBM Plex Mono", ui-monospace, monospace;
+  --font-body: "IBM Plex Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+  --font-mono: "IBM Plex Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+  --radius-sm: 0;
+  --radius-md: 0;
+  --radius-lg: 0;
+  --space-unit: 4px;
+  --row-height: 44px;
+  --duration-fast: 0ms;
+  --duration-base: 0ms;
+  --easing: steps(1);
+}
+
+/* Amber */
+[data-theme="terminal"][data-scheme="amber"] {
+  --bg: #120d05;
+  --bg-elevated: #171107;
+  --bg-sunken: #0d0903;
+  --fg: #ffb000;
+  --fg-muted: #b87f00;
+  --fg-subtle: #8a5f00;
+  --accent: #ffb000;
+  --accent-fg: #120d05;
+  --success: #ffb000;
+  --border: #8a5f00;
+  --focus-ring: #ffb000;
+  --glow: rgb(255 176 0 / 0.3);
+}

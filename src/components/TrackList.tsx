@@ -13,11 +13,18 @@ import {
   selectAll,
   selectedIndices,
 } from "../hooks/selection";
-import { openTrackMenu, playTracks, readDraggedTracks, TRACKS_MIME } from "../hooks/trackActions";
+import {
+  addToQueue,
+  openTrackMenu,
+  playNext,
+  playTracks,
+  readDraggedTracks,
+  TRACKS_MIME,
+} from "../hooks/trackActions";
 import { t } from "../i18n";
 import type { PlayContext, Track } from "../ipc";
 import { toTrackView } from "../lib/format";
-import { downloadedIds } from "../stores/downloads";
+import { downloadedIds, downloadTracks } from "../stores/downloads";
 import { likedIds, toggleLiked } from "../stores/library";
 import { player } from "../stores/player";
 import { stamp } from "../stores/stamp";
@@ -102,9 +109,64 @@ export default function TrackList(props: TrackListProps) {
     });
   };
 
+  const focusRow = (i: number) => {
+    if (i < 0 || i >= props.tracks.length) return;
+    setSel({ selected: new Set([i]), anchor: i, focus: i });
+    virtualizer.scrollToIndex(i, { align: "auto" });
+  };
+
+  // Vim-style keys, for themes whose shell is the text variant (Terminal).
+  const vimKeys = () => !!activeTheme()?.manifest.shellOptions.text;
+  let lastG = 0;
+  const onVimKey = (e: KeyboardEvent): boolean => {
+    if (!vimKeys() || e.ctrlKey || e.metaKey || e.altKey) return false;
+    const tracks = selectedTracks();
+    switch (e.key) {
+      case "j":
+      case "k": {
+        const next = moveFocus(sel(), e.key === "j" ? 1 : -1, props.tracks.length, false);
+        setSel(next);
+        if (next.focus != null) virtualizer.scrollToIndex(next.focus, { align: "auto" });
+        return true;
+      }
+      case "G":
+        focusRow(props.tracks.length - 1);
+        return true;
+      case "g": {
+        const now = performance.now();
+        if (now - lastG < 600) focusRow(0);
+        lastG = now;
+        return true;
+      }
+      case "a":
+        if (tracks.length) void addToQueue(tracks);
+        return true;
+      case "n":
+        if (tracks.length) void playNext(tracks);
+        return true;
+      case "l":
+        for (const tr of tracks) void toggleLiked(tr);
+        return true;
+      case "d":
+        if (tracks.length) void downloadTracks(tracks);
+        return true;
+      default:
+        return false;
+    }
+  };
+
   const onKeyDown = (e: KeyboardEvent) => {
     const count = props.tracks.length;
     const focus = sel().focus;
+    if (onVimKey(e)) {
+      e.preventDefault();
+      return;
+    }
+    if (e.key === "Home" || e.key === "End") {
+      e.preventDefault();
+      focusRow(e.key === "Home" ? 0 : count - 1);
+      return;
+    }
     if ((e.key === "ArrowDown" || e.key === "ArrowUp") && e.altKey && props.onReorder) {
       // Keyboard reordering: move the selected rows one step.
       e.preventDefault();

@@ -9,7 +9,7 @@ import { Icon } from "../components/Icon";
 import { playTracks } from "../hooks/trackActions";
 import { t } from "../i18n";
 import { ipc, type PlaylistInfo, type Track } from "../ipc";
-import { coverUrl, imgUrl } from "../lib/images";
+import { coverUrl } from "../lib/images";
 import { playlistBlurb, playlistTitle } from "../lib/playlistName";
 import { library, onLibraryChanged } from "../stores/library";
 import { showToast } from "../stores/ui";
@@ -59,7 +59,7 @@ function QuickTile(p: { href: string; title: string; thumb: string | null; icon?
           </span>
         }
       >
-        {(src) => <img src={imgUrl(src(), 64)} alt="" loading="lazy" decoding="async" />}
+        {(src) => <Dynamic component={slot("CoverArt")} url={src()} size={56} alt="" />}
       </Show>
       <span data-ui="quick-title">{p.title}</span>
     </A>

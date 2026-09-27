@@ -33,6 +33,11 @@ export const THEMES: Record<string, ThemeModule> = {
     tokens: () => import("./ma/tokens.css?inline"),
     skin: () => import("./ma/skin.css?inline"),
   },
+  terminal: {
+    manifest: () => import("./terminal/manifest"),
+    tokens: () => import("./terminal/tokens.css?inline"),
+    skin: () => import("./terminal/skin.css?inline"),
+  },
 };
 
 export const DEFAULT_THEME = "neo";

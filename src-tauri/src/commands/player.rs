@@ -8,7 +8,7 @@ use tauri::ipc::Channel;
 
 use crate::error::{AppError, AppResult, ErrorCode};
 use crate::player::queue::{PlayContext, RepeatMode};
-use crate::player::{Player, PlayerStateView, PositionUpdate, QueueView};
+use crate::player::{Levels, Player, PlayerStateView, PositionUpdate, QueueView};
 
 type P<'a> = State<'a, Arc<Player>>;
 
@@ -119,6 +119,20 @@ pub fn player_state(player: P<'_>) -> PlayerStateView {
 #[specta::specta]
 pub fn player_subscribe_position(player: P<'_>, channel: Channel<PositionUpdate>) {
     player.subscribe_position(channel);
+}
+
+/// Streams `{ l, r }` output levels at 30 Hz (for themes that show them).
+#[tauri::command]
+#[specta::specta]
+pub fn player_subscribe_levels(player: P<'_>, channel: Channel<Levels>) {
+    player.subscribe_levels(channel);
+}
+
+/// Stops the level streams.
+#[tauri::command]
+#[specta::specta]
+pub fn player_unsubscribe_levels(player: P<'_>) {
+    player.unsubscribe_levels();
 }
 
 /// A page of the upcoming queue (user queue first, then the context).

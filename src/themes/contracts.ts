@@ -144,6 +144,8 @@ export interface SlotProps {
   /** A page's big title. `decorative`: shown but hidden from screen readers
    *  (the page has another heading). */
   PageTitle: { text: string; decorative?: boolean };
+  /** Output levels (RMS, 0–1 per channel), only for themes with `wantsLevels`. */
+  LevelMeter: { l: number; r: number };
 }
 
 export type SlotName = keyof SlotProps;
@@ -187,6 +189,7 @@ export const SLOT_NAMES = [
   "EqualizerPanel",
   "WrappedCard",
   "PageTitle",
+  "LevelMeter",
 ] as const satisfies readonly SlotName[];
 
 // Compile-time check that SLOT_NAMES lists every slot.

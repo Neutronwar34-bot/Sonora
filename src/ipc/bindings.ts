@@ -62,6 +62,10 @@ export const commands = {
 	playerSetSleepTimer: (minutes: number | null, endOfTrack: boolean) => __TAURI_INVOKE<void>("player_set_sleep_timer", { minutes, endOfTrack }),
 	/**  Streams `{ pos_ms, dur_ms }` at 4 Hz while playing (replaces any previous channel). */
 	playerSubscribePosition: (channel: Channel<PositionUpdate>) => __TAURI_INVOKE<void>("player_subscribe_position", { channel }),
+	/**  Streams `{ l, r }` output levels at 30 Hz (for themes that show them). */
+	playerSubscribeLevels: (channel: Channel<Levels>) => __TAURI_INVOKE<void>("player_subscribe_levels", { channel }),
+	/**  Stops the level streams. */
+	playerUnsubscribeLevels: () => __TAURI_INVOKE<void>("player_unsubscribe_levels"),
 	/**  A page of the upcoming queue (user queue first, then the context). */
 	queueGet: (offset: number, limit: number) => __TAURI_INVOKE<QueueView>("queue_get", { offset, limit }),
 	queuePlayNext: (tracks: Track[]) => typedError<null, AppError>(__TAURI_INVOKE("queue_play_next", { tracks })),
@@ -538,6 +542,12 @@ export type ImportReport = {
 export type Language = 
 /**  Follow the operating system language. */
 "system" | "es" | "en";
+
+/**  Output levels (RMS, 0–1) per channel, sent at 30 Hz to subscribers. */
+export type Levels = {
+	l: number | null,
+	r: number | null,
+};
 
 /**  Emitted after every library write so every view refreshes instantly. */
 export type LibraryChanged = {

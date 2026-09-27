@@ -145,13 +145,13 @@ impl ImageCache {
     }
 
     fn find(&self, stem: &str) -> Option<(PathBuf, &'static str)> {
-        for ext in ["jpg", "png", "webp", "gif", "json"] {
+        for ext in ["jpg", "png", "webp", "gif", "json", "txt"] {
             let p = self.dir.join(format!("{stem}.{ext}"));
             if p.is_file() {
-                let mime = if ext == "json" {
-                    "application/json"
-                } else {
-                    mime_of(&[])
+                let mime = match ext {
+                    "json" => "application/json",
+                    "txt" => "text/plain; charset=utf-8",
+                    _ => mime_of(&[]),
                 };
                 return Some((p, mime));
             }
@@ -164,7 +164,7 @@ impl ImageCache {
         let bytes = std::fs::read(&path).ok()?;
         // Refresh mtime so the LRU sweep keeps recently used images.
         let _ = filetime_touch(&path);
-        let mime = if mime == "application/json" {
+        let mime = if mime.starts_with("application/json") || mime.starts_with("text/plain") {
             mime
         } else {
             mime_of(&bytes)
@@ -273,6 +273,21 @@ impl ImageCache {
             .map_err(|e| Error::Invalid(e.to_string()))??;
         self.write(&stem, "jpg", &out);
         Ok((out, "image/jpeg"))
+    }
+
+    /// ASCII art `cols` characters wide (text), for the Terminal theme.
+    pub async fn ascii(&self, url: &str, cols: u32) -> Result<(Vec<u8>, &'static str)> {
+        let cols = cols.clamp(8, 160);
+        let stem = format!("{}_ascii_{cols}", key(url));
+        if let Some(hit) = self.read_cached(&stem) {
+            return Ok(hit);
+        }
+        let (src, _) = self.get(url, 256).await?;
+        let art = tokio::task::spawn_blocking(move || crate::art::ascii(&src, cols))
+            .await
+            .map_err(|e| Error::Invalid(e.to_string()))??;
+        self.write(&stem, "txt", art.as_bytes());
+        Ok((art.into_bytes(), "text/plain; charset=utf-8"))
     }
 
     /// Dominant colors (JSON) for the dynamic accent.

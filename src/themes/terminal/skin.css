@@ -1,0 +1,423 @@
+/* Terminal component styles (docs/themes/05-terminal.md). One font size, a
+   character grid, hierarchy by capitals, reverse video and frames. Static
+   scanlines and phosphor glow; nothing animates except the cursor. */
+
+[data-theme="terminal"] body {
+  font-family: var(--font-body);
+  font-size: 14px;
+  line-height: 1.5;
+  background: var(--bg);
+  color: var(--fg);
+  text-shadow: 0 0 3px var(--glow);
+}
+
+/* Scanlines: one fixed layer, never animated */
+[data-theme="terminal"] body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  pointer-events: none;
+  background: repeating-linear-gradient(to bottom, rgb(0 0 0 / 0.06) 0 1px, transparent 1px 3px);
+}
+
+[data-theme="terminal"] [data-region] *,
+[data-theme="terminal"] [data-ui="context-menu"] *,
+[data-theme="terminal"] dialog[data-ui] * {
+  font-size: 14px;
+  font-family: var(--font-body);
+}
+
+[data-theme="terminal"] :focus-visible {
+  outline: 1px dashed var(--fg);
+  outline-offset: 2px;
+}
+
+[data-theme="terminal"] ::selection {
+  background: var(--fg);
+  color: var(--bg);
+  text-shadow: none;
+}
+
+[data-theme="terminal"] a {
+  color: var(--fg);
+}
+
+/* Frames: single-line boxes around the regions, titled like a TUI */
+[data-theme="terminal"] [data-shell="classic"] {
+  border: 1px solid var(--border);
+}
+
+[data-theme="terminal"] [data-ui="nav-list"] {
+  border-bottom: 1px solid var(--border);
+}
+
+[data-theme="terminal"] [data-ui="sidebar-playlists"] {
+  border-right: 1px solid var(--border);
+}
+
+[data-theme="terminal"] [data-shell="classic"] > [data-region="player"] {
+  border-top: 1px solid var(--border);
+  background: var(--bg);
+}
+
+[data-theme="terminal"] [data-shell="classic"] > [data-region="panel"] {
+  border-left: 1px solid var(--border);
+  background: var(--bg);
+}
+
+/* Sections: [1]inicio [2]buscar ... */
+[data-theme="terminal"] [data-ui="nav-list"] {
+  counter-reset: section;
+  list-style: none;
+}
+
+[data-theme="terminal"] [data-ui="nav-list"] li {
+  counter-increment: section;
+}
+
+[data-theme="terminal"] [data-ui="nav-item"] {
+  display: inline;
+  padding: 0;
+  background: none;
+  color: var(--fg);
+  text-decoration: none;
+  text-transform: lowercase;
+}
+
+[data-theme="terminal"] [data-ui="nav-item"]::before {
+  content: "[" counter(section) "]";
+  color: var(--fg-muted);
+}
+
+[data-theme="terminal"] [data-ui="nav-list"] li:nth-child(10) [data-ui="nav-item"]::before {
+  content: "[0]";
+}
+
+[data-theme="terminal"] [data-ui="nav-item"] svg {
+  display: none;
+}
+
+[data-theme="terminal"] [data-ui="nav-item"]:hover,
+[data-theme="terminal"] [data-ui="nav-item"][aria-current="page"] {
+  background: var(--fg);
+  color: var(--bg);
+  text-shadow: none;
+}
+
+/* Titles: capitals, VT323 for the big one */
+[data-theme="terminal"] [data-ui="page-title"] {
+  font-family: var(--font-display);
+  font-size: 40px;
+  font-weight: 400;
+  line-height: 1;
+  text-transform: uppercase;
+}
+
+[data-theme="terminal"] [data-ui="shelf-title"],
+[data-theme="terminal"] [data-ui="panel-title"],
+[data-theme="terminal"] h2,
+[data-theme="terminal"] h3 {
+  font-weight: 600;
+  text-transform: uppercase;
+}
+
+[data-theme="terminal"] [data-ui="shelf-title"]::before {
+  content: "── ";
+  color: var(--fg-muted);
+}
+
+/* Lists: rows of text, the selection in reverse video, no covers */
+[data-theme="terminal"] [data-ui="track-row"] {
+  border-radius: 0;
+}
+
+[data-theme="terminal"] [data-ui="track-row"] [data-ui="cover"] {
+  display: none;
+}
+
+[data-theme="terminal"] [data-ui="track-row"]:hover {
+  background: color-mix(in srgb, var(--fg) 12%, transparent);
+}
+
+[data-theme="terminal"] [data-ui="track-row"][data-selected],
+[data-theme="terminal"] [data-focus="true"] > [data-ui="track-row"] {
+  background: var(--fg);
+  color: var(--bg);
+  outline: none;
+  text-shadow: none;
+}
+
+[data-theme="terminal"] [data-ui="track-row"][data-selected] *,
+[data-theme="terminal"] [data-focus="true"] > [data-ui="track-row"] * {
+  color: var(--bg);
+}
+
+[data-theme="terminal"] [data-ui="track-row"][data-playing] [data-ui="cell-index"]::before {
+  content: ">";
+}
+
+[data-theme="terminal"] [data-ui="track-row"][data-playing] [data-ui="track-title"] {
+  color: inherit;
+  font-weight: 600;
+}
+
+[data-theme="terminal"] [data-ui="track-header"] {
+  border-bottom: 1px dashed var(--border);
+  color: var(--fg-muted);
+  text-transform: lowercase;
+}
+
+/* Buttons: [ label ] */
+[data-theme="terminal"] [data-ui="button"],
+[data-theme="terminal"] [data-ui="icon-button"],
+[data-theme="terminal"] [data-ui="play-button"],
+[data-theme="terminal"] [data-ui="card-play"] {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--fg);
+  box-shadow: none;
+  font-weight: 400;
+  cursor: pointer;
+}
+
+[data-theme="terminal"] [data-ui="button"]:not([data-term])::before {
+  content: "[ ";
+}
+
+[data-theme="terminal"] [data-ui="button"]:not([data-term])::after {
+  content: " ]";
+}
+
+[data-theme="terminal"] [data-ui="button"]:hover:not(:disabled),
+[data-theme="terminal"] [data-ui="icon-button"]:hover:not(:disabled),
+[data-theme="terminal"] [data-ui="play-button"]:hover:not(:disabled),
+[data-theme="terminal"] [aria-pressed="true"] {
+  background: var(--fg);
+  color: var(--bg);
+  text-shadow: none;
+}
+
+[data-theme="terminal"] button:disabled {
+  color: var(--fg-subtle);
+  cursor: default;
+}
+
+[data-theme="terminal"] [data-term="key"] {
+  flex-shrink: 0;
+  width: auto;
+  min-width: 0;
+  height: auto;
+  white-space: pre;
+}
+
+[data-theme="terminal"] [data-ui="transport"] {
+  gap: 1ch;
+}
+
+/* Inputs: an underscore line with a block caret */
+[data-theme="terminal"] [data-ui="input"],
+[data-theme="terminal"] [data-ui="textarea"],
+[data-theme="terminal"] [data-ui="select"],
+[data-theme="terminal"] [data-ui="search-box"] input {
+  border: 0;
+  border-bottom: 1px dashed var(--fg-muted);
+  border-radius: 0;
+  background: transparent;
+  color: var(--fg);
+  box-shadow: none;
+  caret-color: var(--fg);
+}
+
+/* Cards: a framed ASCII cover and two lines */
+[data-theme="terminal"] [data-ui="card"] {
+  padding: 1ch;
+  border: 1px solid var(--border);
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+
+[data-theme="terminal"] [data-ui="card"]:hover,
+[data-theme="terminal"] [data-ui="card"]:focus-within {
+  border-color: var(--fg);
+}
+
+[data-theme="terminal"] [data-ui="card-play"] {
+  display: none;
+}
+
+[data-theme="terminal"] [data-term="ascii"] {
+  margin: 0;
+  overflow: hidden;
+  letter-spacing: 0;
+  white-space: pre;
+  color: var(--fg);
+}
+
+[data-theme="terminal"] [data-ui="now-playing-backdrop"] {
+  display: none;
+}
+
+/* Player line: ▶ title — artist  [████░░░░] 02:31/05:09  L▁▃▅ */
+[data-theme="terminal"] [data-ui="player-bar"] {
+  padding: 0.5lh 1ch 0;
+}
+
+[data-theme="terminal"] [data-ui="now-playing-mini"] [data-ui="cover"] {
+  display: none;
+}
+
+[data-theme="terminal"] [data-ui="mini-title"] {
+  color: var(--fg);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+[data-theme="terminal"] [data-ui="mini-title"]::before {
+  content: "▶ ";
+}
+
+[data-theme="terminal"] [data-ui="mini-artists"] {
+  color: var(--fg-muted);
+}
+
+[data-theme="terminal"] [data-ui="progress"][data-term="bar"] {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 1ch;
+  width: 100%;
+  white-space: pre;
+}
+
+[data-theme="terminal"] [data-term="bar"] [data-term="cells"] {
+  letter-spacing: 0;
+}
+
+[data-theme="terminal"] [data-term="bar"] input,
+[data-theme="terminal"] [data-term="cells-wrap"] input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+[data-theme="terminal"] [data-term="bar"]:has(input:focus-visible),
+[data-theme="terminal"] [data-term="cells-wrap"]:has(input:focus-visible) {
+  outline: 1px dashed var(--fg);
+  outline-offset: 2px;
+}
+
+[data-theme="terminal"] [data-term="cells-wrap"] {
+  position: relative;
+  white-space: pre;
+}
+
+[data-theme="terminal"] [data-term="volume"] {
+  display: flex;
+  align-items: center;
+  gap: 1ch;
+}
+
+[data-theme="terminal"] [data-term="meter"] {
+  display: flex;
+  flex-direction: column;
+  width: auto;
+  line-height: 1;
+  white-space: pre;
+  font-size: 12px;
+}
+
+[data-theme="terminal"] [data-term="meter"] span {
+  height: auto;
+  background: none;
+}
+
+/* Menus and dialogs: boxes with numbered options */
+[data-theme="terminal"] [data-ui="context-menu"],
+[data-theme="terminal"] [data-ui="dialog"],
+[data-theme="terminal"] [data-ui="palette-box"],
+[data-theme="terminal"] [data-ui="toast"] {
+  border: 1px solid var(--fg);
+  border-radius: 0;
+  background: var(--bg);
+  color: var(--fg);
+  box-shadow: 0 0 0 1px var(--bg);
+}
+
+[data-theme="terminal"] [data-ui="context-menu"] {
+  counter-reset: option;
+}
+
+[data-theme="terminal"] [data-ui="context-menu"] button {
+  counter-increment: option;
+  border-radius: 0;
+}
+
+[data-theme="terminal"] [data-ui="context-menu"] button::before {
+  content: counter(option) " ";
+  color: var(--fg-muted);
+}
+
+[data-theme="terminal"] [data-ui="context-menu"] button:nth-child(n + 10)::before {
+  content: "  ";
+}
+
+[data-theme="terminal"] [data-ui="context-menu"] button:hover:not(:disabled),
+[data-theme="terminal"] [data-ui="context-menu"] button:focus-visible {
+  background: var(--fg);
+  color: var(--bg);
+  outline: none;
+  text-shadow: none;
+}
+
+[data-theme="terminal"] [data-ui="context-menu"] button:hover::before,
+[data-theme="terminal"] [data-ui="context-menu"] button:focus-visible::before {
+  color: var(--bg);
+}
+
+/* Command line: blinking block cursor while empty */
+[data-theme="terminal"] [data-ui="command-prompt"] > span {
+  color: var(--fg);
+  font-weight: 600;
+}
+
+[data-theme="terminal"] [data-ui="command-prompt"]:not(:focus-within)::after {
+  content: "█";
+  animation: term-blink 1s steps(1) infinite;
+}
+
+[data-theme="terminal"] [data-ui="command-output"] {
+  color: var(--fg-muted);
+}
+
+@keyframes term-blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+[data-theme="terminal"] [data-ui="boot"] {
+  font-family: var(--font-body);
+  text-shadow: 0 0 3px var(--glow);
+}
+
+[data-theme="terminal"] [data-ui="boot-hint"] {
+  color: var(--fg-muted);
+}
+
+[data-theme="terminal"] [data-ui="empty-state"] h2 {
+  font-weight: 600;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-theme="terminal"] [data-ui="command-prompt"]:not(:focus-within)::after {
+    animation: none;
+  }
+}

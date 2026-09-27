@@ -33,6 +33,13 @@ export function imgUrl(url: string | null | undefined, cssPx: number): string | 
   return `${BASE}img/${encodeUrl(url)}?s=${normalizedSize(cssPx)}`;
 }
 
+/** ASCII art of a thumbnail, `cols` characters wide (plain text). Remote
+ *  thumbnails only: local covers return undefined. */
+export function asciiUrl(url: string, cols: number): string | undefined {
+  if (url.startsWith(BASE) || url.startsWith(LOCAL_COVER)) return undefined;
+  return `${BASE}art/ascii/${encodeUrl(url)}?w=${Math.round(cols)}`;
+}
+
 /** Two-color version of a thumbnail (`dark` → `light`, hex without `#`),
  *  processed in Rust. Local covers are returned as they are. */
 export function duotoneUrl(

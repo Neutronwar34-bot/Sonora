@@ -284,6 +284,21 @@ impl AudioEngine {
         self.send(Command::SetDevice(id));
     }
 
+    /// Starts or stops measuring output levels (costs a little in the callback).
+    pub fn set_levels(&self, on: bool) {
+        self.shared
+            .levels_on
+            .store(on, std::sync::atomic::Ordering::Relaxed);
+        if !on {
+            self.shared.take_levels();
+        }
+    }
+
+    /// RMS per channel (0–1) since the last call; `(0, 0)` while paused.
+    pub fn take_levels(&self) -> (f32, f32) {
+        self.shared.take_levels()
+    }
+
     /// Output underruns since start (diagnostics).
     pub fn underruns(&self) -> u64 {
         self.shared

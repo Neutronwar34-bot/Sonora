@@ -82,5 +82,6 @@ Vite, vite-plugin-solid, TypeScript, Biome, Vitest, jsdom, @solidjs/testing-libr
 | [Rubik Mono One](https://github.com/googlefonts/rubik) (vía Fontsource) | Datos del tema Punk Zine | SIL OFL 1.1 |
 | [Shippori Mincho](https://github.com/fontdasu/ShipporiMincho) (vía Fontsource, subconjunto latino) | Títulos del tema Ma (`src/themes/ma/fonts`) | SIL OFL 1.1 |
 | [Zen Kaku Gothic New](https://github.com/googlefonts/zen-kakugothic) (vía Fontsource, subconjunto latino) | Interfaz del tema Ma | SIL OFL 1.1 |
+| [VT323](https://github.com/phoikoi/VT323) (vía Fontsource) | Títulos del tema Terminal (`src/themes/terminal/fonts`, junto a IBM Plex Mono) | SIL OFL 1.1 |
 | [ebur128](https://github.com/sdroege/ebur128) | Medición de loudness EBU R128 para normalizar | MIT |
 | [opus-decoder](https://crates.io/crates/opus-decoder) (copia en `third_party/opus-decoder` con un arreglo, ver `SONORA.md`) | Decodificación Opus en Rust puro | MIT o Apache-2.0 |

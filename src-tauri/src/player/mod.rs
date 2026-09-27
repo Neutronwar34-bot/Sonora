@@ -72,6 +72,16 @@ pub struct QueueView {
     pub total_from_context: u32,
 }
 
+/// Output levels (RMS, 0–1) per channel, sent at 30 Hz to subscribers.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, Type)]
+pub struct Levels {
+    pub l: f32,
+    pub r: f32,
+}
+
+/// Interval between level updates (30 Hz).
+const LEVELS_EVERY: Duration = Duration::from_millis(33);
+
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct PositionUpdate {
     pub pos_ms: u64,
@@ -154,6 +164,8 @@ pub struct Player {
     app: AppHandle,
     /// Position streams (main window, mini player); closed ones are dropped.
     position_channels: Mutex<Vec<Channel<PositionUpdate>>>,
+    /// Level subscribers; the sender thread runs only while there are some.
+    level_channels: Mutex<Vec<Channel<Levels>>>,
     /// Id pinned in the audio cache (the current track).
     pinned: Mutex<Option<String>>,
     /// In-process observers of state changes (OS media session).
@@ -208,6 +220,7 @@ impl Player {
             db,
             app,
             position_channels: Mutex::new(Vec::new()),
+            level_channels: Mutex::new(Vec::new()),
             pinned: Mutex::new(None),
             observers: Mutex::default(),
             loudness_memo: Mutex::default(),
@@ -319,6 +332,53 @@ impl Player {
         if let Ok(mut c) = self.position_channels.lock() {
             c.push(channel);
         }
+    }
+
+    /// Streams levels at 30 Hz to `channel` until unsubscribed (or the window goes away).
+    pub fn subscribe_levels(self: &Arc<Self>, channel: Channel<Levels>) {
+        let start = {
+            let mut c = self
+                .level_channels
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            c.push(channel);
+            c.len() == 1
+        };
+        if !start {
+            return;
+        }
+        self.engine.set_levels(true);
+        let this = Arc::downgrade(self);
+        let spawned = std::thread::Builder::new()
+            .name("sonora-levels".into())
+            .spawn(move || {
+                loop {
+                    std::thread::sleep(LEVELS_EVERY);
+                    let Some(player) = this.upgrade() else { break };
+                    let (l, r) = player.engine.take_levels();
+                    let mut c = player
+                        .level_channels
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    c.retain(|ch| ch.send(Levels { l, r }).is_ok());
+                    if c.is_empty() {
+                        player.engine.set_levels(false);
+                        break;
+                    }
+                }
+            });
+        if let Err(e) = spawned {
+            tracing::warn!("cannot start the levels thread: {e}");
+            self.engine.set_levels(false);
+        }
+    }
+
+    /// Stops every level stream (the thread notices and exits).
+    pub fn unsubscribe_levels(&self) {
+        self.level_channels
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clear();
     }
 
     // ---------------------------------------------------------------- engine events

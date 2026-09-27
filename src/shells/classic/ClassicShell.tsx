@@ -1,7 +1,11 @@
-import { type JSX, Show } from "solid-js";
+import { type JSX, lazy, Show } from "solid-js";
 import { t } from "../../i18n";
 import { activeTheme } from "../../themes/registry";
 import "./classic.css";
+
+// Only the text variant (Terminal) loads these.
+const CommandLine = lazy(() => import("../../components/CommandLine"));
+const BootSequence = lazy(() => import("../../components/BootSequence"));
 
 export interface ShellProps {
   nav: JSX.Element;
@@ -34,10 +38,16 @@ export default function ClassicShell(props: ShellProps) {
       </Show>
       <section data-region="player" aria-label={t("player.region")}>
         {props.player}
+        <Show when={variant() === "text"}>
+          <CommandLine />
+        </Show>
       </section>
       <div data-region="toasts" aria-live="polite">
         {props.toasts}
       </div>
+      <Show when={variant() === "text"}>
+        <BootSequence />
+      </Show>
     </div>
   );
 }

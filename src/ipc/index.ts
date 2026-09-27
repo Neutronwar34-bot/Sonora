@@ -5,6 +5,7 @@ import {
   commands,
   type ExportFormat,
   events,
+  type Levels,
   type PositionUpdate,
   type SmartRules,
 } from "./bindings";
@@ -27,6 +28,7 @@ export type {
   HomePage,
   HomeShelf,
   ImportReport,
+  Levels,
   LibraryChanged,
   LibraryScope,
   LyricLineView,
@@ -242,6 +244,13 @@ export const ipc = {
     channel.onmessage = onPosition;
     return commands.playerSubscribePosition(channel);
   },
+  /** Opens the 30 Hz level stream (RMS per channel, 0–1). */
+  playerSubscribeLevels: (onLevels: (l: Levels) => void) => {
+    const channel = new Channel<Levels>();
+    channel.onmessage = onLevels;
+    return commands.playerSubscribeLevels(channel);
+  },
+  playerUnsubscribeLevels: () => commands.playerUnsubscribeLevels(),
 
   queueGet: (offset: number, limit: number) => commands.queueGet(offset, limit),
   queuePlayNext: (...a: Args<typeof commands.queuePlayNext>) => call(commands.queuePlayNext(...a)),

@@ -172,3 +172,92 @@
     transition: none;
   }
 }
+
+/* Variant "text" (Terminal): sections along the top, playlists on the left,
+   the player and the command line at the bottom. Sizes in characters. */
+[data-shell="classic"][data-variant="text"] {
+  grid-template-columns: 28ch minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-areas:
+    "top top top"
+    "nav content panel"
+    "player player player";
+}
+
+[data-shell="classic"][data-variant="text"] > [data-region="nav"] {
+  display: contents;
+}
+
+[data-shell="classic"][data-variant="text"] [data-ui="nav-list"] {
+  grid-area: top;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 2ch;
+  margin: 0;
+  padding: 0.5lh 1ch;
+}
+
+[data-shell="classic"][data-variant="text"] [data-ui="sidebar-playlists"] {
+  grid-area: nav;
+  overflow-y: auto;
+  min-height: 0;
+}
+
+[data-shell="classic"][data-variant="text"] > [data-region="content"] {
+  padding: 1lh 2ch;
+}
+
+[data-shell="classic"][data-variant="text"] > [data-region="player"] {
+  height: auto;
+}
+
+/* The bar keeps its own height so the command line fits under it. */
+[data-shell="classic"][data-variant="text"] [data-ui="player-bar"] {
+  height: auto;
+}
+
+[data-shell="classic"][data-variant="text"] [data-ui="command-line"] {
+  display: flex;
+  align-items: baseline;
+  gap: 2ch;
+  padding: 0 1ch 0.5lh;
+}
+
+[data-shell="classic"][data-variant="text"] [data-ui="command-prompt"] {
+  display: flex;
+  flex: 1 1 40ch;
+  gap: 1ch;
+}
+
+[data-shell="classic"][data-variant="text"] [data-ui="command-output"] {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+[data-shell="classic"][data-variant="text"] [data-ui="command-prompt"] input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  outline: none;
+}
+
+[data-shell="classic"][data-variant="text"] [data-ui="boot"] {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  padding: 2lh 2ch;
+  background: var(--bg);
+  color: var(--fg);
+  white-space: pre-wrap;
+}
+
+[data-shell="classic"][data-variant="text"] [data-ui="boot"] p {
+  margin: 0;
+}

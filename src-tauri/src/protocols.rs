@@ -4,6 +4,7 @@
 //! - `sonora://localhost/img/<base64url(url)>?s=<px>`
 //! - `sonora://localhost/art/blur/<base64url(url)>`
 //! - `sonora://localhost/art/palette/<base64url(url)>` (JSON)
+//! - `sonora://localhost/art/ascii/<base64url(url)>?w=<cols>` (text)
 //! - `sonora://localhost/art/duotone/<base64url(url)>?s=<px>&a=<rrggbb>&b=<rrggbb>`
 //! - `sonora://localhost/cover/<file>`: custom playlist covers
 //!
@@ -102,6 +103,14 @@ pub async fn handle(
         "img" => images.get(&url, size_param(uri.query())).await,
         "blur" => images.blur(&url).await,
         "palette" => images.palette(&url).await,
+        "ascii" => {
+            let cols = uri
+                .query()
+                .and_then(|q| q.split('&').find_map(|kv| kv.strip_prefix("w=")))
+                .and_then(|w| w.parse().ok())
+                .unwrap_or(48);
+            images.ascii(&url, cols).await
+        }
         "duotone" => {
             let param = |name: &str| {
                 uri.query()

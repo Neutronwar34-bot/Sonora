@@ -2,6 +2,7 @@
 import { A } from "@solidjs/router";
 import { createEffect, createSignal, on, onCleanup, onMount, Show } from "solid-js";
 import { Dynamic } from "solid-js/web";
+import { useLevels } from "../hooks/levels";
 import { t } from "../i18n";
 import { ipc } from "../ipc";
 import { artistNames } from "../lib/format";
@@ -9,7 +10,7 @@ import { likedIds, toggleLiked } from "../stores/library";
 import { interpolatedPosition, player, playerActions, position } from "../stores/player";
 import { settings, updateSettings } from "../stores/settings";
 import { openContextMenu, rightPanel, togglePanel } from "../stores/ui";
-import { slot } from "../themes/registry";
+import { activeTheme, slot } from "../themes/registry";
 import { Icon } from "./Icon";
 
 /** Smoothly advancing position, only while playing and the window is visible. */
@@ -35,6 +36,12 @@ export function useSmoothPosition() {
 }
 
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
+
+/** Mounted only for themes that show levels, so nobody else pays for the stream. */
+function Levels() {
+  const levels = useLevels();
+  return <Dynamic component={slot("LevelMeter")} l={levels().l ?? 0} r={levels().r ?? 0} />;
+}
 
 function remaining(endsAt: number | null): string {
   if (endsAt == null) return "";
@@ -145,6 +152,9 @@ export default function PlayerBar() {
       </div>
 
       <div data-ui="player-right">
+        <Show when={activeTheme()?.manifest.wantsLevels}>
+          <Levels />
+        </Show>
         <Show when={state()?.sleep_timer}>
           {(timer) => (
             <span data-ui="sleep-indicator" title={t("sleep.active")}>

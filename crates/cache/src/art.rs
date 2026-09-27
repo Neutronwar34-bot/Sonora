@@ -82,6 +82,35 @@ pub fn duotone(bytes: &[u8], px: u32, dark: [u8; 3], light: [u8; 3]) -> Result<V
     Ok(buf)
 }
 
+/// Characters from empty to full, for light text on a dark screen.
+const ASCII_RAMP: &[u8] = b" .:-=+*#%@";
+
+/// ASCII art: `cols` characters wide and half as many rows (terminal cells
+/// are about twice as tall as wide), brighter pixels as denser characters.
+pub fn ascii(bytes: &[u8], cols: u32) -> Result<String> {
+    let cols = cols.clamp(8, 160);
+    let rows = cols.div_ceil(2);
+    let img = decode(bytes)?
+        .resize_exact(cols, rows, FilterType::Triangle)
+        .to_luma8();
+    let (mut lo, mut hi) = (255u8, 0u8);
+    for p in img.pixels() {
+        lo = lo.min(p[0]);
+        hi = hi.max(p[0]);
+    }
+    let span = f32::from(hi.saturating_sub(lo)).max(1.0);
+    let last = (ASCII_RAMP.len() - 1) as f32;
+    let mut out = String::with_capacity(((cols + 1) * rows) as usize);
+    for y in 0..rows {
+        for x in 0..cols {
+            let t = f32::from(img.get_pixel(x, y)[0] - lo) / span;
+            out.push(char::from(ASCII_RAMP[(t * last).round() as usize]));
+        }
+        out.push('\n');
+    }
+    Ok(out)
+}
+
 fn hex(c: [f32; 3]) -> String {
     format!(
         "#{:02x}{:02x}{:02x}",
@@ -375,5 +404,26 @@ mod tests {
         assert_eq!(parse_hex("141414"), Some([0x14, 0x14, 0x14]));
         assert_eq!(parse_hex("xyz"), None);
         assert_eq!(parse_hex("12345G"), None);
+    }
+
+    #[test]
+    fn ascii_art_has_the_grid_and_maps_brightness() {
+        let mut img = RgbImage::new(16, 16);
+        for (x, _, p) in img.enumerate_pixels_mut() {
+            *p = if x < 8 {
+                image::Rgb([0, 0, 0])
+            } else {
+                image::Rgb([255, 255, 255])
+            };
+        }
+        let mut png = Vec::new();
+        img.write_to(&mut Cursor::new(&mut png), ImageFormat::Png)
+            .unwrap();
+        let art = ascii(&png, 16).unwrap();
+        let lines: Vec<&str> = art.lines().collect();
+        assert_eq!(lines.len(), 8);
+        assert!(lines.iter().all(|l| l.len() == 16));
+        assert!(lines[4].starts_with(' '), "dark → blank: {:?}", lines[4]);
+        assert!(lines[4].ends_with('@'), "bright → dense: {:?}", lines[4]);
     }
 }

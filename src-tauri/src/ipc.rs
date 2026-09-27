@@ -45,6 +45,8 @@ pub fn builder() -> Builder<tauri::Wry> {
             player::player_state,
             player::player_set_sleep_timer,
             player::player_subscribe_position,
+            player::player_subscribe_levels,
+            player::player_unsubscribe_levels,
             player::queue_get,
             player::queue_play_next,
             player::queue_add,

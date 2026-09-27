@@ -34,6 +34,11 @@ pub struct Shared {
     pub underruns: AtomicU64,
     /// Set by the stream error callback (device unplugged, format changed...).
     pub device_lost: AtomicBool,
+    /// Measure output levels (only while a theme shows them).
+    pub levels_on: AtomicBool,
+    /// Highest RMS per channel since the last read (see `take_levels`).
+    pub level_l: AtomicF32,
+    pub level_r: AtomicF32,
 }
 
 impl Default for Shared {
@@ -46,6 +51,30 @@ impl Default for Shared {
             flush_ack: AtomicU64::new(0),
             underruns: AtomicU64::new(0),
             device_lost: AtomicBool::new(false),
+            levels_on: AtomicBool::new(false),
+            level_l: AtomicF32::new(0.0),
+            level_r: AtomicF32::new(0.0),
+        }
+    }
+}
+
+impl Shared {
+    /// Levels since the last call (RMS, 0–1), then starts over.
+    pub fn take_levels(&self) -> (f32, f32) {
+        let l = self.level_l.load();
+        let r = self.level_r.load();
+        self.level_l.store(0.0);
+        self.level_r.store(0.0);
+        (l, r)
+    }
+
+    /// Folds one block's RMS into the levels (keeps the loudest block).
+    fn record_levels(&self, l: f32, r: f32) {
+        if l > self.level_l.load() {
+            self.level_l.store(l);
+        }
+        if r > self.level_r.load() {
+            self.level_r.store(r);
         }
     }
 }
@@ -95,6 +124,8 @@ impl Renderer {
         }
 
         let ch = self.channels;
+        let levels = self.shared.levels_on.load(Ordering::Relaxed);
+        let (mut sum_l, mut sum_r) = (0.0f32, 0.0f32);
         let frames = out.len() / ch;
         let available = self.consumer.slots() / ch;
         let take = frames.min(available);
@@ -108,14 +139,31 @@ impl Renderer {
                     break;
                 }
                 let g = self.ramp.next(target);
-                for s in frame {
-                    *s = src.next().copied().unwrap_or(0.0) * g;
+                for (c, s) in frame.iter_mut().enumerate() {
+                    let v = src.next().copied().unwrap_or(0.0);
+                    // Levels are measured before the volume: meters show the music.
+                    if levels && c < 2 {
+                        if c == 0 {
+                            sum_l += v * v;
+                            if ch == 1 {
+                                sum_r += v * v;
+                            }
+                        } else {
+                            sum_r += v * v;
+                        }
+                    }
+                    *s = v * g;
                 }
                 consumed += 1;
             }
             chunk.commit(consumed * ch);
         }
         out[consumed * ch..].fill(0.0);
+        if levels && consumed > 0 {
+            let n = consumed as f32;
+            self.shared
+                .record_levels((sum_l / n).sqrt(), (sum_r / n).sqrt());
+        }
         if running && take < frames {
             self.shared.underruns.fetch_add(1, Ordering::Relaxed);
         }
@@ -413,5 +461,28 @@ mod tests {
         r.render(&mut out);
         assert!(out[1..].iter().all(|s| *s == 0.0));
         assert_eq!(shared.underruns.load(Ordering::Relaxed), 1);
+    }
+
+    #[test]
+    fn levels_only_when_asked_and_reset_on_read() {
+        let (p, c) = RingBuffer::new(400);
+        let shared = Arc::new(Shared::default());
+        let mut r = Renderer::new(c, shared.clone(), 1000, 2);
+        let mut p = p;
+        for _ in 0..100 {
+            p.push(0.5).unwrap(); // left
+            p.push(0.0).unwrap(); // right
+        }
+        shared.running.store(true, Ordering::Relaxed);
+        let mut out = [0.0f32; 80];
+        r.render(&mut out);
+        assert_eq!(shared.take_levels(), (0.0, 0.0), "off by default");
+
+        shared.levels_on.store(true, Ordering::Relaxed);
+        r.render(&mut out);
+        let (l, rr) = shared.take_levels();
+        assert!((l - 0.5).abs() < 0.01, "steady 0.5 → RMS 0.5, got {l}");
+        assert_eq!(rr, 0.0);
+        assert_eq!(shared.take_levels(), (0.0, 0.0), "reading starts over");
     }
 }

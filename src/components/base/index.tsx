@@ -360,6 +360,18 @@ function PageTitle(p: SlotProps["PageTitle"]) {
   );
 }
 
+function LevelMeter(p: SlotProps["LevelMeter"]) {
+  // dB scale (−48..0) so quiet passages still move.
+  const pct = (v: number) =>
+    Math.min(100, Math.max(0, ((20 * Math.log10(Math.max(v, 1e-6)) + 48) / 48) * 100));
+  return (
+    <div data-ui="level-meter" aria-hidden="true">
+      <span style={{ "--level": `${pct(p.l)}%` }} />
+      <span style={{ "--level": `${pct(p.r)}%` }} />
+    </div>
+  );
+}
+
 function Dialog(p: SlotProps["Dialog"]) {
   let ref: HTMLDialogElement | undefined;
   createEffect(() => {
@@ -680,6 +692,7 @@ export const baseSlots: Partial<SlotComponents> = {
   LyricsView,
   MiniPlayer,
   PageTitle,
+  LevelMeter,
   ContextMenu,
   Tabs,
   EmptyState,
