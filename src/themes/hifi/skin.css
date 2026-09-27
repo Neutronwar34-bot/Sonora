@@ -1,0 +1,551 @@
+/* Hi-Fi component styles (docs/themes/06-hifi.md). Static materials
+   (gradients and one small walnut image); only the platter, the arm and the
+   needles move, always with transform. */
+
+[data-theme="hifi"] body {
+  font-family: var(--font-body);
+  font-size: 15px;
+  background: var(--bg);
+}
+
+[data-theme="hifi"] :focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+/* ------------------------------------------------------------------ chassis */
+
+[data-theme="hifi"] [data-shell="console"] > [data-region="player"] {
+  position: relative;
+  padding-inline: 44px;
+  color: var(--alu-ink);
+  background:
+    url("./walnut.jpg") left top / 28px auto repeat-y,
+    url("./walnut.jpg") right top / 28px auto repeat-y,
+    radial-gradient(ellipse at 30% 0%, rgb(255 255 255 / 0.35), transparent 60%),
+    repeating-linear-gradient(
+      to bottom,
+      #bec1c4 0 1px,
+      #b4b7ba 1px 2px,
+      #babdc0 2px 3px,
+      #b7babd 3px 4px
+    );
+  box-shadow:
+    inset 0 -2px 0 rgb(0 0 0 / 0.35),
+    0 4px 12px rgb(0 0 0 / 0.5);
+  z-index: 1;
+}
+
+[data-theme="hifi"] [data-hifi="caption"] {
+  font-family: var(--font-body);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--alu-ink);
+}
+
+/* ---------------------------------------------------------------- turntable */
+
+[data-theme="hifi"] [data-hifi="deck"] {
+  position: relative;
+  width: 230px;
+  height: 210px;
+  border-radius: var(--radius-md);
+  background:
+    url("./walnut.jpg") center / 128px auto,
+    #4a2c1a;
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.18),
+    0 3px 6px rgb(0 0 0 / 0.45);
+}
+
+[data-theme="hifi"] [data-hifi="platter"] {
+  position: absolute;
+  left: 12px;
+  top: 12px;
+  width: 186px;
+  height: 186px;
+  border-radius: 50%;
+  box-shadow: 0 2px 6px rgb(0 0 0 / 0.6);
+  animation: hifi-spin 1.8s linear infinite;
+  animation-play-state: paused;
+}
+
+[data-theme="hifi"] [data-hifi="deck"][data-playing] [data-hifi="platter"] {
+  animation-play-state: running;
+}
+
+[data-theme="hifi"] [data-hifi="record"] {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+[data-theme="hifi"] [data-hifi="label"] {
+  position: absolute;
+  inset: 31%;
+  overflow: hidden;
+  border-radius: 50%;
+  background: var(--amber);
+}
+
+[data-theme="hifi"] [data-hifi="label"] img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+[data-theme="hifi"] [data-hifi="spindle"] {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 6px;
+  height: 6px;
+  margin: -3px 0 0 -3px;
+  border-radius: 50%;
+  background: #ddd;
+  box-shadow: 0 0 0 1px #555;
+}
+
+[data-theme="hifi"] [data-hifi="arm"] {
+  position: absolute;
+  right: 4px;
+  top: 6px;
+  width: 40px;
+  height: 134px;
+  transform: rotate(var(--arm, 0deg));
+  transform-origin: 50% 11%;
+  filter: drop-shadow(2px 3px 2px rgb(0 0 0 / 0.5));
+}
+
+[data-theme="hifi"] [data-hifi="arm"] svg {
+  width: 100%;
+  height: 100%;
+}
+
+[data-theme="hifi"] [data-hifi="arm"][data-phase="drop"] {
+  transition: transform 700ms cubic-bezier(0.3, 0, 0.2, 1);
+}
+
+[data-theme="hifi"] [data-hifi="arm"][data-phase="track"] {
+  transition: transform 1s linear;
+}
+
+@keyframes hifi-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ------------------------------------------------------------------ display */
+
+[data-theme="hifi"] [data-hifi="display"] {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 16px;
+  border-radius: var(--radius-sm);
+  background: var(--glass);
+  box-shadow:
+    inset 0 2px 8px rgb(0 0 0 / 0.9),
+    0 1px 0 rgb(255 255 255 / 0.5);
+  color: var(--amber);
+}
+
+[data-theme="hifi"] [data-hifi="readouts"] {
+  display: grid;
+  grid-template-columns: auto auto 1fr auto auto;
+  align-items: end;
+  gap: 8px;
+}
+
+[data-theme="hifi"] [data-hifi="display"] [data-hifi="caption"] {
+  color: rgb(255 178 63 / 0.7);
+  font-size: 10px;
+}
+
+[data-theme="hifi"] [data-hifi="segments"] {
+  position: relative;
+  display: inline-grid;
+  font-family: "DSEG7 Classic", ui-monospace, monospace;
+  font-size: 34px;
+  line-height: 1;
+  text-shadow: 0 0 6px rgb(255 178 63 / 0.55);
+}
+
+[data-theme="hifi"] [data-hifi="segments"][data-small] {
+  grid-column: 4;
+  font-size: 22px;
+}
+
+[data-theme="hifi"] [data-hifi="segments"] > span {
+  grid-area: 1 / 1;
+  text-align: right;
+}
+
+[data-theme="hifi"] [data-hifi="ghost"] {
+  color: var(--amber-off);
+  text-shadow: none;
+}
+
+[data-theme="hifi"] [data-hifi="marquee"] {
+  overflow: hidden;
+  white-space: nowrap;
+  font-family: var(--font-body);
+  font-size: 18px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  text-shadow: 0 0 5px rgb(255 178 63 / 0.45);
+}
+
+[data-theme="hifi"] [data-hifi="marquee"] > span {
+  display: inline-block;
+}
+
+[data-theme="hifi"] [data-hifi="marquee"] > span[data-overflow] {
+  animation: hifi-marquee 14s ease-in-out infinite;
+}
+
+@keyframes hifi-marquee {
+  0%,
+  15% {
+    transform: translateX(0);
+  }
+  85%,
+  100% {
+    transform: translateX(var(--shift, 0));
+  }
+}
+
+/* ---------------------------------------------------------------- VU meters */
+
+[data-theme="hifi"] [data-hifi="meters"] {
+  display: flex;
+  flex-direction: row;
+  gap: 12px;
+  width: auto;
+}
+
+[data-theme="hifi"] [data-hifi="vu"] {
+  position: relative;
+  width: 150px;
+  height: 90px;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  background: radial-gradient(ellipse at 50% 90%, #fff3d6, var(--cream) 55%, #e0cda4);
+  box-shadow:
+    inset 0 0 0 3px #1b1b1b,
+    inset 0 4px 10px rgb(0 0 0 / 0.35),
+    0 1px 0 rgb(255 255 255 / 0.5);
+}
+
+[data-theme="hifi"] [data-hifi="vu-scale"] {
+  position: absolute;
+  inset: 6px 8px auto;
+  width: calc(100% - 16px);
+}
+
+[data-theme="hifi"] [data-hifi="vu-scale"] text {
+  font-family: var(--font-body);
+  font-size: 9px;
+  fill: #2a2118;
+}
+
+[data-theme="hifi"] [data-hifi="vu-scale"] [data-hifi="vu-mark"] {
+  font-size: 11px;
+  font-weight: 500;
+}
+
+[data-theme="hifi"] [data-hifi="needle"] {
+  position: absolute;
+  left: 50%;
+  bottom: 6px;
+  width: 2px;
+  height: 72px;
+  margin-left: -1px;
+  background: #1b1b1b;
+  transform-origin: 50% 100%;
+  will-change: transform;
+}
+
+[data-theme="hifi"] [data-hifi="vu"] > [data-hifi="caption"] {
+  position: absolute;
+  right: 8px;
+  bottom: 4px;
+  font-size: 10px;
+}
+
+/* -------------------------------------------------------------------- knobs */
+
+[data-theme="hifi"] [data-hifi="knob-wrap"] {
+  display: grid;
+  grid-template-columns: auto auto;
+  align-items: center;
+  gap: 4px 10px;
+}
+
+[data-theme="hifi"] [data-hifi="knob"] {
+  position: relative;
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  background: repeating-conic-gradient(#2a2a2a 0 6deg, #111 6deg 12deg);
+  box-shadow:
+    0 3px 5px rgb(0 0 0 / 0.5),
+    inset 0 1px 0 rgb(255 255 255 / 0.25);
+  cursor: ns-resize;
+  touch-action: none;
+}
+
+[data-theme="hifi"] [data-hifi="knob-cap"] {
+  position: absolute;
+  inset: 7px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #5a5a5a, #1b1b1b 70%);
+  transform: rotate(var(--turn, 0deg));
+}
+
+[data-theme="hifi"] [data-hifi="knob-cap"]::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 4px;
+  width: 3px;
+  height: 11px;
+  margin-left: -1.5px;
+  border-radius: 2px;
+  background: var(--silk);
+}
+
+[data-theme="hifi"] [data-hifi="knob-wrap"] > [data-hifi="caption"] {
+  grid-column: 1;
+  justify-self: center;
+}
+
+/* --------------------------------------------------------- keys & transport */
+
+[data-theme="hifi"] [data-hifi="key"],
+[data-theme="hifi"] [data-region="player"] [data-ui="icon-button"] {
+  min-width: 48px;
+  height: 38px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 3px 3px 5px 5px;
+  background: linear-gradient(to bottom, #2c2c2c, var(--plastic) 40%);
+  color: var(--silk);
+  font-family: var(--font-body);
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.25),
+    0 3px 0 #000,
+    0 5px 6px rgb(0 0 0 / 0.4);
+  cursor: pointer;
+  transition:
+    transform 80ms,
+    box-shadow 80ms;
+}
+
+[data-theme="hifi"] [data-hifi="key"][data-small] {
+  width: auto;
+  white-space: nowrap;
+  min-width: max-content;
+  height: 26px;
+  padding: 0 8px;
+  font-size: 11px;
+}
+
+[data-theme="hifi"] [data-hifi="key"]:active:not(:disabled),
+[data-theme="hifi"] [data-hifi="key"][aria-pressed="true"],
+[data-theme="hifi"] [data-region="player"] [data-ui="icon-button"]:active,
+[data-theme="hifi"] [data-region="player"] [data-ui="icon-button"][aria-pressed="true"] {
+  transform: translateY(2px);
+  box-shadow:
+    inset 0 2px 4px rgb(0 0 0 / 0.8),
+    0 1px 0 #000;
+}
+
+[data-theme="hifi"] [data-hifi="key"][aria-pressed="true"] {
+  color: var(--amber);
+  text-shadow: 0 0 6px rgb(255 178 63 / 0.6);
+}
+
+[data-theme="hifi"] [data-hifi="key"]:disabled {
+  color: #6b665f;
+  cursor: default;
+}
+
+[data-theme="hifi"] [data-hifi="keys"] {
+  gap: 4px;
+}
+
+[data-theme="hifi"] [data-ui="play-button"][data-hifi="key"] {
+  min-width: 64px;
+}
+
+/* The strip under the deck: controls only (the deck shows what is playing). */
+[data-theme="hifi"] [data-region="player"] [data-ui="player-bar"] {
+  height: auto;
+  padding: 0;
+}
+
+[data-theme="hifi"] [data-region="player"] [data-ui="now-playing-mini"] [data-ui="cover"],
+[data-theme="hifi"] [data-region="player"] [data-ui="mini-meta"] {
+  display: none;
+}
+
+[data-theme="hifi"] [data-region="player"] [data-ui="progress"] [data-ui="time"] {
+  display: none;
+}
+
+[data-theme="hifi"] [data-region="player"] [data-ui="progress"] input {
+  accent-color: var(--amber);
+}
+
+/* ------------------------------------------------------------------- drawer */
+
+[data-theme="hifi"] [data-shell="console"] > [data-region="drawer"] {
+  background: linear-gradient(to bottom, #0f0c09, var(--bg) 24px);
+  color: var(--fg);
+}
+
+[data-theme="hifi"] [data-ui="drawer-handle"] {
+  margin: 6px 0;
+  padding: 4px 28px;
+  border: 0;
+  border-radius: 0 0 8px 8px;
+  background: linear-gradient(to bottom, #3a3129, #231d17);
+  color: var(--silk);
+  font-family: var(--font-body);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  box-shadow: 0 2px 4px rgb(0 0 0 / 0.5);
+  cursor: pointer;
+}
+
+[data-theme="hifi"] [data-ui="nav-item"] {
+  font-size: 15px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+[data-theme="hifi"] [data-ui="nav-item"][aria-current="page"] {
+  color: var(--amber);
+  background: transparent;
+}
+
+[data-theme="hifi"] [data-ui="page-title"],
+[data-theme="hifi"] [data-ui="shelf-title"] {
+  font-family: var(--font-display);
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+/* Track rows: cassette labels */
+[data-theme="hifi"] [data-ui="track-row"] {
+  margin-bottom: 4px;
+  height: calc(var(--row-height) - 4px);
+  border-left: 6px solid var(--amber);
+  border-radius: 2px;
+  background: var(--cream);
+  color: #2a241d;
+}
+
+[data-theme="hifi"] [data-ui="track-row"] [data-ui="track-artists"],
+[data-theme="hifi"] [data-ui="track-row"] [data-ui="cell-index"],
+[data-theme="hifi"] [data-ui="track-row"] [data-ui="cell-album"],
+[data-theme="hifi"] [data-ui="track-row"] [data-ui="cell-duration"] {
+  color: #5c5245;
+}
+
+[data-theme="hifi"] [data-ui="track-row"]:hover {
+  background: #f8efd9;
+}
+
+[data-theme="hifi"] [data-ui="track-row"][data-selected] {
+  background: #eadcb8;
+}
+
+[data-theme="hifi"] [data-ui="track-row"][data-playing] {
+  border-left-color: #b3261e;
+}
+
+[data-theme="hifi"] [data-ui="track-row"][data-playing] [data-ui="track-title"] {
+  color: #7a1a14;
+}
+
+[data-theme="hifi"] [data-ui="card"] {
+  border-radius: var(--radius-sm);
+}
+
+/* Menus and dialogs: a dark panel with an amber edge */
+[data-theme="hifi"] [data-ui="context-menu"],
+[data-theme="hifi"] [data-ui="dialog"],
+[data-theme="hifi"] [data-ui="palette-box"] {
+  border: 1px solid #4a3d31;
+  background: #1c1712;
+  box-shadow: 0 10px 30px rgb(0 0 0 / 0.6);
+}
+
+/* -------------------------------------------------------------- mini player */
+
+[data-theme="hifi"] [data-hifi="cassette"] {
+  color: var(--fg);
+}
+
+[data-theme="hifi"] [data-hifi="cassette"] [data-ui="track-artists"] {
+  color: var(--fg-muted);
+}
+
+[data-theme="hifi"] [data-hifi="tape"] {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: #1f1b17;
+  box-shadow: inset 0 2px 5px rgb(0 0 0 / 0.8);
+}
+
+[data-theme="hifi"] [data-hifi="reel"] {
+  width: 34px;
+  height: 34px;
+  animation: hifi-spin 2.4s linear infinite;
+  animation-play-state: paused;
+}
+
+[data-theme="hifi"] [data-hifi="cassette"][data-playing] [data-hifi="reel"] {
+  animation-play-state: running;
+}
+
+[data-theme="hifi"] [data-hifi="tape-label"] {
+  max-width: 120px;
+  overflow: hidden;
+  padding: 2px 6px;
+  border-radius: 2px;
+  background: var(--cream);
+  color: #2a241d;
+  font-size: 12px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-theme="hifi"] [data-hifi="platter"],
+  [data-theme="hifi"] [data-hifi="reel"],
+  [data-theme="hifi"] [data-hifi="marquee"] > span[data-overflow] {
+    animation: none;
+  }
+
+  [data-theme="hifi"] [data-hifi="arm"][data-phase] {
+    transition: none;
+  }
+}

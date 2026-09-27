@@ -7,9 +7,7 @@ vi.mock("../ipc", () => ({
     toolsStatus: vi.fn(async () => ({
       yt_dlp: { installed: true, version: "2026.09.01", checked_at: null },
     })),
-    audioOutputDevices: vi.fn(async () => [
-      { id: "a", name: "Altavoces", is_default: true },
-    ]),
+    audioOutputDevices: vi.fn(async () => [{ id: "a", name: "Altavoces", is_default: true }]),
     cacheUsage: vi.fn(async () => ({
       audio_bytes: 300 * 1024 * 1024,
       image_bytes: 0,

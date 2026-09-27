@@ -38,6 +38,11 @@ export const THEMES: Record<string, ThemeModule> = {
     tokens: () => import("./terminal/tokens.css?inline"),
     skin: () => import("./terminal/skin.css?inline"),
   },
+  hifi: {
+    manifest: () => import("./hifi/manifest"),
+    tokens: () => import("./hifi/tokens.css?inline"),
+    skin: () => import("./hifi/skin.css?inline"),
+  },
 };
 
 export const DEFAULT_THEME = "neo";

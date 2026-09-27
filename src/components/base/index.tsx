@@ -372,6 +372,26 @@ function LevelMeter(p: SlotProps["LevelMeter"]) {
   );
 }
 
+function Turntable(p: SlotProps["Turntable"]) {
+  return (
+    <div data-ui="turntable" data-playing={p.playing || undefined}>
+      <Dynamic component={slot("CoverArt")} url={p.coverUrl} size={240} alt="" />
+    </div>
+  );
+}
+
+function DeckDisplay(p: SlotProps["DeckDisplay"]) {
+  return (
+    <div data-ui="deck-display">
+      <span data-ui="deck-time">
+        {formatDuration(p.positionMs)} / {formatDuration(p.durationMs)}
+      </span>
+      <span data-ui="deck-title">{p.title ?? t("player.nothing")}</span>
+      <span data-ui="deck-artists">{p.artists}</span>
+    </div>
+  );
+}
+
 function Dialog(p: SlotProps["Dialog"]) {
   let ref: HTMLDialogElement | undefined;
   createEffect(() => {
@@ -693,6 +713,8 @@ export const baseSlots: Partial<SlotComponents> = {
   MiniPlayer,
   PageTitle,
   LevelMeter,
+  Turntable,
+  DeckDisplay,
   ContextMenu,
   Tabs,
   EmptyState,

@@ -146,6 +146,25 @@ export interface SlotProps {
   PageTitle: { text: string; decorative?: boolean };
   /** Output levels (RMS, 0–1 per channel), only for themes with `wantsLevels`. */
   LevelMeter: { l: number; r: number };
+  /** Console shell: the record player (or whatever the theme draws) with the cover. */
+  Turntable: {
+    coverUrl: string | null;
+    /** Changes with every track (animations restart on it). */
+    trackId: string | null;
+    playing: boolean;
+    /** Track progress, 0–1. */
+    progress: number;
+  };
+  /** Console shell: the display with time, volume and what is playing. */
+  DeckDisplay: {
+    positionMs: number;
+    durationMs: number;
+    title: string | null;
+    artists: string;
+    /** 0–100. */
+    volume: number;
+    playing: boolean;
+  };
 }
 
 export type SlotName = keyof SlotProps;
@@ -190,6 +209,8 @@ export const SLOT_NAMES = [
   "WrappedCard",
   "PageTitle",
   "LevelMeter",
+  "Turntable",
+  "DeckDisplay",
 ] as const satisfies readonly SlotName[];
 
 // Compile-time check that SLOT_NAMES lists every slot.

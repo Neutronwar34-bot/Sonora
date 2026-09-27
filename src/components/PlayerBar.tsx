@@ -152,7 +152,10 @@ export default function PlayerBar() {
       </div>
 
       <div data-ui="player-right">
-        <Show when={activeTheme()?.manifest.wantsLevels}>
+        {/* The console shell shows levels in its deck instead. */}
+        <Show
+          when={activeTheme()?.manifest.wantsLevels && activeTheme()?.manifest.shell !== "console"}
+        >
           <Levels />
         </Show>
         <Show when={state()?.sleep_timer}>

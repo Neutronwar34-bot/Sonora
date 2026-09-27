@@ -1,0 +1,80 @@
+/* Console shell layout: chassis (deck + player strip) over a drawer with the
+   navigation and the views. Themes paint the materials. */
+[data-shell="console"] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  height: 100%;
+  overflow: hidden;
+}
+
+[data-shell="console"] > [data-region="player"] {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--space-unit) * 3);
+  padding: calc(var(--space-unit) * 4) calc(var(--space-unit) * 8);
+}
+
+[data-shell="console"] [data-ui="deck"] {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: calc(var(--space-unit) * 8);
+}
+
+[data-shell="console"] [data-ui="deck"][data-compact] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+[data-shell="console"] [data-ui="deck-panel"] {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--space-unit) * 3);
+  min-width: 0;
+}
+
+[data-shell="console"] > [data-region="drawer"] {
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-areas:
+    "handle handle handle"
+    "nav content panel";
+  min-height: 0;
+}
+
+[data-shell="console"] [data-ui="drawer-handle"] {
+  grid-area: handle;
+  justify-self: center;
+}
+
+[data-shell="console"] [data-region="drawer"] > [data-region="nav"] {
+  grid-area: nav;
+  overflow-y: auto;
+  min-height: 0;
+}
+
+[data-shell="console"] [data-region="drawer"] > [data-region="content"] {
+  grid-area: content;
+  overflow-y: auto;
+  min-width: 0;
+  min-height: 0;
+  padding: calc(var(--space-unit) * 4) calc(var(--space-unit) * 6);
+}
+
+[data-shell="console"] [data-region="drawer"] > [data-region="panel"] {
+  grid-area: panel;
+  width: 320px;
+  overflow-y: auto;
+  min-height: 0;
+  padding: calc(var(--space-unit) * 4);
+}
+
+[data-shell="console"] > [data-region="toasts"] {
+  position: fixed;
+  right: calc(var(--space-unit) * 4);
+  bottom: calc(var(--space-unit) * 4);
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--space-unit) * 2);
+  pointer-events: none;
+}
