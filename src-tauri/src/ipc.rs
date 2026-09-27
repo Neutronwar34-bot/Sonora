@@ -93,6 +93,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             system::audio_output_devices,
             system::cache_usage,
             system::cache_clear,
+            system::open_downloads_folder,
             system::pick_folder,
             system::app_flag_get,
             system::app_flag_set,

@@ -162,9 +162,12 @@ export const commands = {
 	libPlaylistSetKeepDownloaded: (id: string, keep: boolean) => typedError<number, AppError>(__TAURI_INVOKE("lib_playlist_set_keep_downloaded", { id, keep })),
 	/**  Output devices; the one marked default is what "system default" uses now. */
 	audioOutputDevices: () => typedError<OutputDevice[], AppError>(__TAURI_INVOKE("audio_output_devices")),
+	/**  Space used per category (Settings > Storage). */
 	cacheUsage: () => typedError<CacheUsage, AppError>(__TAURI_INVOKE("cache_usage")),
 	/**  Empties a cache (the track playing now is kept). */
 	cacheClear: (kind: CacheKind) => typedError<null, AppError>(__TAURI_INVOKE("cache_clear", { kind })),
+	/**  Opens the downloads folder in the system file manager. */
+	openDownloadsFolder: () => typedError<null, AppError>(__TAURI_INVOKE("open_downloads_folder")),
 	/**  Opens the system folder picker; `None` if cancelled. */
 	pickFolder: () => __TAURI_INVOKE<string | null>("pick_folder"),
 	/**  Small persistent UI flags (stored in `app_state`). */
@@ -384,6 +387,14 @@ export type CacheKind = "audio" | "images";
 export type CacheUsage = {
 	audio_bytes: number,
 	image_bytes: number,
+	/**  Downloaded songs (the whole downloads folder) and how many files. */
+	download_bytes: number,
+	download_files: number,
+	/**  Library database (with its journal files). */
+	database_bytes: number,
+	log_bytes: number,
+	/**  yt-dlp, ffmpeg and custom covers. */
+	other_bytes: number,
 };
 
 export type Diagnostics = {

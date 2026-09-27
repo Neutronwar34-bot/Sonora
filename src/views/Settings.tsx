@@ -421,8 +421,58 @@ function Storage(p: { s: Settings }) {
       }
     />
   );
+  const parts = () => {
+    const u = usage();
+    if (!u) return [];
+    return [
+      { key: "downloads", label: t("storage.downloads"), bytes: u.download_bytes },
+      { key: "audio", label: t("storage.audio"), bytes: u.audio_bytes },
+      { key: "images", label: t("storage.images"), bytes: u.image_bytes },
+      { key: "database", label: t("storage.database"), bytes: u.database_bytes },
+      { key: "other", label: t("storage.other"), bytes: u.other_bytes + u.log_bytes },
+    ];
+  };
+  const total = () => parts().reduce((n, x) => n + x.bytes, 0);
   return (
     <Group id="storage" title={t("settings.section.storage")}>
+      <Show when={usage()}>
+        <div data-ui="storage-usage">
+          <p data-ui="setting-label">{t("storage.total", { size: formatBytes(total()) })}</p>
+          <div data-ui="storage-bar" role="img" aria-label={t("storage.barLabel")}>
+            <For each={parts()}>
+              {(x) => (
+                <span
+                  data-part={x.key}
+                  style={{ width: `${total() ? (x.bytes / total()) * 100 : 0}%` }}
+                  title={`${x.label}: ${formatBytes(x.bytes)}`}
+                />
+              )}
+            </For>
+          </div>
+          <ul data-ui="storage-legend">
+            <For each={parts()}>
+              {(x) => (
+                <li>
+                  <span data-part={x.key} aria-hidden="true" />
+                  {x.label} · {formatBytes(x.bytes)}
+                </li>
+              )}
+            </For>
+          </ul>
+        </div>
+      </Show>
+      <Row
+        label={t("storage.downloads")}
+        hint={t("storage.downloadFiles", { count: usage()?.download_files ?? 0 })}
+      >
+        <Dynamic
+          component={slot("Button")}
+          variant="ghost"
+          onClick={() => void ipc.openDownloadsFolder().catch(() => undefined)}
+        >
+          {t("storage.openFolder")}
+        </Dynamic>
+      </Row>
       <Row
         label={t("settings.audioCache")}
         hint={t("settings.cacheUsage", { size: formatBytes(usage()?.audio_bytes ?? 0) })}

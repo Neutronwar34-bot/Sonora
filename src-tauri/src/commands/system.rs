@@ -4,7 +4,9 @@
 use serde::{Deserialize, Serialize};
 use sonora_audio::{AudioEngine, OutputDevice};
 use specta::Type;
-use tauri::{AppHandle, State};
+use std::path::{Path, PathBuf};
+
+use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 
 use crate::error::{AppError, AppResult, ErrorCode};
@@ -24,19 +26,99 @@ pub async fn audio_output_devices() -> AppResult<Vec<OutputDevice>> {
 pub struct CacheUsage {
     pub audio_bytes: u64,
     pub image_bytes: u64,
+    /// Downloaded songs (the whole downloads folder) and how many files.
+    pub download_bytes: u64,
+    pub download_files: u32,
+    /// Library database (with its journal files).
+    pub database_bytes: u64,
+    pub log_bytes: u64,
+    /// yt-dlp, ffmpeg and custom covers.
+    pub other_bytes: u64,
 }
 
+/// Total size and number of files under `dir` (0 if missing).
+pub fn dir_size(dir: &Path) -> (u64, u32) {
+    let mut stack = vec![dir.to_path_buf()];
+    let (mut bytes, mut files) = (0u64, 0u32);
+    while let Some(d) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&d) else {
+            continue;
+        };
+        for e in entries.flatten() {
+            match e.file_type() {
+                Ok(t) if t.is_dir() => stack.push(e.path()),
+                Ok(t) if t.is_file() => {
+                    bytes += e.metadata().map_or(0, |m| m.len());
+                    files += 1;
+                }
+                _ => {}
+            }
+        }
+    }
+    (bytes, files)
+}
+
+/// Space used per category (Settings > Storage).
 #[tauri::command]
 #[specta::specta]
-pub async fn cache_usage(state: State<'_, AppState>) -> AppResult<CacheUsage> {
+pub async fn cache_usage(app: AppHandle, state: State<'_, AppState>) -> AppResult<CacheUsage> {
     let audio = state.audio_cache.clone();
     let images = state.images.clone();
-    tauri::async_runtime::spawn_blocking(move || CacheUsage {
-        audio_bytes: audio.map_or(0, |c| c.total_size()),
-        image_bytes: images.map_or(0, |c| c.total_size()),
+    let downloads = state
+        .settings
+        .lock()
+        .ok()
+        .and_then(|s| crate::downloads::download_root(&s));
+    let paths = app
+        .try_state::<sonora_common::paths::AppPaths>()
+        .map(|p| p.inner().clone());
+    tauri::async_runtime::spawn_blocking(move || {
+        let (download_bytes, download_files) = downloads.as_deref().map_or((0, 0), dir_size);
+        let (database_bytes, log_bytes, other_bytes) = paths.map_or((0, 0, 0), |p| {
+            let db = p.database();
+            let database: u64 = ["", "-wal", "-shm"]
+                .iter()
+                .map(|suffix| {
+                    let mut name = db.as_os_str().to_owned();
+                    name.push(suffix);
+                    std::fs::metadata(PathBuf::from(name)).map_or(0, |m| m.len())
+                })
+                .sum();
+            (
+                database,
+                dir_size(&p.logs()).0,
+                dir_size(&p.data.join("bin")).0 + dir_size(&p.tools()).0 + dir_size(&p.covers()).0,
+            )
+        });
+        CacheUsage {
+            audio_bytes: audio.map_or(0, |c| c.total_size()),
+            image_bytes: images.map_or(0, |c| c.total_size()),
+            download_bytes,
+            download_files,
+            database_bytes,
+            log_bytes,
+            other_bytes,
+        }
     })
     .await
     .map_err(|e| AppError::internal(e.to_string()))
+}
+
+/// Opens the downloads folder in the system file manager.
+#[tauri::command]
+#[specta::specta]
+pub fn open_downloads_folder(app: AppHandle, state: State<'_, AppState>) -> AppResult<()> {
+    use tauri_plugin_opener::OpenerExt;
+    let dir = state
+        .settings
+        .lock()
+        .ok()
+        .and_then(|s| crate::downloads::download_root(&s))
+        .ok_or_else(|| AppError::new(ErrorCode::NotFound, "no downloads folder"))?;
+    std::fs::create_dir_all(&dir).map_err(|e| AppError::internal(e.to_string()))?;
+    app.opener()
+        .open_path(dir.to_string_lossy(), None::<&str>)
+        .map_err(|e| AppError::internal(e.to_string()))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -104,4 +186,19 @@ pub async fn app_flag_set(state: State<'_, AppState>, key: String, value: String
     Ok(db
         .write(move |c| sonora_library::app_state::set(c, &key, &value))
         .await?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dir_size_counts_nested_files() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("a/b")).unwrap();
+        std::fs::write(dir.path().join("x.bin"), [0u8; 10]).unwrap();
+        std::fs::write(dir.path().join("a/b/y.bin"), [0u8; 5]).unwrap();
+        assert_eq!(dir_size(dir.path()), (15, 2));
+        assert_eq!(dir_size(&dir.path().join("missing")), (0, 0));
+    }
 }

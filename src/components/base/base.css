@@ -1890,3 +1890,66 @@ button[data-ui="sidebar-item"] [data-ui="sidebar-name"] {
 [data-ui="merge-list"] li {
   padding: calc(var(--space-unit) * 1) 0;
 }
+
+/* Storage usage */
+[data-ui="storage-usage"] {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--space-unit) * 2);
+  margin-bottom: calc(var(--space-unit) * 4);
+}
+
+[data-ui="storage-bar"] {
+  display: flex;
+  height: 14px;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+}
+
+[data-ui="storage-bar"] span {
+  min-width: 2px;
+}
+
+[data-ui="storage-legend"] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--space-unit) * 2) calc(var(--space-unit) * 5);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+  color: var(--fg-muted);
+}
+
+[data-ui="storage-legend"] li {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--space-unit) * 2);
+}
+
+[data-ui="storage-legend"] span {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+}
+
+[data-part="downloads"] {
+  background: var(--accent);
+}
+
+[data-part="audio"] {
+  background: color-mix(in srgb, var(--accent) 60%, var(--fg));
+}
+
+[data-part="images"] {
+  background: color-mix(in srgb, var(--accent) 30%, var(--fg-muted));
+}
+
+[data-part="database"] {
+  background: var(--fg-muted);
+}
+
+[data-part="other"] {
+  background: color-mix(in srgb, var(--fg-muted) 50%, transparent);
+}
