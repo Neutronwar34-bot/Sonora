@@ -94,6 +94,7 @@ function PlaylistPage(p: { playlist: Playlist }) {
       <Dynamic
         component={slot("PageHeader")}
         kind="playlist"
+        id={pl().id}
         title={pl().title}
         subtitle={subtitle()}
         thumbUrl={pl().thumbnail?.url ?? null}

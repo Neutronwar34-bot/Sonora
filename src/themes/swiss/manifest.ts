@@ -1,0 +1,50 @@
+import type { ThemeManifest } from "../types";
+
+export default {
+  id: "swiss",
+  name: { es: "Suizo", en: "Swiss" },
+  tagline: {
+    es: "Estilo tipográfico internacional: retícula rigurosa, grotesca enorme y el rojo como único color.",
+    en: "International Typographic Style: a strict grid, huge grotesque type and red as the only colour.",
+  },
+  shell: "editorial",
+  shellOptions: {},
+  colorScheme: "light",
+  rowHeight: 64,
+  motion: "snappy",
+  effects: "none",
+  wantsLevels: false,
+  wantsPalette: false,
+  components: () => import("./components"),
+  variants: [
+    { id: "plain", name: { es: "Sin retícula", en: "No grid" } },
+    { id: "grid", name: { es: "Mostrar la retícula", en: "Show the grid" } },
+  ],
+  preview: { bg: "#FFFFFF", fg: "#000000", accent: "#E3001B" },
+  voice: {
+    es: {
+      "home.emptyTitle": "Nada.",
+      "home.emptyMessage": "Busca música.",
+      "search.emptyTitle": "Buscar.",
+      "search.emptyMessage": "Canciones, álbumes, artistas, listas.",
+      "liked.emptyTitle": "Ninguna.",
+      "liked.emptyMessage": "Marca canciones con el corazón.",
+      "queue.emptyTitle": "Vacía.",
+      "queue.emptyMessage": "Añade canciones.",
+      "errors.loadTitle": "Sin conexión.",
+      "errors.searchTitle": "Sin conexión.",
+    },
+    en: {
+      "home.emptyTitle": "Nothing.",
+      "home.emptyMessage": "Search for music.",
+      "search.emptyTitle": "Search.",
+      "search.emptyMessage": "Songs, albums, artists, playlists.",
+      "liked.emptyTitle": "None.",
+      "liked.emptyMessage": "Heart some songs.",
+      "queue.emptyTitle": "Empty.",
+      "queue.emptyMessage": "Add songs.",
+      "errors.loadTitle": "Offline.",
+      "errors.searchTitle": "Offline.",
+    },
+  },
+} satisfies ThemeManifest;

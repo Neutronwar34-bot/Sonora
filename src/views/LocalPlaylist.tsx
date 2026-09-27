@@ -245,6 +245,7 @@ export default function LocalPlaylist(p: { id: string }) {
             <Dynamic
               component={slot("PageHeader")}
               kind="playlist"
+              id={i().id}
               title={title()}
               subtitle={[
                 t("page.songs", { count: i().track_count }),

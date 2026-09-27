@@ -1,0 +1,63 @@
+/* Inter Tight (OFL-1.1, via Fontsource, Latin subset): the only family. */
+@font-face {
+  font-family: "Inter Tight";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400;
+  src: url("./fonts/inter-tight-latin-400-normal.woff2") format("woff2");
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304,
+    U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Inter Tight";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 700;
+  src: url("./fonts/inter-tight-latin-700-normal.woff2") format("woff2");
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304,
+    U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Inter Tight";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 900;
+  src: url("./fonts/inter-tight-latin-900-normal.woff2") format("woff2");
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304,
+    U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+[data-theme="swiss"] {
+  color-scheme: light;
+  --bg: #ffffff;
+  --bg-elevated: #ffffff;
+  --bg-sunken: #ededed;
+  --fg: #000000;
+  --fg-muted: #6b6b6b;
+  --fg-subtle: #6b6b6b;
+  --accent: #e3001b;
+  --accent-fg: #ffffff;
+  --danger: #e3001b;
+  --success: #000000;
+  --border: #000000;
+  --focus-ring: #e3001b;
+  --font-display: "Inter Tight", "Helvetica Neue", Arial, sans-serif;
+  --font-body: "Inter Tight", "Helvetica Neue", Arial, sans-serif;
+  --font-mono: "Inter Tight", "Helvetica Neue", Arial, sans-serif;
+  --radius-sm: 0;
+  --radius-md: 0;
+  --radius-lg: 0;
+  --space-unit: 4px;
+  --module: 8px;
+  --row-height: 64px;
+  --duration-fast: 180ms;
+  --duration-base: 180ms;
+  --easing: cubic-bezier(0.6, 0, 0.2, 1);
+  /* The grid: 12 columns, 24 px gutters, 48 px margins, 8 px baseline. */
+  --grid-columns: 12;
+  --grid-gutter: 24px;
+  --grid-margin: 48px;
+}

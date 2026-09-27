@@ -70,22 +70,21 @@ function AlbumPage(p: { album: Album }) {
       <Dynamic
         component={slot("PageHeader")}
         kind="album"
+        id={a().id}
         title={a().title}
         subtitle={subtitle()}
         thumbUrl={a().thumbnail?.url ?? null}
         meta={
-          <>
-            <For each={a().artists}>
-              {(artist, i) => (
-                <>
-                  {i() > 0 && ", "}
-                  <Show when={artist.id} fallback={artist.name}>
-                    {(id) => <A href={`/artist/${id()}`}>{artist.name}</A>}
-                  </Show>
-                </>
-              )}
-            </For>
-          </>
+          <For each={a().artists}>
+            {(artist, i) => (
+              <>
+                {i() > 0 && ", "}
+                <Show when={artist.id} fallback={artist.name}>
+                  {(id) => <A href={`/artist/${id()}`}>{artist.name}</A>}
+                </Show>
+              </>
+            )}
+          </For>
         }
       >
         <Dynamic

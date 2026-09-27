@@ -1,0 +1,574 @@
+/* Swiss component styles (docs/themes/07-swiss.md). One family, black on
+   white, red as the only colour, no shadows, radii or textures. Everything
+   sits on a 12-column grid (24 px gutters, 48 px margins, 8 px module). */
+
+[data-theme="swiss"] body {
+  font-family: var(--font-body);
+  font-size: 15px;
+  font-weight: 400;
+  background: var(--bg);
+  color: var(--fg);
+  font-variant-numeric: tabular-nums;
+}
+
+[data-theme="swiss"] :focus-visible {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+/* The grid overlay (theme variant "Show the grid"): columns and baseline. */
+[data-theme="swiss"][data-scheme="grid"] body::after {
+  content: "";
+  position: fixed;
+  inset: 0 24px 0 var(--grid-margin);
+  z-index: 9999;
+  pointer-events: none;
+  background:
+    linear-gradient(
+      to right,
+      rgb(227 0 27 / 0.35) 0 1px,
+      transparent 1px calc(100% - var(--grid-gutter) - 1px),
+      rgb(227 0 27 / 0.35) calc(100% - var(--grid-gutter) - 1px) calc(100% - var(--grid-gutter)),
+      transparent calc(100% - var(--grid-gutter))
+    )
+    0 0 / calc((100% + var(--grid-gutter)) / var(--grid-columns)) 100%,
+    repeating-linear-gradient(to bottom, rgb(227 0 27 / 0.08) 0 1px, transparent 1px var(--module));
+}
+
+/* -------------------------------------------------------------------- frame */
+
+[data-theme="swiss"] [data-shell="editorial"] {
+  gap: 0;
+  background: var(--bg);
+  grid-template-columns: 200px minmax(0, 1fr);
+}
+
+[data-theme="swiss"] [data-shell="editorial"][data-panel="open"] {
+  grid-template-columns: 200px minmax(0, 1fr) 320px;
+}
+
+[data-theme="swiss"] [data-shell="editorial"] > [data-region="brand"],
+[data-theme="swiss"] [data-shell="editorial"] > [data-region="top"] {
+  padding: 24px 0 16px var(--grid-margin);
+}
+
+[data-theme="swiss"] [data-shell="editorial"] > [data-region="top"] {
+  padding-left: 0;
+  padding-right: var(--grid-margin);
+}
+
+[data-theme="swiss"] [data-shell="editorial"] > [data-region="nav"] {
+  padding: 16px 0 16px var(--grid-margin);
+}
+
+[data-theme="swiss"] [data-shell="editorial"] > [data-region="content"] {
+  padding: 16px var(--grid-margin) 48px 0;
+}
+
+[data-theme="swiss"] [data-shell="editorial"] > [data-region="panel"] {
+  border-left: 1px solid var(--fg);
+}
+
+[data-theme="swiss"] [data-shell="editorial"] > [data-region="player"] {
+  border-top: 1px solid var(--fg);
+}
+
+[data-theme="swiss"] [data-ui="brand"] {
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 900;
+  letter-spacing: -0.04em;
+  text-transform: lowercase;
+}
+
+[data-theme="swiss"] [data-ui="top-search-label"] {
+  font-weight: 700;
+}
+
+[data-theme="swiss"] [data-ui="input"],
+[data-theme="swiss"] [data-ui="textarea"],
+[data-theme="swiss"] [data-ui="select"],
+[data-theme="swiss"] [data-ui="search-box"] input {
+  border: 0;
+  border-bottom: 2px solid var(--fg);
+  border-radius: 0;
+  background: transparent;
+  color: var(--fg);
+  box-shadow: none;
+}
+
+/* Navigation: a typographic index. The current section is red and marked. */
+[data-theme="swiss"] [data-ui="nav-item"] {
+  padding: 2px 0;
+  background: none;
+  color: var(--fg);
+  font-size: 14px;
+  font-weight: 700;
+  border-radius: 0;
+}
+
+[data-theme="swiss"] [data-ui="nav-item"] svg {
+  display: none;
+}
+
+[data-theme="swiss"] [data-ui="nav-item"]:hover {
+  background: none;
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+}
+
+[data-theme="swiss"] [data-ui="nav-item"][aria-current="page"] {
+  background: none;
+  color: var(--accent);
+}
+
+[data-theme="swiss"] [data-ui="nav-item"][aria-current="page"]::before {
+  content: "— ";
+}
+
+[data-theme="swiss"] [data-region="content"] a:not([data-ui]) {
+  color: var(--fg);
+  font-weight: 700;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 4px;
+}
+
+/* ------------------------------------------------------------------- titles */
+
+[data-theme="swiss"] [data-ui="page-title"] {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: clamp(56px, 9vw, 180px);
+  font-weight: 900;
+  line-height: 0.88;
+  letter-spacing: -0.04em;
+  hyphens: none;
+  overflow-wrap: normal;
+  text-wrap: balance;
+}
+
+[data-theme="swiss"] [data-ui="shelf-title"] {
+  font-size: 32px;
+  font-weight: 900;
+  letter-spacing: -0.03em;
+}
+
+[data-theme="swiss"] [data-ui="shelf"] {
+  border-top: 1px solid var(--fg);
+  padding-top: 16px;
+}
+
+[data-theme="swiss"] [data-ui="page-meta"],
+[data-theme="swiss"] [data-ui="page-subtitle"] {
+  margin: 0;
+  font-size: 16px;
+}
+
+[data-theme="swiss"] [data-ui="page-meta"] {
+  font-weight: 700;
+}
+
+[data-theme="swiss"] [data-ui="cover"] {
+  border-radius: 0;
+}
+
+/* Views slide in by one column. */
+[data-theme="swiss"] [data-region="content"] > * {
+  animation: swiss-in var(--duration-base) var(--easing);
+}
+
+/* ------------------------------------------------------------------ posters */
+
+[data-theme="swiss"] [data-length="long"] [data-ui="page-title"] {
+  font-size: clamp(44px, 6vw, 110px);
+}
+
+[data-theme="swiss"] [data-ui="page-header"] {
+  display: grid;
+  grid-template-columns: repeat(var(--grid-columns), minmax(0, 1fr));
+  column-gap: var(--grid-gutter);
+  row-gap: 16px;
+  align-items: end;
+  min-height: 0;
+  padding: 0 0 32px;
+  background: none;
+  animation: swiss-in var(--duration-base) var(--easing);
+}
+
+[data-theme="swiss"] [data-ui="page-header"] [data-ui="page-cover"] [data-ui="cover"] {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+  border-radius: 0;
+  box-shadow: none;
+  object-fit: cover;
+}
+
+[data-theme="swiss"] [data-ui="page-header"] [data-ui="page-info"] {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+/* No cover (e.g. Liked): the poster is type only. */
+[data-theme="swiss"] [data-ui="page-header"] [data-ui="page-cover"]:has([data-empty]) {
+  display: none;
+}
+
+/* 1: cover on the left, only the title crossing into it. */
+[data-theme="swiss"] [data-poster="1"] {
+  grid-template-rows: 1fr repeat(4, auto);
+}
+
+[data-theme="swiss"] [data-poster="1"] [data-ui="page-cover"] {
+  grid-column: 1 / 6;
+  grid-row: 1 / 6;
+}
+
+[data-theme="swiss"] [data-poster="1"] [data-ui="page-info"] {
+  display: contents;
+}
+
+[data-theme="swiss"] [data-poster="1"] [data-ui="page-title"] {
+  grid-column: 4 / 13;
+  grid-row: 2;
+  z-index: 1;
+  width: fit-content;
+  padding: 0 8px 8px 0;
+  background: var(--bg);
+}
+
+[data-theme="swiss"] [data-poster="1"] [data-ui="page-meta"] {
+  grid-column: 6 / 13;
+  grid-row: 3;
+}
+
+[data-theme="swiss"] [data-poster="1"] [data-ui="page-subtitle"] {
+  grid-column: 6 / 13;
+  grid-row: 4;
+}
+
+[data-theme="swiss"] [data-poster="1"] [data-ui="page-actions"] {
+  grid-column: 6 / 13;
+  grid-row: 5;
+}
+
+/* 2: a giant vertical title, the cover small at the bottom right. */
+[data-theme="swiss"] [data-poster="2"] [data-ui="page-info"] {
+  display: contents;
+}
+
+[data-theme="swiss"] [data-poster="2"] [data-ui="page-title"] {
+  grid-column: 1 / 4;
+  grid-row: 1 / 5;
+  max-height: 72vh;
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  font-size: clamp(56px, 8vw, 150px);
+  overflow: hidden;
+}
+
+[data-theme="swiss"] [data-poster="2"] [data-ui="page-meta"] {
+  grid-column: 4 / 10;
+  grid-row: 1;
+}
+
+[data-theme="swiss"] [data-poster="2"] [data-ui="page-subtitle"] {
+  grid-column: 4 / 10;
+  grid-row: 2;
+}
+
+[data-theme="swiss"] [data-poster="2"] [data-ui="page-actions"] {
+  grid-column: 4 / 10;
+  grid-row: 3;
+}
+
+[data-theme="swiss"] [data-poster="2"] [data-ui="page-cover"] {
+  grid-column: 10 / 13;
+  grid-row: 4;
+}
+
+/* 3: the cover bleeding over 8 columns, the title printed over its foot. */
+[data-theme="swiss"] [data-poster="3"] [data-ui="page-cover"] {
+  grid-column: 1 / 9;
+  grid-row: 1;
+}
+
+/* A square over 8 columns would be taller than the window: crop it. */
+[data-theme="swiss"] [data-poster="3"] [data-ui="page-cover"] [data-ui="cover"] {
+  aspect-ratio: auto;
+  height: 56vh;
+}
+
+[data-theme="swiss"] [data-poster="3"] [data-ui="page-info"] {
+  grid-column: 1 / 13;
+  grid-row: 1;
+  z-index: 1;
+}
+
+[data-theme="swiss"] [data-poster="3"] [data-ui="page-title"] {
+  width: fit-content;
+  max-width: 100%;
+  padding: 8px 16px 12px 0;
+  background: var(--bg);
+}
+
+[data-theme="swiss"] [data-poster="3"] [data-ui="page-meta"],
+[data-theme="swiss"] [data-poster="3"] [data-ui="page-subtitle"],
+[data-theme="swiss"] [data-poster="3"] [data-ui="page-actions"] {
+  margin-left: calc(100% * 8 / 12 + var(--grid-gutter));
+}
+
+/* 4: the title in two lines of different sizes, the cover to the right. */
+[data-theme="swiss"] [data-poster="4"] [data-ui="page-info"] {
+  grid-column: 1 / 9;
+  grid-row: 1;
+}
+
+[data-theme="swiss"] [data-poster="4"] [data-ui="page-cover"] {
+  grid-column: 9 / 13;
+  grid-row: 1;
+}
+
+[data-theme="swiss"] [data-poster="2"][data-length="medium"] [data-ui="page-title"] {
+  font-size: clamp(48px, 6vw, 110px);
+}
+
+[data-theme="swiss"] [data-poster="2"][data-length="long"] [data-ui="page-title"] {
+  font-size: clamp(36px, 4.4vw, 80px);
+}
+
+[data-theme="swiss"] [data-swiss="split"] span {
+  display: block;
+}
+
+[data-theme="swiss"] [data-swiss="split"] span + span {
+  margin-top: 8px;
+  font-size: 0.42em;
+  line-height: 1;
+  letter-spacing: -0.03em;
+}
+
+[data-theme="swiss"] [data-ui="page-header"] [data-ui="page-cover"][data-round] [data-ui="cover"] {
+  border-radius: 0;
+}
+
+[data-theme="swiss"] [data-ui="page-meta"] a {
+  color: var(--fg);
+  text-decoration: none;
+}
+
+[data-theme="swiss"] [data-ui="page-meta"] a:hover {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+}
+
+/* -------------------------------------------------------------------- lists */
+
+[data-theme="swiss"] [data-ui="track-header"] {
+  border-bottom: 2px solid var(--fg);
+  color: var(--fg);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+[data-theme="swiss"] [data-ui="track-row"] {
+  border-bottom: 1px solid var(--fg);
+  border-radius: 0;
+  grid-template-columns: 72px minmax(0, 4fr) minmax(0, 3fr) 96px;
+}
+
+[data-theme="swiss"] [data-ui="track-header"] {
+  grid-template-columns: 72px minmax(0, 4fr) minmax(0, 3fr) 96px;
+}
+
+[data-theme="swiss"] [data-ui="track-row"]:hover {
+  background: var(--bg-sunken);
+}
+
+[data-theme="swiss"] [data-ui="track-title"] {
+  font-weight: 700;
+}
+
+[data-theme="swiss"] [data-ui="track-row"][data-selected] {
+  background: var(--fg);
+  color: var(--bg);
+}
+
+[data-theme="swiss"] [data-ui="track-row"][data-selected] * {
+  color: var(--bg);
+}
+
+[data-theme="swiss"] [data-ui="cell-index"] {
+  color: var(--fg);
+  font-size: 40px;
+  font-weight: 900;
+  line-height: 1;
+  letter-spacing: -0.04em;
+  text-align: left;
+}
+
+/* Playing: red number and a heavier title (never colour alone). */
+[data-theme="swiss"] [data-ui="track-row"][data-playing] [data-ui="cell-index"] {
+  color: var(--accent);
+}
+
+[data-theme="swiss"] [data-ui="track-row"][data-playing] [data-ui="track-title"] {
+  color: var(--fg);
+  font-weight: 900;
+}
+
+/* ------------------------------------------------------- buttons and cards */
+
+[data-theme="swiss"] [data-ui="button"] {
+  padding: 8px 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--fg);
+  font-weight: 700;
+  box-shadow: none;
+}
+
+[data-theme="swiss"] [data-ui="button"]:hover:not(:disabled) {
+  background: none;
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 4px;
+}
+
+[data-theme="swiss"] [data-ui="button"][data-variant="primary"] {
+  padding: 12px 24px;
+  background: var(--fg);
+  color: var(--bg);
+}
+
+[data-theme="swiss"] [data-ui="button"][data-variant="primary"]:hover:not(:disabled) {
+  background: var(--accent);
+  text-decoration: none;
+}
+
+[data-theme="swiss"] [data-ui="icon-button"] {
+  border-radius: 0;
+  color: var(--fg);
+}
+
+[data-theme="swiss"] [data-ui="icon-button"][aria-pressed="true"] {
+  background: var(--fg);
+  color: var(--bg);
+}
+
+[data-theme="swiss"] [data-ui="card"] {
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+
+[data-theme="swiss"] [data-ui="card-title"] {
+  font-weight: 700;
+}
+
+[data-theme="swiss"] [data-ui="card-play"] {
+  border-radius: 0;
+  background: var(--fg);
+  color: var(--bg);
+}
+
+[data-theme="swiss"] [data-ui="context-menu"],
+[data-theme="swiss"] [data-ui="dialog"],
+[data-theme="swiss"] [data-ui="palette-box"],
+[data-theme="swiss"] [data-ui="toast"] {
+  border: 2px solid var(--fg);
+  border-radius: 0;
+  background: var(--bg);
+  box-shadow: none;
+}
+
+/* ------------------------------------------------------------------- player */
+
+[data-theme="swiss"] [data-ui="mini-title"] {
+  color: var(--fg);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+[data-theme="swiss"] [data-ui="mini-artists"] {
+  color: var(--fg);
+  font-weight: 400;
+}
+
+[data-theme="swiss"] [data-ui="play-button"][data-swiss="square"] {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: var(--fg);
+  color: var(--bg);
+  cursor: pointer;
+  transition: background var(--duration-fast) var(--easing);
+}
+
+[data-theme="swiss"] [data-ui="play-button"][data-swiss="square"][data-playing] {
+  background: var(--accent);
+}
+
+[data-theme="swiss"] [data-ui="progress"][data-swiss="line"] {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+}
+
+[data-theme="swiss"] [data-swiss="track"] {
+  position: relative;
+  flex: 1;
+  height: 6px;
+  background: var(--bg-sunken);
+}
+
+[data-theme="swiss"] [data-swiss="fill"] {
+  height: 100%;
+  background: var(--accent);
+  transform-origin: left;
+}
+
+[data-theme="swiss"] [data-swiss="track"] input {
+  position: absolute;
+  inset: -8px 0;
+  width: 100%;
+  height: calc(100% + 16px);
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+[data-theme="swiss"] [data-swiss="track"]:has(input:focus-visible) {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 4px;
+}
+
+[data-theme="swiss"] [data-ui="progress"] [data-ui="time"] {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ----------------------------------------------------------------- motion */
+
+@keyframes swiss-in {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-theme="swiss"] [data-region="content"] > *,
+  [data-theme="swiss"] [data-ui="page-header"] {
+    animation: none;
+  }
+}

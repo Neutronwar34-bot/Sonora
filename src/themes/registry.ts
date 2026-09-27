@@ -43,6 +43,11 @@ export const THEMES: Record<string, ThemeModule> = {
     tokens: () => import("./hifi/tokens.css?inline"),
     skin: () => import("./hifi/skin.css?inline"),
   },
+  swiss: {
+    manifest: () => import("./swiss/manifest"),
+    tokens: () => import("./swiss/tokens.css?inline"),
+    skin: () => import("./swiss/skin.css?inline"),
+  },
 };
 
 export const DEFAULT_THEME = "neo";

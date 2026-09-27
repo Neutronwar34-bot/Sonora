@@ -92,6 +92,8 @@ export interface SlotProps {
   };
   PageHeader: WithChildren & {
     kind: "album" | "artist" | "playlist";
+    /** Stable id of what the page shows (themes may derive a layout from it). */
+    id?: string;
     title: string;
     subtitle: string;
     thumbUrl: string | null;

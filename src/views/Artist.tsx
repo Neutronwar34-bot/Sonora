@@ -98,6 +98,7 @@ function ArtistPage(p: { artist: Artist }) {
       <Dynamic
         component={slot("PageHeader")}
         kind="artist"
+        id={a().id}
         title={a().name}
         subtitle={a().subscribers ?? ""}
         thumbUrl={a().thumbnail?.url ?? null}

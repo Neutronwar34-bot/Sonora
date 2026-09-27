@@ -36,6 +36,7 @@ export default function LikedView() {
       <Dynamic
         component={slot("PageHeader")}
         kind="playlist"
+        id="liked"
         title={t("nav.liked")}
         subtitle={t("page.songs", { count: list.count() })}
         thumbUrl={null}
