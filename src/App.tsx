@@ -102,6 +102,13 @@ function App() {
       },
     ),
   );
+  // Color variant (e.g. Ma's "Yoru"): only when the active theme offers it.
+  createEffect(() => {
+    const variant = settings.value?.appearance.theme_variant;
+    const offered = activeTheme()?.manifest.variants?.some((v) => v.id === variant);
+    if (variant && offered) document.documentElement.dataset.scheme = variant;
+    else delete document.documentElement.dataset.scheme;
+  });
   // Theme voice: its phrasing overrides, for the current language.
   createEffect(() => setVoice(activeTheme()?.manifest.voice?.[locale()] ?? null));
   createEffect(

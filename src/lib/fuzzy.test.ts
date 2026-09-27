@@ -13,6 +13,11 @@ describe("matchScore", () => {
     expect(matchScore("tema Brutal", "tema")).toBeGreaterThan(matchScore("Cambiar tema", "tema"));
     expect(matchScore("Cambiar tema", "tema")).toBeGreaterThan(matchScore("sistemas", "tema"));
   });
+
+  it("prefers a whole word found later over a fragment found earlier", () => {
+    const labels = ["Cambiar al tema Brutal", "Cambiar al tema Punk Zine", "Cambiar al tema Ma"];
+    expect(filterByQuery(labels, (x) => x, "cambiar al tema ma")[0]).toBe("Cambiar al tema Ma");
+  });
 });
 
 describe("filterByQuery", () => {

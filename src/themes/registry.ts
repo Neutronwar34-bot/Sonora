@@ -28,6 +28,11 @@ export const THEMES: Record<string, ThemeModule> = {
     tokens: () => import("./punk/tokens.css?inline"),
     skin: () => import("./punk/skin.css?inline"),
   },
+  ma: {
+    manifest: () => import("./ma/manifest"),
+    tokens: () => import("./ma/tokens.css?inline"),
+    skin: () => import("./ma/skin.css?inline"),
+  },
 };
 
 export const DEFAULT_THEME = "neo";

@@ -94,12 +94,15 @@ export default function PlayerBar() {
                 size={56}
                 alt=""
               />
-              <div data-ui="mini-meta">
-                <A href="/now-playing" data-ui="mini-title">
-                  {tr().title}
-                </A>
-                <span data-ui="mini-artists">{artistNames(tr())}</span>
-              </div>
+              {/* Keyed on the track: a new block per song lets themes animate the change. */}
+              <Show when={tr().video_id} keyed>
+                <div data-ui="mini-meta">
+                  <A href="/now-playing" data-ui="mini-title">
+                    {tr().title}
+                  </A>
+                  <span data-ui="mini-artists">{artistNames(tr())}</span>
+                </div>
+              </Show>
               <Dynamic
                 component={slot("LikeButton")}
                 liked={likedIds().has(tr().video_id)}

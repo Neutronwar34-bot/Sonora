@@ -1,5 +1,6 @@
 import { type JSX, Show } from "solid-js";
 import { t } from "../../i18n";
+import { activeTheme } from "../../themes/registry";
 import "./classic.css";
 
 export interface ShellProps {
@@ -10,10 +11,18 @@ export interface ShellProps {
   toasts?: JSX.Element;
 }
 
+/** Layout variants chosen by the theme's `shellOptions`. */
+function variant(): "reduced" | "text" | undefined {
+  const opts = activeTheme()?.manifest.shellOptions;
+  if (opts?.reduced) return "reduced";
+  if (opts?.text) return "text";
+  return undefined;
+}
+
 /** Sidebar left, content center, optional right panel, player bar at the bottom. */
 export default function ClassicShell(props: ShellProps) {
   return (
-    <div data-shell="classic">
+    <div data-shell="classic" data-variant={variant()}>
       <nav data-region="nav" aria-label={t("nav.main")}>
         {props.nav}
       </nav>

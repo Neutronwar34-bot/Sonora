@@ -14,7 +14,7 @@ import {
 import { onLibraryChanged } from "../stores/library";
 import { settings, updateSettings } from "../stores/settings";
 import { showToast } from "../stores/ui";
-import { slot, THEMES } from "../themes/registry";
+import { activeTheme, slot, THEMES } from "../themes/registry";
 
 type Section = keyof Settings;
 
@@ -176,6 +176,21 @@ function Appearance(p: { s: Settings }) {
         <span />
       </Row>
       <ThemePicker active={p.s.appearance.theme} />
+      <Show when={activeTheme()?.manifest.variants}>
+        {(variants) => (
+          <Row label={t("settings.themeVariant")}>
+            <Select
+              label={t("settings.themeVariant")}
+              value={p.s.appearance.theme_variant ?? "auto"}
+              options={[
+                { value: "auto", label: t("settings.themeVariant.auto") },
+                ...variants().map((v) => ({ value: v.id, label: v.name[locale()] })),
+              ]}
+              onChange={(v) => patch("appearance", { theme_variant: v === "auto" ? null : v })}
+            />
+          </Row>
+        )}
+      </Show>
     </Group>
   );
 }

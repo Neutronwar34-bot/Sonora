@@ -31,6 +31,9 @@ export interface ThemeManifest {
   components?: () => Promise<{ default: Partial<SlotComponents> }>;
   /** Optional i18n overrides with the theme's voice, per interface language. */
   voice: Partial<Record<"es" | "en", Partial<Record<MessageKey, string>>>> | null;
+  /** Color variants the user can pick (settings `theme_variant`); "auto" follows
+   *  the system. Applied as `data-scheme` on <html>. */
+  variants?: { id: string; name: LocalizedName }[];
   /** Colors for the theme picker preview. */
   preview?: { bg: string; fg: string; accent: string };
 }

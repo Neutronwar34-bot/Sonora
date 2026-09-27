@@ -5,16 +5,29 @@ export function fold(text: string): string {
   return text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 }
 
-/** 0 = no match; higher is better (prefix of the text, then word starts). */
+/** Best place for one query word in `hay`: text start 3, word start 2, inside a
+ *  word 1, plus 1 when the word is complete there. 0 = absent. */
+function wordScore(hay: string, word: string): number {
+  let best = 0;
+  for (let i = hay.indexOf(word); i >= 0; i = hay.indexOf(word, i + 1)) {
+    const start = i === 0 ? 3 : /\s/.test(hay[i - 1] ?? "") ? 2 : 1;
+    const end = i + word.length;
+    const whole = end === hay.length || /\s/.test(hay[end] ?? "") ? 1 : 0;
+    best = Math.max(best, start + whole);
+  }
+  return best;
+}
+
+/** 0 = no match; higher is better (prefix of the text, word starts, whole words). */
 export function matchScore(text: string, query: string): number {
   const words = fold(query).split(/\s+/).filter(Boolean);
   if (words.length === 0) return 1;
   const hay = fold(text);
   let score = 0;
   for (const w of words) {
-    const i = hay.indexOf(w);
-    if (i < 0) return 0;
-    score += i === 0 ? 3 : /\s/.test(hay[i - 1] ?? "") ? 2 : 1;
+    const s = wordScore(hay, w);
+    if (s === 0) return 0;
+    score += s;
   }
   return score;
 }

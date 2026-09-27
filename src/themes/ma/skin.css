@@ -1,0 +1,438 @@
+/* Ma component styles (docs/themes/04-ma.md). Space does the work: thin type,
+   no borders, no shadows, hierarchy by size and air. The accent marks one
+   thing per screen: what is playing. Motion is opacity only. */
+
+[data-theme="ma"] body {
+  font-family: var(--font-body);
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.6;
+  background: var(--bg);
+  letter-spacing: 0.01em;
+}
+
+[data-theme="ma"] :focus-visible {
+  outline: 1px solid var(--focus-ring);
+  outline-offset: 4px;
+}
+
+/* Hierarchy by size and space, never by weight. */
+[data-theme="ma"] [data-region] *,
+[data-theme="ma"] dialog[data-ui] * {
+  font-weight: 400;
+}
+
+/* Navigation: a vertical list of words */
+[data-theme="ma"] [data-ui="brand"] {
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 400;
+  letter-spacing: 0.2em;
+  text-transform: lowercase;
+}
+
+[data-theme="ma"] [data-ui="nav-item"] svg,
+[data-theme="ma"] [data-ui="nav-item"]::before {
+  display: none;
+}
+
+[data-theme="ma"] [data-ui="nav-item"] {
+  padding: 6px 0;
+  background: none;
+  color: var(--fg-muted);
+  border-radius: 0;
+  transition: color var(--duration-fast) ease-out;
+}
+
+[data-theme="ma"] [data-ui="nav-item"]:hover {
+  background: none;
+  color: var(--fg);
+}
+
+[data-theme="ma"] [data-ui="nav-item"][aria-current="page"] {
+  background: none;
+  color: var(--fg);
+}
+
+/* Titles: Mincho, large, never bold */
+[data-theme="ma"] [data-ui="page-title"],
+[data-theme="ma"] [data-ui="now-playing-title"] {
+  font-family: var(--font-display);
+  font-weight: 400;
+  letter-spacing: 0.02em;
+}
+
+[data-theme="ma"] [data-ui="page-title"] {
+  font-size: clamp(28px, 3.4vw, 44px);
+  line-height: 1.3;
+}
+
+[data-theme="ma"] [data-ui="shelf"] {
+  margin-top: calc(var(--space-unit) * 16);
+}
+
+[data-theme="ma"] [data-ui="shelf-title"] {
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 400;
+}
+
+/* Covers: square, no shadow, no radius */
+[data-theme="ma"] [data-ui="cover"] {
+  border-radius: 0;
+  box-shadow: none;
+}
+
+/* Lists: no separators, no zebra, only vertical rhythm */
+[data-theme="ma"] [data-ui="track-header"] {
+  border: 0;
+  color: var(--fg-subtle);
+  font-size: 12px;
+}
+
+[data-theme="ma"] [data-ui="track-row"],
+[data-theme="ma"] [data-ui="track-row"]:hover,
+[data-theme="ma"] [data-ui="track-row"][data-selected] {
+  background: transparent;
+  border: 0;
+  line-height: 1.8;
+}
+
+[data-theme="ma"] [data-ui="track-row"]:hover [data-ui="track-title"] {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 4px;
+}
+
+[data-theme="ma"] [data-ui="track-row"][data-selected] [data-ui="track-title"] {
+  text-decoration: underline;
+  text-decoration-color: var(--fg-muted);
+  text-underline-offset: 4px;
+}
+
+[data-theme="ma"] [data-ui="track-row"] [data-ui="cover"] {
+  width: 48px;
+  height: 48px;
+}
+
+[data-theme="ma"] [data-ui="track-row"][data-playing] [data-ui="track-title"] {
+  color: var(--accent);
+}
+
+/* Cards: just a picture and two lines */
+[data-theme="ma"] [data-ui="card"] {
+  background: none;
+  border: 0;
+  box-shadow: none;
+}
+
+[data-theme="ma"] [data-ui="card"]:hover {
+  background: none;
+}
+
+[data-theme="ma"] [data-ui="card-title"] {
+  font-weight: 400;
+}
+
+[data-theme="ma"] [data-ui="card-subtitle"] {
+  color: var(--fg-muted);
+}
+
+[data-theme="ma"] [data-ui="card-play"] {
+  display: none;
+}
+
+/* Buttons: words with a hairline under them */
+[data-theme="ma"] [data-ui="button"] {
+  padding: 4px 0;
+  border: 0;
+  border-bottom: 1px solid var(--rule);
+  border-radius: 0;
+  background: none;
+  color: var(--fg);
+  box-shadow: none;
+  font-weight: 400;
+  transition: border-color var(--duration-fast) ease-out;
+}
+
+[data-theme="ma"] [data-ui="button"]:hover:not(:disabled) {
+  background: none;
+  border-bottom-color: var(--fg);
+}
+
+[data-theme="ma"] [data-ui="button"][data-variant="primary"] {
+  background: none;
+  color: var(--fg);
+  border-bottom-color: var(--fg);
+}
+
+[data-theme="ma"] [data-ui="icon-button"] {
+  color: var(--fg-muted);
+  background: none;
+}
+
+[data-theme="ma"] [data-ui="icon-button"]:hover:not(:disabled),
+[data-theme="ma"] [data-ui="icon-button"][aria-pressed="true"] {
+  color: var(--fg);
+  background: none;
+}
+
+/* Inputs: a hairline to write on */
+[data-theme="ma"] [data-ui="input"],
+[data-theme="ma"] [data-ui="textarea"],
+[data-theme="ma"] [data-ui="select"],
+[data-theme="ma"] [data-ui="search-box"] input {
+  border: 0;
+  border-bottom: 1px solid var(--rule);
+  border-radius: 0;
+  background: transparent;
+  color: var(--fg);
+  box-shadow: none;
+}
+
+[data-theme="ma"] [data-ui="search-box"] input:focus {
+  border-bottom-color: var(--fg);
+}
+
+/* Menus and dialogs: plain text on the background, a 1 px rule, no shadow */
+[data-theme="ma"] [data-ui="context-menu"],
+[data-theme="ma"] [data-ui="dialog"],
+[data-theme="ma"] [data-ui="palette-box"] {
+  border: 1px solid var(--rule);
+  border-radius: 0;
+  background: var(--bg);
+  box-shadow: none;
+}
+
+[data-theme="ma"] [data-ui="context-menu"] button:hover:not(:disabled) {
+  background: none;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+[data-theme="ma"] [data-ui="toast"] {
+  border: 1px solid var(--rule);
+  border-radius: 0;
+  background: var(--bg);
+  color: var(--fg);
+  box-shadow: none;
+}
+
+/* Empty states: one word and one line */
+[data-theme="ma"] [data-ui="empty-state"] h2 {
+  font-family: var(--font-display);
+  font-size: 24px;
+  font-weight: 400;
+}
+
+[data-theme="ma"] [data-ui="empty-state"] p {
+  color: var(--fg-muted);
+}
+
+/* Player: one line; the song's name fades in after a breath */
+[data-theme="ma"] [data-ui="mini-title"] {
+  color: var(--fg);
+  font-weight: 400;
+  text-decoration: none;
+}
+
+[data-theme="ma"] [data-ui="mini-artists"] {
+  color: var(--fg-muted);
+}
+
+[data-theme="ma"] [data-ui="mini-meta"] {
+  animation: ma-arrive 500ms ease-out 300ms both;
+}
+
+@keyframes ma-arrive {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* PlayButton: the ensō */
+[data-theme="ma"] [data-ui="play-button"][data-ma="enso"] {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--fg);
+  cursor: pointer;
+}
+
+[data-theme="ma"] [data-ui="play-button"][data-ma="enso"]:disabled {
+  opacity: 0.35;
+}
+
+/* ProgressBar: a 1 px line across the window, 16 px to click */
+[data-theme="ma"] [data-ui="progress"][data-ma="line"] {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 16px;
+}
+
+[data-theme="ma"] [data-ma="track"] {
+  position: absolute;
+  top: 7.5px;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: var(--rule);
+}
+
+[data-theme="ma"] [data-ma="fill"] {
+  height: 100%;
+  background: var(--fg);
+  transform-origin: left;
+}
+
+[data-theme="ma"] [data-ui="progress"][data-ma="line"] input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+[data-theme="ma"] [data-ui="progress"][data-ma="line"] [data-ui="time"] {
+  position: absolute;
+  top: 20px;
+  right: 0;
+  color: var(--fg-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+[data-theme="ma"] [data-ui="progress"][data-ma="line"]:has(input:focus-visible) [data-ma="track"] {
+  height: 2px;
+  outline: 1px solid var(--focus-ring);
+  outline-offset: 4px;
+}
+
+[data-theme="ma"] [data-region="player"] [data-ma="line"] [data-ui="time"] {
+  top: 28px;
+  right: calc(var(--space-unit) * 12);
+}
+
+[data-theme="ma"] input[type="range"] {
+  accent-color: var(--fg);
+}
+
+[data-theme="ma"] [data-ui="volume"] input::-webkit-slider-runnable-track {
+  height: 1px;
+  background: linear-gradient(to right, var(--fg) var(--fill, 0%), var(--rule) var(--fill, 0%));
+}
+
+[data-theme="ma"] [data-ui="volume"] input::-webkit-slider-thumb {
+  width: 9px;
+  height: 9px;
+  margin-top: -4px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--fg);
+}
+
+/* Now playing: the cover low on the left with air, the title written
+   vertically in the right margin */
+[data-theme="ma"] [data-ui="now-playing-backdrop"] {
+  display: none;
+}
+
+[data-theme="ma"]
+  [data-view="now-playing"]
+  [data-ui="now-playing"]
+  [data-ui="now-playing-cover"]
+  [data-ui="cover"] {
+  box-shadow: none;
+}
+
+[data-theme="ma"] [data-region="content"] a:not([data-ui]) {
+  color: inherit;
+  text-decoration: none;
+}
+
+[data-theme="ma"] [data-region="content"] a:not([data-ui]):hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+[data-theme="ma"] [data-ui="now-playing"] {
+  grid-template-columns: minmax(200px, 44%) minmax(0, 1fr) auto;
+  align-items: end;
+  padding-top: 20vh;
+}
+
+[data-theme="ma"] [data-ui="now-playing-info"] {
+  display: contents;
+}
+
+[data-theme="ma"] [data-ui="now-playing-title"] {
+  grid-column: 3;
+  grid-row: 1 / span 6;
+  align-self: start;
+  writing-mode: vertical-rl;
+  font-size: clamp(24px, 3vw, 36px);
+  line-height: 1.5;
+  max-height: 70vh;
+  overflow: hidden;
+}
+
+[data-theme="ma"] [data-ui="now-playing"] [data-ui="eyebrow"],
+[data-theme="ma"] [data-ui="now-playing-artists"],
+[data-theme="ma"] [data-ui="now-playing-album"],
+[data-theme="ma"] [data-ui="now-playing-controls"],
+[data-theme="ma"] [data-ui="now-playing-lyrics"],
+[data-theme="ma"] [data-ui="now-playing-next"] {
+  grid-column: 2;
+}
+
+/* Lyrics: centered, one line at a time, neighbors barely there */
+[data-theme="ma"] [data-ui="lyrics"] {
+  text-align: center;
+  line-height: 1.9;
+}
+
+[data-theme="ma"] [data-ui="lyrics"][data-synced] [data-ui="lyric-line"] {
+  font-weight: 400;
+  opacity: 0.06;
+  transition: opacity var(--duration-base) ease-out;
+}
+
+[data-theme="ma"]
+  [data-ui="lyrics"][data-synced]
+  [data-ui="lyric-line"]:has(+ [data-state="active"]),
+[data-theme="ma"] [data-ui="lyrics"][data-synced] [data-state="active"] + [data-ui="lyric-line"] {
+  opacity: 0.25;
+}
+
+[data-theme="ma"] [data-ui="lyrics"][data-synced] [data-ui="lyric-line"][data-state="active"] {
+  color: var(--fg);
+  opacity: 1;
+}
+
+[data-theme="ma"] [data-ui="lyrics"][data-synced] [data-ui="lyric-line"]:focus-within {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-theme="ma"] [data-ui="mini-meta"] {
+    animation: none;
+  }
+
+  [data-theme="ma"] [data-ui="lyric-line"],
+  [data-theme="ma"] [data-ui="nav-item"],
+  [data-theme="ma"] [data-ui="button"] {
+    transition: none;
+  }
+}

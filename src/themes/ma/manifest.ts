@@ -1,0 +1,57 @@
+import type { ThemeManifest } from "../types";
+
+export default {
+  id: "ma",
+  name: { es: "Ma", en: "Ma" },
+  tagline: {
+    es: "El valor del vacío: mucho aire, texto fino y controles que aparecen solo cuando hacen falta.",
+    en: "The worth of empty space: lots of air, thin type and controls that show only when needed.",
+  },
+  shell: "classic",
+  shellOptions: { reduced: true },
+  colorScheme: "both",
+  rowHeight: 56,
+  motion: "slow",
+  effects: "none",
+  wantsLevels: false,
+  wantsPalette: false,
+  components: () => import("./components"),
+  variants: [
+    { id: "light", name: { es: "Claro", en: "Light" } },
+    { id: "dark", name: { es: "Yoru (oscuro)", en: "Yoru (dark)" } },
+  ],
+  preview: { bg: "#ECEBE6", fg: "#23211F", accent: "#2E4A7D" },
+  // Minimal: "Vacío." and one line with the action (docs/themes/04-ma.md, "Voz").
+  voice: {
+    es: {
+      "home.emptyTitle": "Vacío.",
+      "home.emptyMessage": "Busca algo que escuchar.",
+      "search.emptyTitle": "Vacío.",
+      "search.emptyMessage": "Escribe lo que quieras escuchar.",
+      "liked.emptyTitle": "Vacío.",
+      "liked.emptyMessage": "Marca una canción con el corazón.",
+      "queue.emptyTitle": "Vacío.",
+      "queue.emptyMessage": "Añade una canción a la cola.",
+      "downloads.emptyTitle": "Vacío.",
+      "downloads.emptyMessage": "Descarga algo para escucharlo sin conexión.",
+      "history.emptyTitle": "Vacío.",
+      "errors.loadTitle": "Sin conexión.",
+      "errors.searchTitle": "Sin conexión.",
+    },
+    en: {
+      "home.emptyTitle": "Empty.",
+      "home.emptyMessage": "Search for something to hear.",
+      "search.emptyTitle": "Empty.",
+      "search.emptyMessage": "Type what you want to hear.",
+      "liked.emptyTitle": "Empty.",
+      "liked.emptyMessage": "Mark a song with the heart.",
+      "queue.emptyTitle": "Empty.",
+      "queue.emptyMessage": "Add a song to the queue.",
+      "downloads.emptyTitle": "Empty.",
+      "downloads.emptyMessage": "Download something to hear it offline.",
+      "history.emptyTitle": "Empty.",
+      "errors.loadTitle": "Offline.",
+      "errors.searchTitle": "Offline.",
+    },
+  },
+} satisfies ThemeManifest;

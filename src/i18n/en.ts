@@ -414,6 +414,8 @@ const en: Messages = {
   "settings.section.advanced": "Advanced",
   "settings.theme": "Theme",
   "settings.themeHint": "Applies instantly; playback keeps going.",
+  "settings.themeVariant": "Color variant",
+  "settings.themeVariant.auto": "Automatic (follows the system)",
   "settings.quality": "Streaming quality",
   "settings.qualityHint": "Saver uses about 48 kbps; high, about 128 kbps.",
   "settings.quality.auto": "Automatic",

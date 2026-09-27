@@ -76,5 +76,11 @@ Vite, vite-plugin-solid, TypeScript, Biome, Vitest, jsdom, @solidjs/testing-libr
 | [Onest](https://github.com/simpals/onest) (vía Fontsource) | Tipografía de texto del tema Neo | SIL OFL 1.1 |
 | [Archivo](https://github.com/Omnibus-Type/Archivo) (vía Fontsource, variable con eje `wdth`) | Títulos del tema Brutal (`src/themes/brutal/fonts`) | SIL OFL 1.1 |
 | [IBM Plex Mono](https://github.com/IBM/plex) (vía Fontsource) | Texto y datos del tema Brutal | SIL OFL 1.1 |
+| [Anton](https://github.com/googlefonts/AntonFont) (vía Fontsource) | Títulos del tema Punk Zine (`src/themes/punk/fonts`) | SIL OFL 1.1 |
+| [Special Elite](https://fonts.google.com/specimen/Special+Elite) (vía Fontsource) | Texto del tema Punk Zine | SIL OFL 1.1 |
+| [Bungee](https://github.com/djrrb/Bungee) (vía Fontsource) | Letras recortadas del tema Punk Zine | SIL OFL 1.1 |
+| [Rubik Mono One](https://github.com/googlefonts/rubik) (vía Fontsource) | Datos del tema Punk Zine | SIL OFL 1.1 |
+| [Shippori Mincho](https://github.com/fontdasu/ShipporiMincho) (vía Fontsource, subconjunto latino) | Títulos del tema Ma (`src/themes/ma/fonts`) | SIL OFL 1.1 |
+| [Zen Kaku Gothic New](https://github.com/googlefonts/zen-kakugothic) (vía Fontsource, subconjunto latino) | Interfaz del tema Ma | SIL OFL 1.1 |
 | [ebur128](https://github.com/sdroege/ebur128) | Medición de loudness EBU R128 para normalizar | MIT |
 | [opus-decoder](https://crates.io/crates/opus-decoder) (copia en `third_party/opus-decoder` con un arreglo, ver `SONORA.md`) | Decodificación Opus en Rust puro | MIT o Apache-2.0 |

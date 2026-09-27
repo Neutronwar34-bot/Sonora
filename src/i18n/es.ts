@@ -415,6 +415,8 @@ const es = {
   "settings.section.advanced": "Avanzado",
   "settings.theme": "Tema",
   "settings.themeHint": "Se aplica al instante; la reproducción no se detiene.",
+  "settings.themeVariant": "Variante de color",
+  "settings.themeVariant.auto": "Automática (según el sistema)",
   "settings.quality": "Calidad de streaming",
   "settings.qualityHint": "Ahorro usa unos 48 kbps; alta, unos 128 kbps.",
   "settings.quality.auto": "Automática",
