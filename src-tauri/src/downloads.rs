@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use sonora_common::paths::AppPaths;
-use sonora_common::settings::Settings;
+use sonora_common::settings::{DownloadFormat, Settings};
 use sonora_common::stream::Codec;
 use sonora_downloads::paths::{Placement, destination, unique};
 use sonora_downloads::tag::{TagInfo, write_lyrics, write_tags};
@@ -41,6 +41,8 @@ pub struct Downloader {
     progress: Mutex<HashMap<i64, (u64, Option<u64>)>>,
     dirty: AtomicBool,
     wake: Notify,
+    /// ffmpeg for MP3 (downloaded on demand).
+    pub ffmpeg: Option<Arc<sonora_downloads::ffmpeg::Ffmpeg>>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -56,6 +58,23 @@ pub fn download_root(settings: &Settings) -> Option<PathBuf> {
         .filter(|f| !f.trim().is_empty())
         .map(PathBuf::from)
         .or_else(|| AppPaths::default_downloads().ok())
+}
+
+/// Download format as stored in the job (`downloads.format`).
+pub fn format_key(f: DownloadFormat) -> &'static str {
+    match f {
+        DownloadFormat::M4a => "m4a",
+        DownloadFormat::Opus => "opus",
+        DownloadFormat::Mp3 => "mp3",
+    }
+}
+
+fn format_from_key(key: &str) -> DownloadFormat {
+    match key {
+        "opus" => DownloadFormat::Opus,
+        "mp3" => DownloadFormat::Mp3,
+        _ => DownloadFormat::M4a,
+    }
 }
 
 fn move_file(from: &Path, to: &Path) -> std::io::Result<()> {
@@ -77,6 +96,12 @@ impl Downloader {
             .read_timeout(Duration::from_secs(30))
             .build()
             .unwrap_or_default();
+        let ffmpeg = app.try_state::<AppPaths>().map(|p| {
+            Arc::new(sonora_downloads::ffmpeg::Ffmpeg::new(
+                &p.data.join("bin"),
+                http.clone(),
+            ))
+        });
         Arc::new(Self {
             app,
             http,
@@ -84,6 +109,7 @@ impl Downloader {
             progress: Mutex::default(),
             dirty: AtomicBool::new(false),
             wake: Notify::new(),
+            ffmpeg,
         })
     }
 
@@ -121,7 +147,11 @@ impl Downloader {
     /// Deletes the partial file of a cancelled job.
     pub fn discard_partial(&self, id: i64) {
         if let Some(root) = download_root(&self.settings()) {
-            let _ = std::fs::remove_file(root.join(PARTIAL_DIR).join(format!("{id}.m4a.part")));
+            let dir = root.join(PARTIAL_DIR);
+            for ext in ["m4a", "webm", "opus", "mp3"] {
+                let _ = std::fs::remove_file(dir.join(format!("{id}.{ext}.part")));
+                let _ = std::fs::remove_file(dir.join(format!("{id}.{ext}")));
+            }
         }
     }
 
@@ -289,17 +319,49 @@ impl Downloader {
             .ok_or_else(|| DlError::Io(std::io::Error::other("no download folder")))?;
         let partial = root.join(PARTIAL_DIR);
         std::fs::create_dir_all(&partial)?;
-        let part = partial.join(format!("{}.m4a.part", job.id));
+        let format = format_from_key(&job.format);
+        // M4A keeps AAC as is; Opus wants the WebM/Opus stream; MP3 takes
+        // whatever is best and transcodes it.
+        let prefs = AudioPrefs {
+            prefer_opus: format != DownloadFormat::M4a,
+            low_bitrate: false,
+        };
         let id = &job.track.video_id;
         let state = self.state();
         let mut report = self.report(job.id);
+        if format == DownloadFormat::Mp3 && !self.ffmpeg.as_ref().is_some_and(|f| f.is_available())
+        {
+            return Err(DlError::Io(std::io::Error::other(
+                "ffmpeg is needed for MP3: install it in Settings > Downloads",
+            )));
+        }
 
-        // 1. Complete in the audio cache (AAC/M4A)? Copy instead of downloading.
+        // 1. Complete in the audio cache in a usable container? Copy it.
+        let wanted_ext = |e: &str| match format {
+            DownloadFormat::M4a => e == "m4a",
+            DownloadFormat::Opus => e == "webm",
+            DownloadFormat::Mp3 => true,
+        };
         let cached = state
             .audio_cache
             .as_ref()
             .and_then(|c| c.complete_path(id))
-            .filter(|p| p.extension().is_some_and(|e| e == "m4a"));
+            .filter(|p| {
+                p.extension()
+                    .and_then(|e| e.to_str())
+                    .is_some_and(wanted_ext)
+            });
+        let mut source_ext = cached.as_ref().and_then(|p| p.extension()).map_or_else(
+            || {
+                if prefs.prefer_opus {
+                    "webm".to_owned()
+                } else {
+                    "m4a".to_owned()
+                }
+            },
+            |e| e.to_string_lossy().into_owned(),
+        );
+        let mut part = partial.join(format!("{}.{source_ext}.part", job.id));
         if let Some(src) = cached {
             std::fs::copy(&src, &part)?;
             let len = std::fs::metadata(&part)?.len();
@@ -314,13 +376,22 @@ impl Downloader {
             loop {
                 attempt += 1;
                 let stream = resolver
-                    .resolve(id, &AudioPrefs::default())
+                    .resolve(id, &prefs)
                     .await
                     .map_err(|e| DlError::Io(std::io::Error::other(e.to_string())))?;
-                if stream.codec != Codec::Aac {
+                let ext = if stream.codec == Codec::Aac {
+                    "m4a"
+                } else {
+                    "webm"
+                };
+                if format == DownloadFormat::M4a && ext != "m4a" {
                     return Err(DlError::Io(std::io::Error::other(
-                        "only AAC/M4A downloads are supported for now",
+                        "no AAC stream for this track (try Opus)",
                     )));
+                }
+                if ext != source_ext {
+                    source_ext = ext.to_owned();
+                    part = partial.join(format!("{}.{source_ext}.part", job.id));
                 }
                 match fetch::download(&self.http, &stream, &part, cancel, &mut report).await {
                     Ok(_) => break,
@@ -335,6 +406,38 @@ impl Downloader {
         if cancel.load(Ordering::Relaxed) {
             return Err(DlError::Cancelled);
         }
+
+        // 2b. Convert: Opus is remuxed natively, MP3 goes through ffmpeg. An
+        // Opus request that only found AAC keeps the M4A.
+        let (part, final_ext) = match (format, source_ext.as_str()) {
+            (DownloadFormat::Opus, "webm") => {
+                let out = partial.join(format!("{}.opus", job.id));
+                let (src, dst) = (part.clone(), out.clone());
+                tauri::async_runtime::spawn_blocking(move || {
+                    sonora_audio::remux::webm_to_ogg_opus(&src, &dst)
+                })
+                .await
+                .map_err(|e| DlError::Io(std::io::Error::other(e.to_string())))?
+                .map_err(|e| DlError::Io(std::io::Error::other(e.to_string())))?;
+                let _ = std::fs::remove_file(&part);
+                (out, "opus")
+            }
+            (DownloadFormat::Mp3, _) => {
+                let out = partial.join(format!("{}.mp3", job.id));
+                let ffmpeg = self
+                    .ffmpeg
+                    .clone()
+                    .ok_or_else(|| DlError::Io(std::io::Error::other("ffmpeg unavailable")))?;
+                // ffmpeg picks the demuxer from the extension.
+                let named = partial.join(format!("{}.{source_ext}", job.id));
+                std::fs::rename(&part, &named)?;
+                let result = ffmpeg.to_mp3(&named, &out).await;
+                let _ = std::fs::remove_file(&named);
+                result?;
+                (out, "mp3")
+            }
+            _ => (part, "m4a"),
+        };
 
         // 3. Tags and cover (a tagging failure keeps the untagged file).
         let track = &job.track;
@@ -374,7 +477,7 @@ impl Downloader {
                 artist: &artist,
                 album,
                 track_no: job.track_no,
-                ext: "m4a",
+                ext: final_ext,
             },
         ));
         move_file(&part, &dest)?;

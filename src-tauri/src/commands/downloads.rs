@@ -13,9 +13,6 @@ use crate::error::{AppError, AppResult};
 use crate::events::{DownloadsChanged, LibraryChanged, LibraryScope};
 use crate::state::AppState;
 
-/// Only M4A is available until ffmpeg arrives (phase 2).
-const FORMAT: &str = "m4a";
-
 fn changed(app: &AppHandle) {
     let _ = DownloadsChanged { finished: None }.emit(app);
 }
@@ -28,7 +25,13 @@ pub async fn enqueue(
     items: Vec<NewDownload>,
 ) -> AppResult<u32> {
     let db = state.db().await?;
-    let n = db.write(move |c| queue::enqueue(c, &items, FORMAT)).await?;
+    // The job keeps the format chosen now, even if the setting changes later.
+    let format = state
+        .settings
+        .lock()
+        .map(|s| crate::downloads::format_key(s.downloads.format))
+        .unwrap_or("m4a");
+    let n = db.write(move |c| queue::enqueue(c, &items, format)).await?;
     if n > 0 {
         downloader.wake();
         changed(app);
@@ -196,4 +199,40 @@ pub async fn lib_playlist_set_keep_downloaded(
         })
         .collect();
     enqueue(&app, &state, &downloader, items).await
+}
+
+#[derive(Debug, Clone, serde::Serialize, specta::Type)]
+pub struct FfmpegStatus {
+    /// Ready to convert (ours or the system one).
+    pub available: bool,
+    /// Sonora can download it on this platform.
+    pub can_install: bool,
+    /// Download size to show before asking.
+    pub download_mb: u32,
+}
+
+/// ffmpeg (only needed for MP3 downloads).
+#[tauri::command]
+#[specta::specta]
+pub fn dl_ffmpeg_status(downloader: State<'_, Arc<Downloader>>) -> FfmpegStatus {
+    FfmpegStatus {
+        available: downloader.ffmpeg.as_ref().is_some_and(|f| f.is_available()),
+        can_install: sonora_downloads::ffmpeg::Ffmpeg::can_install(),
+        download_mb: sonora_downloads::ffmpeg::DOWNLOAD_MB,
+    }
+}
+
+/// Downloads ffmpeg (after the user confirmed the size).
+#[tauri::command]
+#[specta::specta]
+pub async fn dl_ffmpeg_install(downloader: State<'_, Arc<Downloader>>) -> AppResult<FfmpegStatus> {
+    let ffmpeg = downloader
+        .ffmpeg
+        .clone()
+        .ok_or_else(|| AppError::internal("no app data folder"))?;
+    ffmpeg
+        .install()
+        .await
+        .map_err(|e| AppError::new(crate::error::ErrorCode::Network, e.to_string()))?;
+    Ok(dl_ffmpeg_status(downloader))
 }

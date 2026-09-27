@@ -10,6 +10,7 @@ audioadapter-buffers = "5.1"
 cpal = "0.18"
 crossbeam-channel = "0.5"
 ebur128 = "0.1.10"
+ogg = "0.9"
 opus-decoder = "0.1"
 reqwest = { workspace = true, features = ["blocking"] }
 rtrb = "0.4"

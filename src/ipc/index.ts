@@ -18,6 +18,7 @@ export type {
   Artist,
   ArtistSummary,
   BrowseLink,
+  DownloadFormat,
   DownloadJob,
   DownloadProgress,
   DownloadStatus,
@@ -196,6 +197,8 @@ export const ipc = {
   searchHistoryRemove: (query: string) => call(commands.searchHistoryRemove(query)),
   searchHistoryClear: () => call(commands.searchHistoryClear()),
   libFolders: () => call(commands.libFolders()),
+  dlFfmpegStatus: () => commands.dlFfmpegStatus(),
+  dlFfmpegInstall: () => call(commands.dlFfmpegInstall()),
   libPlaylistExport: (id: string, format: ExportFormat) =>
     call(commands.libPlaylistExport(id, format)),
   libExportAll: (format: ExportFormat) => call(commands.libExportAll(format)),

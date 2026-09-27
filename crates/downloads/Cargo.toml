@@ -9,10 +9,12 @@ rust-version.workspace = true
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 lofty = "0.22"
 reqwest.workspace = true
+sha2 = "0.10"
 sonora-common.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true, features = ["time"] }
+tokio = { workspace = true, features = ["time", "process", "sync", "rt"] }
 tracing.workspace = true
+zip = { version = "2", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]
 serde_json.workspace = true

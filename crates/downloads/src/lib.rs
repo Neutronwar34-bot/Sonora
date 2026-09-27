@@ -4,6 +4,7 @@
 //! app crate.
 
 pub mod fetch;
+pub mod ffmpeg;
 pub mod paths;
 pub mod scan;
 pub mod tag;

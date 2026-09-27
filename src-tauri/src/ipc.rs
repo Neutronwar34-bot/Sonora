@@ -79,6 +79,8 @@ pub fn builder() -> Builder<tauri::Wry> {
             library::lib_playlist_import_remote,
             library::lib_playlist_find_remote,
             downloads::dl_enqueue,
+            downloads::dl_ffmpeg_status,
+            downloads::dl_ffmpeg_install,
             downloads::dl_list,
             downloads::dl_pause,
             downloads::dl_resume,

@@ -746,17 +746,17 @@ pub fn import_remote(
 /// Imports a remote playlist, or updates the linked one by adding the tracks
 /// it doesn't have yet (at the end; local order is kept, and a track removed
 /// here comes back while it's still in the remote). Returns the local id and
-/// how many tracks were added.
+/// the tracks that were added.
 pub fn sync_remote(
     conn: &mut Connection,
     remote_ytm_id: &str,
     name: &str,
     description: Option<&str>,
     tracks: &[Track],
-) -> Result<(String, u32)> {
+) -> Result<(String, Vec<Track>)> {
     let Some(id) = find_by_remote(conn, remote_ytm_id)? else {
         let id = import_remote(conn, remote_ytm_id, name, description, tracks)?;
-        return Ok((id, tracks.len() as u32));
+        return Ok((id, tracks.to_vec()));
     };
     let have: std::collections::HashSet<String> = conn
         .prepare_cached("SELECT track_id FROM playlist_items WHERE playlist_id = ?1")?
@@ -768,12 +768,10 @@ pub fn sync_remote(
         .filter(|t| !have.contains(&t.video_id) && seen.insert(t.video_id.clone()))
         .cloned()
         .collect();
-    let added = if new.is_empty() {
-        0
-    } else {
-        add_items(conn, &id, &new, None)?
-    };
-    Ok((id, added))
+    if !new.is_empty() {
+        add_items(conn, &id, &new, None)?;
+    }
+    Ok((id, new))
 }
 
 /// A new playlist with the union of `ids` (in order: the first playlist,
@@ -988,7 +986,7 @@ mod tests {
         let (id, added) = db
             .write_blocking(|c| sync_remote(c, "PLx", "Mix", None, &[track("a"), track("b")]))
             .unwrap();
-        assert_eq!(added, 2);
+        assert_eq!(added.len(), 2);
         let id2 = id.clone();
         // The user removed "b" locally; the remote gained "c".
         db.write_blocking(move |c| {
@@ -1007,7 +1005,7 @@ mod tests {
                 )
             })
             .unwrap();
-        assert_eq!((again.as_str(), added), (id.as_str(), 2));
+        assert_eq!((again.as_str(), added.len()), (id.as_str(), 2));
         let ids: Vec<String> = db
             .read(move |c| items_range(c, &id, 0, 10))
             .unwrap()

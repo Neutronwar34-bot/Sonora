@@ -111,6 +111,21 @@ const es = {
   "errors.loadMessage": "Sin conexión con YouTube Music. Revisa tu red e inténtalo de nuevo.",
   "errors.radioFailed": "No se pudo iniciar la radio.",
   "common.retry": "Reintentar",
+  "settings.dlFormat": "Formato de descarga",
+  "settings.dlFormat.m4a": "AAC tal como llega de YouTube Music, sin conversión.",
+  "settings.dlFormat.opus":
+    "Opus tal como llega (mejor calidad por tamaño), solo cambia de contenedor.",
+  "settings.dlFormat.mp3":
+    "Se convierte con ffmpeg: compatible con todo, pero pierde algo de calidad.",
+  "settings.embedLyrics": "Incrustar la letra en los archivos",
+  "settings.saveLrc": "Guardar la letra sincronizada (.lrc)",
+  "settings.saveLrcHint":
+    "Un archivo .lrc junto a cada canción descargada, para otros reproductores.",
+  "settings.ffmpegConfirm": "Para MP3 hace falta ffmpeg (unos {mb} MB). ¿Descargarlo ahora?",
+  "settings.ffmpegInstalling": "Descargando ffmpeg…",
+  "settings.ffmpegInstalled": "ffmpeg listo: las descargas saldrán en MP3.",
+  "settings.ffmpegFailed": "No se pudo descargar ffmpeg.",
+  "settings.ffmpegSystem": "Instala ffmpeg con el gestor de paquetes de tu sistema para usar MP3.",
   "export.as": "Exportar como {format}",
   "export.done": "Exportada en {path}",
   "export.failed": "No se pudo exportar.",

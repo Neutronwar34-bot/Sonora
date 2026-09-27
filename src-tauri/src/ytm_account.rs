@@ -261,7 +261,7 @@ async fn sync_inner(app: &AppHandle, ytm: &Ytm) -> Result<YtmSyncReport, String>
             })
             .map_err(|e| e.to_string())?
             .is_some();
-        let (_, added) = db
+        let (local_id, added) = db
             .write(move |c| {
                 sonora_library::playlists::sync_remote(
                     c,
@@ -276,12 +276,49 @@ async fn sync_inner(app: &AppHandle, ytm: &Ytm) -> Result<YtmSyncReport, String>
         if !existed {
             report.playlists_imported += 1;
         }
-        report.tracks_added += added;
+        report.tracks_added += added.len() as u32;
+        keep_downloaded(app, &db, &local_id, added).await;
     }
     if report.playlists_imported > 0 || report.tracks_added > 0 {
         changed(app, LibraryScope::Playlists);
     }
     Ok(report)
+}
+
+/// New tracks of a "keep downloaded" playlist are queued for download.
+async fn keep_downloaded(
+    app: &AppHandle,
+    db: &sonora_library::Database,
+    id: &str,
+    added: Vec<Track>,
+) {
+    if added.is_empty() {
+        return;
+    }
+    let pid = id.to_owned();
+    let keep = db
+        .read(move |c| sonora_library::playlists::keeps_downloaded(c, &pid))
+        .unwrap_or(false);
+    let Some(downloader) = app.try_state::<std::sync::Arc<crate::downloads::Downloader>>() else {
+        return;
+    };
+    if !keep {
+        return;
+    }
+    let collection = format!("playlist:{id}");
+    let items = added
+        .into_iter()
+        .map(|track| sonora_library::downloads::NewDownload {
+            track,
+            track_no: None,
+            album_artist: None,
+            collection: Some(collection.clone()),
+        })
+        .collect();
+    let state = app.state::<AppState>();
+    if let Err(e) = crate::commands::downloads::enqueue(app, &state, &downloader, items).await {
+        tracing::warn!("cannot queue synced playlist downloads: {e}");
+    }
 }
 
 /// Sends a like made in Sonora to YouTube Music (when signed in; best effort).

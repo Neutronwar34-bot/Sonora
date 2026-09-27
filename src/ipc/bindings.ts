@@ -141,6 +141,10 @@ export const commands = {
 	libPlaylistImportRemote: (remoteId: string, name: string, description: string | null, tracks: Track[]) => typedError<string, AppError>(__TAURI_INVOKE("lib_playlist_import_remote", { remoteId, name, description, tracks })),
 	libPlaylistFindRemote: (remoteId: string) => typedError<string | null, AppError>(__TAURI_INVOKE("lib_playlist_find_remote", { remoteId })),
 	dlEnqueue: (items: NewDownload[]) => typedError<number, AppError>(__TAURI_INVOKE("dl_enqueue", { items })),
+	/**  ffmpeg (only needed for MP3 downloads). */
+	dlFfmpegStatus: () => __TAURI_INVOKE<FfmpegStatus>("dl_ffmpeg_status"),
+	/**  Downloads ffmpeg (after the user confirmed the size). */
+	dlFfmpegInstall: () => typedError<FfmpegStatus, AppError>(__TAURI_INVOKE("dl_ffmpeg_install")),
 	dlList: (limit: number) => typedError<DownloadJob[], AppError>(__TAURI_INVOKE("dl_list", { limit })),
 	/**  Pauses the given jobs, or all of them with `None`. */
 	dlPause: (ids: number[] | null) => typedError<null, AppError>(__TAURI_INVOKE("dl_pause", { ids })),
@@ -471,6 +475,15 @@ export type ExactDuplicate = {
 };
 
 export type ExportFormat = "m3u8" | "xspf" | "csv" | "json";
+
+export type FfmpegStatus = {
+	/**  Ready to convert (ours or the system one). */
+	available: boolean,
+	/**  Sonora can download it on this platform. */
+	can_install: boolean,
+	/**  Download size to show before asking. */
+	download_mb: number,
+};
 
 export type Field = "title" | "artist" | "album" | "year" | "duration_ms" | "play_count" | "skip_count" | "liked" | "downloaded" | "kind" | "added_at" | "last_played_at";
 

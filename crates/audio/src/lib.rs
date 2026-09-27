@@ -7,6 +7,7 @@ pub mod eq;
 pub mod gain;
 pub mod loudness;
 pub mod output;
+pub mod remux;
 pub mod resample;
 pub mod source;
 

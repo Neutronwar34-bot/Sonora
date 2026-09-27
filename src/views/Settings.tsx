@@ -4,7 +4,13 @@ import { createResource, createSignal, For, type JSX, onCleanup, onMount, Show }
 import { Dynamic } from "solid-js/web";
 import { DEFAULT_SHORTCUTS, type ShortcutAction } from "../hooks/shortcuts";
 import { type LanguagePref, locale, type MessageKey, t } from "../i18n";
-import { ipc, type Settings, type SettingsPatch, type StreamFormat } from "../ipc";
+import {
+  type DownloadFormat,
+  ipc,
+  type Settings,
+  type SettingsPatch,
+  type StreamFormat,
+} from "../ipc";
 import { onLibraryChanged } from "../stores/library";
 import { settings, updateSettings } from "../stores/settings";
 import { showToast } from "../stores/ui";
@@ -284,6 +290,40 @@ function Playback(p: { s: Settings }) {
 
 function Downloads(p: { s: Settings }) {
   const [folder, { refetch }] = createResource(() => ipc.dlFolder().catch(() => null));
+  const [ffmpeg, ffmpegCtl] = createResource(() => ipc.dlFfmpegStatus().catch(() => null));
+  const [installing, setInstalling] = createSignal(false);
+  const formatHint = () => {
+    if (installing()) return t("settings.ffmpegInstalling");
+    return {
+      m4a: t("settings.dlFormat.m4a"),
+      opus: t("settings.dlFormat.opus"),
+      mp3: t("settings.dlFormat.mp3"),
+    }[p.s.downloads.format];
+  };
+  /** MP3 needs ffmpeg: offer to download it first (with its size). */
+  const chooseFormat = async (format: DownloadFormat) => {
+    if (format !== "mp3" || ffmpeg()?.available) {
+      patch("downloads", { format });
+      return;
+    }
+    const st = ffmpeg();
+    if (!st?.can_install) {
+      showToast(t("settings.ffmpegSystem"), "error");
+      return;
+    }
+    if (!window.confirm(t("settings.ffmpegConfirm", { mb: st.download_mb }))) return;
+    setInstalling(true);
+    try {
+      await ipc.dlFfmpegInstall();
+      showToast(t("settings.ffmpegInstalled"), "success");
+      patch("downloads", { format });
+    } catch {
+      showToast(t("settings.ffmpegFailed"), "error");
+    } finally {
+      setInstalling(false);
+      void ffmpegCtl.refetch();
+    }
+  };
   const choose = async () => {
     const picked = await ipc.pickFolder();
     if (picked) {
@@ -324,11 +364,37 @@ function Downloads(p: { s: Settings }) {
           }}
         />
       </Row>
+      <Row label={t("settings.dlFormat")} hint={formatHint()}>
+        <Select<DownloadFormat>
+          label={t("settings.dlFormat")}
+          value={p.s.downloads.format}
+          options={[
+            { value: "m4a", label: "M4A (AAC)" },
+            { value: "opus", label: "Opus" },
+            { value: "mp3", label: "MP3" },
+          ]}
+          onChange={(format) => void chooseFormat(format)}
+        />
+      </Row>
       <Row label={t("settings.embedCover")}>
         <Check
           label={t("settings.embedCover")}
           checked={p.s.downloads.embed_cover}
           onChange={(embed_cover) => patch("downloads", { embed_cover })}
+        />
+      </Row>
+      <Row label={t("settings.embedLyrics")}>
+        <Check
+          label={t("settings.embedLyrics")}
+          checked={p.s.downloads.embed_lyrics}
+          onChange={(embed_lyrics) => patch("downloads", { embed_lyrics })}
+        />
+      </Row>
+      <Row label={t("settings.saveLrc")} hint={t("settings.saveLrcHint")}>
+        <Check
+          label={t("settings.saveLrc")}
+          checked={p.s.downloads.save_lrc}
+          onChange={(save_lrc) => patch("downloads", { save_lrc })}
         />
       </Row>
     </Group>

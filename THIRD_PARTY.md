@@ -26,6 +26,17 @@ Sonora se construye sobre los siguientes proyectos. Esta lista cubre las depende
 | [crossbeam-channel](https://github.com/crossbeam-rs/crossbeam) | Canales del motor de audio | MIT o Apache-2.0 |
 | [sha2](https://github.com/RustCrypto/hashes) | Verificación de yt-dlp | MIT o Apache-2.0 |
 | [sys-locale](https://github.com/1Password/sys-locale) | Idioma y región del sistema para YouTube Music | MIT o Apache-2.0 |
+| [image](https://github.com/image-rs/image) | Carátulas incrustadas | MIT o Apache-2.0 |
+| [ogg](https://github.com/RustAudio/ogg) | Contenedor Ogg al convertir descargas a Opus sin recodificar | BSD-3-Clause |
+| [strsim](https://github.com/rapidfuzz/strsim-rs) | Similitud de textos del emparejador | MIT |
+| [unicode-normalization](https://github.com/unicode-rs/unicode-normalization) | Normalización de títulos | MIT o Apache-2.0 |
+| [notify](https://github.com/notify-rs/notify) | Vigilar carpetas de música locales | CC0-1.0 o Artistic-2.0 |
+| [keyring](https://github.com/hwchen/keyring-rs) | Secretos en el llavero del sistema | MIT o Apache-2.0 |
+| [md-5, sha1](https://github.com/RustCrypto/hashes) | Firma de Last.fm y SAPISIDHASH de YouTube Music | MIT o Apache-2.0 |
+| [csv](https://github.com/BurntSushi/rust-csv) | Exportar e importar playlists en CSV | MIT o Unlicense |
+| [quick-xml](https://github.com/tafia/quick-xml) | Exportar e importar playlists en XSPF | MIT |
+| [zip](https://github.com/zip-rs/zip2) | Exportación masiva y extracción de ffmpeg | MIT |
+| [tauri-plugin-dialog](https://github.com/tauri-apps/plugins-workspace) | Diálogos de abrir y guardar | MIT o Apache-2.0 |
 
 ## Interfaz (TypeScript)
 
@@ -34,6 +45,11 @@ Sonora se construye sobre los siguientes proyectos. Esta lista cubre las depende
 | [SolidJS](https://www.solidjs.com) | Framework de interfaz | MIT |
 | [@solidjs/router](https://github.com/solidjs/solid-router) | Rutas | MIT |
 | [@tauri-apps/api](https://github.com/tauri-apps/tauri), `@tauri-apps/plugin-opener` | Puente con Tauri | MIT o Apache-2.0 |
+
+## Herramientas que se descargan bajo demanda (no se distribuyen con la app)
+
+- **yt-dlp** — https://github.com/yt-dlp/yt-dlp/releases (Unlicense). Ruta de respaldo del resolutor; se verifica con `SHA2-256SUMS`.
+- **ffmpeg** — build «lgpl-shared» de BtbN: https://github.com/BtbN/FFmpeg-Builds/releases/tag/latest (`ffmpeg-master-latest-win64-lgpl-shared.zip`, LGPL-2.1 o posterior; incluye libmp3lame, LGPL). Solo si el usuario elige descargar en MP3 y lo confirma; se verifica con `checksums.sha256` y se guardan únicamente `ffmpeg.exe` y sus bibliotecas en `<datos>/bin/ffmpeg/`. En macOS y Linux se usa el ffmpeg del sistema.
 
 ## Herramientas de desarrollo (no se distribuyen)
 
