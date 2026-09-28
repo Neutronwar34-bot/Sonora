@@ -24,5 +24,13 @@
 - **T3.14** Instaladores para Windows (MSI/NSIS), macOS (DMG) y Linux (AppImage/deb) con `tauri build`; actualizador opcional con `tauri-plugin-updater` apuntando a releases de GitHub del usuario.
 - **T3.15** `THIRD_PARTY.md` completo con licencias de dependencias, fuentes, yt-dlp y ffmpeg.
 
+## Plataforma base y espejo (pedido del usuario, 2026-09-28; `specs/base-platform.md`)
+Se hacen después de T3.15 y antes del cierre T3.16. Condición: gratis y sin Premium.
+- **T3.17** Puente de sesión web de Spotify: inicio de sesión en una WebView, ventana oculta con el reproductor web y un script inyectado que usa el token y las APIs internas del propio reproductor (pathfinder y servicio de playlists). Primero un prototipo que confirme lectura y escritura con una cuenta gratuita del usuario.
+- **T3.18** Ajuste «plataforma base» e importación completa desde la base (me gusta, todas las playlists, álbumes y artistas), con emparejamiento y revisión.
+- **T3.19** Espejo en ambos sentidos: cola de salida persistente para cada cambio local (me gusta, playlists: nombre, descripción, portada, canciones y orden; álbumes y artistas) y sondeo de cambios remotos con resolución de conflictos.
+- **T3.20** Compartir doble: enlaces de YouTube Music, Spotify y song.link (Odesli) desde el menú de pistas, álbumes y playlists.
+- **T3.21** (propuesto, pendiente del visto bueno del usuario) Al reproducir una canción suelta desde la búsqueda, seguir con su radio en lugar de con el resto de resultados.
+
 ## T3.16 — Cierre final
 Auditoría completa de rendimiento con los 10 temas y la biblioteca de 10 000 pistas, revisión de accesibilidad, capturas finales de todos los temas, actualización de la documentación para que refleje lo construido.

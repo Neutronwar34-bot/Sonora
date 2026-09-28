@@ -78,7 +78,12 @@ T3.12
 - [ ] T3.13 Backup y restauración
 - [ ] T3.14 Instaladores y actualizador
 - [ ] T3.15 THIRD_PARTY.md completo
-- [ ] T3.16 Cierre final
+- [ ] T3.17 Puente de sesión web de Spotify (sin Premium)
+- [ ] T3.18 Plataforma base e importación completa
+- [ ] T3.19 Espejo en ambos sentidos
+- [ ] T3.20 Compartir doble (YouTube Music + Spotify + song.link)
+- [ ] T3.21 Radio tras una canción buscada (pendiente de visto bueno)
+- [ ] T3.16 Cierre final (se hace al final, tras T3.17–T3.21)
 
 ## Fase 4 — Android (añadida por decisión del usuario, 2026-09-26)
 - [ ] T4.1 Toolchain Android y compilación
