@@ -4,6 +4,7 @@
 pub mod formats;
 pub mod matcher;
 pub mod provider;
+pub mod ytm_provider;
 
 /// Errors produced by this crate.
 #[derive(Debug, thiserror::Error)]

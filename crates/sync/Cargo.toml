@@ -11,9 +11,15 @@ quick-xml = "0.38"
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
 sonora-common.workspace = true
+sonora-ytm.workspace = true
 strsim = "0.11.1"
 thiserror.workspace = true
+tokio = { workspace = true, features = ["time"] }
 unicode-normalization = "0.1.25"
+
+[dev-dependencies]
+reqwest.workspace = true
+tokio = { workspace = true, features = ["macros", "rt", "rt-multi-thread", "test-util"] }
 
 [lints]
 workspace = true

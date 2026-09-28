@@ -319,6 +319,34 @@ impl Ytm {
     }
 }
 
+/// Who can see a playlist created by Sonora.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Privacy {
+    Private,
+    Unlisted,
+    Public,
+}
+
+impl Privacy {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Private => "PRIVATE",
+            Self::Unlisted => "UNLISTED",
+            Self::Public => "PUBLIC",
+        }
+    }
+}
+
+/// Id of a playlist returned by `playlist/create`.
+fn parse_created_playlist(json: &serde_json::Value) -> Option<String> {
+    json.get("playlistId")?.as_str().map(str::to_owned)
+}
+
+/// `browse/edit_playlist` reports `STATUS_SUCCEEDED` when every action applied.
+fn edit_succeeded(json: &serde_json::Value) -> bool {
+    json.get("status").and_then(|s| s.as_str()) == Some("STATUS_SUCCEEDED")
+}
+
 /// A song rating (`like/*` endpoints).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Rating {
@@ -380,6 +408,85 @@ impl Ytm {
             .post(endpoint, json!({ "target": { "videoId": video_id } }), "")
             .await
             .map(drop)
+    }
+
+    /// Creates a playlist in the user's library and returns its id (without "VL").
+    /// `video_ids` may add the first tracks in the same request.
+    pub async fn create_playlist(
+        &self,
+        title: &str,
+        description: &str,
+        privacy: Privacy,
+        video_ids: &[String],
+    ) -> Result<String> {
+        self.require_session()?;
+        let mut body = json!({
+            "title": title,
+            "description": description,
+            "privacyStatus": privacy.as_str(),
+        });
+        if !video_ids.is_empty() {
+            body["videoIds"] = json!(video_ids);
+        }
+        let json = self.client.post("playlist/create", body, "").await?;
+        parse_created_playlist(&json)
+            .ok_or_else(|| Error::Config("playlist/create answered without an id".into()))
+    }
+
+    /// Adds tracks at the end of one of the user's playlists (duplicates are
+    /// skipped by YouTube Music). Callers batch and pace the requests.
+    pub async fn add_playlist_items(&self, playlist_id: &str, video_ids: &[String]) -> Result<()> {
+        self.require_session()?;
+        if video_ids.is_empty() {
+            return Ok(());
+        }
+        let id = playlist_id.strip_prefix("VL").unwrap_or(playlist_id);
+        let actions: Vec<_> = video_ids
+            .iter()
+            .map(|v| {
+                json!({
+                    "action": "ACTION_ADD_VIDEO",
+                    "addedVideoId": v,
+                    "dedupeOption": "DEDUPE_OPTION_SKIP",
+                })
+            })
+            .collect();
+        let json = self
+            .client
+            .post(
+                "browse/edit_playlist",
+                json!({ "playlistId": id, "actions": actions }),
+                "",
+            )
+            .await?;
+        if edit_succeeded(&json) {
+            Ok(())
+        } else {
+            Err(Error::Config("edit_playlist did not succeed".into()))
+        }
+    }
+
+    /// Every track of a playlist, following continuations (at most `max` tracks).
+    pub async fn get_playlist_all(&self, id: &str, max: usize) -> Result<Playlist> {
+        let mut playlist = if id == "LM" || id == "VLLM" {
+            self.get_liked_songs().await?
+        } else {
+            self.get_playlist(id).await?
+        };
+        let mut token = playlist.continuation.take();
+        while let Some(t) = token {
+            if playlist.tracks.len() >= max {
+                break;
+            }
+            let page = self.get_playlist_continuation(&t).await?;
+            if page.tracks.is_empty() {
+                break;
+            }
+            playlist.tracks.extend(page.tracks);
+            token = page.continuation;
+        }
+        playlist.tracks.truncate(max);
+        Ok(playlist)
     }
 
     /// Home shelves (first page plus a couple of continuations, repeated
@@ -536,5 +643,20 @@ mod tests {
         );
         let got = offline_ytm(cache).search("abba", None, None).await.unwrap();
         assert_eq!(got.continuation.as_deref(), Some("old"));
+    }
+}
+
+#[cfg(test)]
+mod write_tests {
+    use super::*;
+
+    #[test]
+    fn write_answers_are_read() {
+        let created = json!({ "status": "STATUS_SUCCEEDED", "playlistId": "PLabc" });
+        assert_eq!(parse_created_playlist(&created).as_deref(), Some("PLabc"));
+        assert_eq!(parse_created_playlist(&json!({})), None);
+        assert!(edit_succeeded(&json!({ "status": "STATUS_SUCCEEDED" })));
+        assert!(!edit_succeeded(&json!({ "status": "STATUS_FAILED" })));
+        assert_eq!(Privacy::Private.as_str(), "PRIVATE");
     }
 }

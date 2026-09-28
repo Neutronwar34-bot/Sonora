@@ -5,7 +5,7 @@ Leyenda: `[ ]` pendiente · `[~]` en curso · `[x]` hecha · `[!]` bloqueada (in
 Formato de nota: `[x] T0.1 — 2026-09-24 — qué se hizo / decisiones / deudas`
 
 ## Tarea actual
-T3.2
+T3.3
 
 ## Fase 0 — Fundaciones
 - [x] T0.1 — 2026-09-23 — Plantilla oficial solid-ts integrada; ventana oculta hasta `app_ready` (con respaldo a 5 s); Biome, rustfmt y clippy configurados; workspace Cargo en la raíz (edition 2024). Toolchain local en `../.toolchain` (MSVC portable, rustup, pnpm) con `env.sh`/`env.ps1`. La primera compilación tarda ~30 min en esta máquina.
@@ -63,7 +63,7 @@ T3.2
 
 ## Fase 3 — Sincronización y pulido
 - [x] T3.1 — 2026-09-27 — Migración 008 (`sync_jobs`, `sync_job_items`, `sync_matches`) y `sync_store` en la biblioteca (trabajos reanudables con contadores recalculados desde los ítems; decisiones guardadas por proveedor de origen y destino, donde una automática nunca pisa una manual y «saltar» también es una decisión). `sonora-sync::provider`: trait `MusicProvider` (futuros en `Box`, usable como `dyn`, sin dependencias nuevas), `ProviderId` con claves `ytm`/`youtube`/`spotify`, `RemotePlaylist`, `RemoteTrack`, `TrackQuery`, `QuotaStatus`, `ProviderError` (sin sesión, cuota, 429, 403). Emparejador: vista común `Song` para pistas locales y remotas, prefijo «Artista - » quitado en ambos lados, álbumes normalizados, similitud de título que mezcla Jaro-Winkler con palabras en común (Jaro-Winkler solo daba 0,92 a «99 Luftballons» / «99 Red Balloons»), `rank` con la penalización de vídeo (−0,05 si hay una grabación con puntuación parecida), `decide` (automática ≥ 0,90, revisión con las 3 mejores, no encontrada) y `search_text`/`query_for` (artista principal + título limpio + palabras de variante, ISRC si lo hay). Tests con casos reales: remasters, videoclip con prefijo y canal «Official», feat. en título o en artistas, puntuación, acentos, CJK, canal «- Topic», remix, «Versión Pop» (el caso pendiente de F2), sped up, live, versión traducida, otro alfabeto, mismo título de otro artista.
-- [ ] T3.2 Proveedor YouTube Music interno
+- [x] T3.2 — 2026-09-28 — Proveedor YouTube Music interno (`sonora-sync::ytm_provider`). En `sonora-ytm`: `create_playlist` (`playlist/create`, privada por defecto), `add_playlist_items` (`browse/edit_playlist` con `ACTION_ADD_VIDEO` y `DEDUPE_OPTION_SKIP`), `get_playlist_all` (sigue continuaciones, tope de 5 000; «LM» = Me gusta) y respuestas analizadas en funciones con test. El proveedor lista la biblioteca (con «Me gusta»), lee playlists completas, busca candidatos con el filtro de canciones y los vídeos como segunda opción, y escribe en lotes de 50 con al menos 1 s entre escrituras (test con reloj de tokio simulado). Errores traducidos: sin sesión, 429 → espera, 401/403 → rechazo. Prueba real sin sesión (`--ignored`): «Bohemian Rhapsody - Remastered 2011» encuentra la grabación de estudio con decisión automática. **Pendiente con la cuenta del usuario:** crear una playlist y añadir pistas de verdad.
 - [ ] T3.3 Proveedor Spotify
 - [ ] T3.4 Proveedor YouTube Data API
 - [ ] T3.5 Trabajos y vista Sincronizar
