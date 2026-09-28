@@ -48,6 +48,11 @@ export const THEMES: Record<string, ThemeModule> = {
     tokens: () => import("./swiss/tokens.css?inline"),
     skin: () => import("./swiss/skin.css?inline"),
   },
+  win95: {
+    manifest: () => import("./win95/manifest"),
+    tokens: () => import("./win95/tokens.css?inline"),
+    skin: () => import("./win95/skin.css?inline"),
+  },
 };
 
 export const DEFAULT_THEME = "neo";

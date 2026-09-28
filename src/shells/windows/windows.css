@@ -1,0 +1,234 @@
+/* `windows` shell layout: a full-window desktop over a taskbar. Windows are
+   absolutely positioned (left/top/width/height from the window manager);
+   themes paint the chrome. */
+[data-shell="windows"] {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+}
+
+[data-shell="windows"] > [data-region="desktop"] {
+  position: absolute;
+  inset: 0 0 32px;
+  overflow: hidden;
+}
+
+[data-ui="desktop-icons"] {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+  padding: 12px 8px;
+  list-style: none;
+  width: 80px;
+}
+
+[data-ui="desktop-icon"] {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 72px;
+  padding: 4px 2px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: center;
+  cursor: default;
+}
+
+[data-shell="windows"] [data-ui="window"] {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+[data-shell="windows"] [data-ui="window"][data-maximized] {
+  inset: 0;
+}
+
+[data-ui="window-titlebar"] {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  user-select: none;
+  touch-action: none;
+}
+
+[data-ui="window-title"] {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+[data-ui="window-controls"] {
+  display: flex;
+  gap: 2px;
+}
+
+[data-ui="window-menubar"] {
+  display: flex;
+  flex-shrink: 0;
+}
+
+[data-ui="window-body"] {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+[data-ui="window-resize"] {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 14px;
+  height: 14px;
+  cursor: nwse-resize;
+  touch-action: none;
+}
+
+[data-ui="explorer"] {
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr);
+  height: 100%;
+}
+
+[data-ui="explorer"] > [data-region="nav"] {
+  overflow-y: auto;
+  min-height: 0;
+}
+
+[data-ui="explorer"] > [data-region="content"] {
+  overflow-y: auto;
+  min-width: 0;
+  min-height: 0;
+  padding: 12px 16px;
+}
+
+[data-shell="windows"] [data-window="player"] [data-region="player"],
+[data-shell="windows"] [data-window="panel"] [data-region="panel"] {
+  height: 100%;
+  overflow: auto;
+}
+
+[data-shell="windows"] [data-window="player"] [data-ui="player-bar"] {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  height: 100%;
+  padding: 8px;
+}
+
+[data-shell="windows"] > [data-region="taskbar"] {
+  position: absolute;
+  inset: auto 0 0;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 4px;
+  z-index: 1000;
+}
+
+[data-ui="taskbar-windows"] {
+  display: flex;
+  flex: 1;
+  gap: 4px;
+  min-width: 0;
+}
+
+[data-ui="taskbar-button"] {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 180px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+[data-ui="taskbar-button"] span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+[data-ui="tray"] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 8px;
+}
+
+[data-ui="tray-volume"] {
+  position: relative;
+}
+
+[data-ui="tray-popup"] {
+  position: absolute;
+  right: 0;
+  bottom: 30px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  z-index: 1001;
+}
+
+[data-ui="start-menu"] {
+  position: absolute;
+  left: 2px;
+  bottom: 32px;
+  display: flex;
+  z-index: 1001;
+  min-width: 220px;
+}
+
+[data-ui="start-menu"] ul {
+  flex: 1;
+  margin: 0;
+  padding: 2px;
+  list-style: none;
+}
+
+[data-ui="start-banner"] {
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  padding: 6px 4px;
+}
+
+[data-ui="start-item"] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 12px 6px 8px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+[data-shell="windows"] > [data-region="toasts"] {
+  position: fixed;
+  right: 12px;
+  bottom: 44px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: none;
+  z-index: 1002;
+}
+
+[data-ui="dialog-actions"] {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}

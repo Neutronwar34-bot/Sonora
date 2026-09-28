@@ -37,6 +37,10 @@ const PATHS = {
 
 export type IconName = keyof typeof PATHS;
 
+export function isIconName(name: string): name is IconName {
+  return Object.hasOwn(PATHS, name);
+}
+
 export function Icon(props: { name: IconName; size?: number; filled?: boolean; title?: string }) {
   const filled = () =>
     props.filled ??

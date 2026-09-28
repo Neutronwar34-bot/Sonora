@@ -158,6 +158,8 @@ export interface SlotProps {
     progress: number;
   };
   /** Console shell: the display with time, volume and what is playing. */
+  /** Icons of the windows shell (desktop, taskbar, title bars): 16 or 32 px. */
+  ShellIcon: { name: string; size: 16 | 32 };
   DeckDisplay: {
     positionMs: number;
     durationMs: number;
@@ -213,6 +215,7 @@ export const SLOT_NAMES = [
   "LevelMeter",
   "Turntable",
   "DeckDisplay",
+  "ShellIcon",
 ] as const satisfies readonly SlotName[];
 
 // Compile-time check that SLOT_NAMES lists every slot.

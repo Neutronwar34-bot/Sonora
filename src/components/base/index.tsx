@@ -9,7 +9,7 @@ import { blurUrl, imgUrl } from "../../lib/images";
 import type { SlotComponents, SlotProps } from "../../themes/contracts";
 // Used at render time only (the registry imports this module too).
 import { slot } from "../../themes/registry";
-import { Icon } from "../Icon";
+import { Icon, type IconName, isIconName } from "../Icon";
 import "./base.css";
 
 function PlayButton(p: SlotProps["PlayButton"]) {
@@ -392,6 +392,12 @@ function DeckDisplay(p: SlotProps["DeckDisplay"]) {
   );
 }
 
+function ShellIcon(p: SlotProps["ShellIcon"]) {
+  // "start" (the Start button) has no icon of its own in the base set.
+  const name = (): IconName => (isIconName(p.name) ? p.name : "nowPlaying");
+  return <Icon name={name()} size={p.size === 32 ? 28 : 16} />;
+}
+
 function Dialog(p: SlotProps["Dialog"]) {
   let ref: HTMLDialogElement | undefined;
   createEffect(() => {
@@ -715,6 +721,7 @@ export const baseSlots: Partial<SlotComponents> = {
   LevelMeter,
   Turntable,
   DeckDisplay,
+  ShellIcon,
   ContextMenu,
   Tabs,
   EmptyState,

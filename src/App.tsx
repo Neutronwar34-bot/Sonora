@@ -29,6 +29,7 @@ const SHELLS: Partial<Record<ShellId, Component<ShellProps>>> = {
   classic: lazy(() => import("./shells/classic/ClassicShell")),
   editorial: lazy(() => import("./shells/editorial/EditorialShell")),
   console: lazy(() => import("./shells/console/ConsoleShell")),
+  windows: lazy(() => import("./shells/windows/WindowsShell")),
 };
 
 function Layout(props: RouteSectionProps) {

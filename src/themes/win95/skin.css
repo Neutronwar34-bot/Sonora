@@ -1,0 +1,485 @@
+/* Win95 component styles (docs/themes/08-win95.md). Bevels are two pairs of
+   inset box-shadows (tokens --bevel-out / --bevel-in / --bevel-field); flat
+   title bars, teal desktop, silver faces, navy selection, dotted focus. */
+
+[data-theme="win95"] body {
+  font-family: var(--font-body);
+  font-size: 12px;
+  background: var(--desktop);
+  color: var(--fg);
+  -webkit-font-smoothing: none;
+}
+
+[data-theme="win95"] :focus-visible {
+  outline: 1px dotted var(--dark);
+  outline-offset: -4px;
+}
+
+/* ------------------------------------------------------------------ desktop */
+
+[data-theme="win95"] [data-shell="windows"] > [data-region="desktop"] {
+  background: var(--desktop);
+}
+
+[data-theme="win95"] [data-ui="desktop-icon"] {
+  color: var(--light);
+  font-size: 12px;
+}
+
+/* ------------------------------------------------------------------ windows */
+
+[data-theme="win95"] [data-ui="window"] {
+  padding: 3px;
+  background: var(--face);
+  box-shadow: var(--bevel-out);
+}
+
+[data-theme="win95"] [data-ui="window-titlebar"] {
+  height: 20px;
+  padding: 0 2px 0 3px;
+  background: var(--title-inactive);
+  color: var(--face);
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 12px;
+}
+
+[data-theme="win95"] [data-ui="window"][data-active] [data-ui="window-titlebar"] {
+  background: var(--title-active);
+  color: var(--light);
+}
+
+[data-theme="win95"] [data-ui="window-button"] {
+  position: relative;
+  width: 16px;
+  height: 14px;
+  padding: 0;
+  border: 0;
+  background: var(--face);
+  box-shadow: var(--bevel-out);
+  cursor: default;
+}
+
+[data-theme="win95"] [data-ui="window-button"]:active {
+  box-shadow: var(--bevel-in);
+}
+
+[data-theme="win95"] [data-ui="window-button"]::before {
+  content: "";
+  position: absolute;
+  background: var(--dark);
+}
+
+[data-theme="win95"] [data-ui="window-button"][data-action="minimize"]::before {
+  left: 4px;
+  bottom: 3px;
+  width: 6px;
+  height: 2px;
+}
+
+[data-theme="win95"] [data-ui="window-button"][data-action="maximize"]::before {
+  left: 3px;
+  top: 2px;
+  width: 9px;
+  height: 8px;
+  background: transparent;
+  border: 1px solid var(--dark);
+  border-top-width: 2px;
+}
+
+[data-theme="win95"] [data-ui="window-button"][data-action="close"] {
+  margin-left: 2px;
+}
+
+[data-theme="win95"] [data-ui="window-button"][data-action="close"]::before {
+  content: "×";
+  inset: -3px 0 0;
+  background: none;
+  color: var(--dark);
+  font:
+    700 14px / 1 Verdana,
+    sans-serif;
+  text-align: center;
+}
+
+[data-theme="win95"] [data-ui="window-menubar"] {
+  padding: 1px 0;
+}
+
+[data-theme="win95"] [data-ui="window-menu"] {
+  padding: 2px 6px;
+  border: 0;
+  background: none;
+  color: var(--dark);
+  font: inherit;
+}
+
+[data-theme="win95"] [data-ui="window-menu"]:hover,
+[data-theme="win95"] [data-ui="window-menu"]:focus-visible {
+  background: var(--title-active);
+  color: var(--light);
+  outline: none;
+}
+
+[data-theme="win95"] [data-ui="window-body"] {
+  margin-top: 2px;
+}
+
+[data-theme="win95"] [data-ui="window-resize"] {
+  background:
+    linear-gradient(135deg, transparent 45%, var(--shadow) 45% 55%, transparent 55%) 4px 4px / 10px
+    10px no-repeat,
+    linear-gradient(135deg, transparent 45%, var(--light) 45% 55%, transparent 55%) 5px 5px / 10px
+    10px no-repeat;
+}
+
+/* Explorer: the playlist tree and the view, both on white fields */
+[data-theme="win95"] [data-ui="explorer"] {
+  gap: 3px;
+}
+
+[data-theme="win95"] [data-ui="explorer"] > [data-region="nav"],
+[data-theme="win95"] [data-ui="explorer"] > [data-region="content"],
+[data-theme="win95"] [data-window="panel"] [data-region="panel"] {
+  background: var(--light);
+  box-shadow: var(--bevel-field);
+  padding: 4px;
+}
+
+[data-theme="win95"] [data-ui="nav-item"] {
+  padding: 2px 4px;
+  border-radius: 0;
+  color: var(--dark);
+  background: none;
+}
+
+[data-theme="win95"] [data-ui="nav-item"][aria-current="page"] {
+  background: var(--title-active);
+  color: var(--light);
+}
+
+[data-theme="win95"] [data-ui="page-title"] {
+  font-family: var(--font-display);
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+/* ------------------------------------------------------------------- player */
+
+[data-theme="win95"] [data-window="player"] [data-ui="now-playing-mini"] {
+  padding: 6px 8px;
+  background: var(--dark);
+  box-shadow: var(--bevel-field);
+  color: #00ff00;
+  font-family: var(--font-mono);
+}
+
+[data-theme="win95"] [data-window="player"] [data-ui="mini-title"] {
+  color: #00ff00;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+[data-theme="win95"] [data-window="player"] [data-ui="mini-artists"] {
+  color: #00c000;
+}
+
+[data-theme="win95"] [data-window="player"] [data-ui="time"] {
+  font-family: var(--font-mono);
+}
+
+/* -------------------------------------------------------- buttons & fields */
+
+[data-theme="win95"] [data-ui="button"],
+[data-theme="win95"] [data-ui="icon-button"],
+[data-theme="win95"] [data-ui="play-button"],
+[data-theme="win95"] [data-ui="taskbar-button"],
+[data-theme="win95"] [data-ui="start-button"],
+[data-theme="win95"] [data-ui="tray-button"] {
+  border: 0;
+  border-radius: 0;
+  background: var(--face);
+  color: var(--dark);
+  box-shadow: var(--bevel-out);
+  font-family: var(--font-body);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+[data-theme="win95"] [data-ui="button"] {
+  min-width: 72px;
+  padding: 4px 10px;
+}
+
+[data-theme="win95"] [data-ui="icon-button"],
+[data-theme="win95"] [data-ui="play-button"] {
+  width: 28px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+}
+
+[data-theme="win95"] [data-ui="button"]:active:not(:disabled),
+[data-theme="win95"] [data-ui="icon-button"]:active:not(:disabled),
+[data-theme="win95"] [data-ui="icon-button"][aria-pressed="true"],
+[data-theme="win95"] [data-ui="play-button"]:active,
+[data-theme="win95"] [data-ui="taskbar-button"][aria-pressed="true"],
+[data-theme="win95"] [data-ui="start-button"][aria-expanded="true"] {
+  box-shadow: var(--bevel-in);
+}
+
+[data-theme="win95"] [data-ui="taskbar-button"][aria-pressed="true"] {
+  background: repeating-conic-gradient(var(--light) 0 25%, var(--face) 0 50%) 0 0 / 2px 2px;
+  font-weight: 700;
+}
+
+[data-theme="win95"] button:disabled {
+  color: var(--shadow);
+  text-shadow: 1px 1px var(--light);
+}
+
+[data-theme="win95"] [data-ui="input"],
+[data-theme="win95"] [data-ui="textarea"],
+[data-theme="win95"] [data-ui="select"],
+[data-theme="win95"] [data-ui="search-box"] input {
+  border: 0;
+  border-radius: 0;
+  padding: 3px 4px;
+  background: var(--light);
+  color: var(--dark);
+  box-shadow: var(--bevel-field);
+  font: 12px var(--font-body);
+}
+
+/* Trackbars: a sunken groove and a raised thumb */
+[data-theme="win95"] input[type="range"] {
+  appearance: none;
+  height: 20px;
+  background: transparent;
+}
+
+[data-theme="win95"] input[type="range"]::-webkit-slider-runnable-track {
+  height: 4px;
+  background: var(--light);
+  box-shadow: var(--bevel-field);
+}
+
+[data-theme="win95"] input[type="range"]::-webkit-slider-thumb {
+  appearance: none;
+  width: 11px;
+  height: 20px;
+  margin-top: -8px;
+  background: var(--face);
+  box-shadow: var(--bevel-out);
+}
+
+/* Download bars: segmented blue blocks */
+[data-theme="win95"] progress {
+  appearance: none;
+  height: 16px;
+  background: var(--face);
+  box-shadow: var(--bevel-field);
+  border: 0;
+}
+
+[data-theme="win95"] progress::-webkit-progress-bar {
+  background: transparent;
+  padding: 2px;
+}
+
+[data-theme="win95"] progress::-webkit-progress-value {
+  background: repeating-linear-gradient(to right, var(--title-active) 0 8px, transparent 8px 10px);
+}
+
+/* ------------------------------------------------------------------- lists */
+
+[data-theme="win95"] [data-ui="track-header"] {
+  height: 20px;
+  padding: 0;
+  gap: 0;
+  color: var(--dark);
+  font-size: 12px;
+  font-weight: 400;
+  text-transform: none;
+}
+
+[data-theme="win95"] [data-ui="track-header"] > span {
+  padding: 2px 6px;
+  background: var(--face);
+  box-shadow: var(--bevel-out);
+}
+
+[data-theme="win95"] [data-ui="track-row"] {
+  border-radius: 0;
+}
+
+[data-theme="win95"] [data-ui="track-row"]:hover {
+  background: none;
+}
+
+[data-theme="win95"] [data-ui="track-row"][data-selected],
+[data-theme="win95"] [data-focus="true"] > [data-ui="track-row"] {
+  background: var(--title-active);
+  color: var(--light);
+  outline: 1px dotted var(--light);
+  outline-offset: -1px;
+}
+
+[data-theme="win95"] [data-ui="track-row"][data-selected] *,
+[data-theme="win95"] [data-focus="true"] > [data-ui="track-row"] * {
+  color: var(--light);
+}
+
+[data-theme="win95"] [data-ui="track-row"][data-playing] [data-ui="track-title"] {
+  font-weight: 700;
+}
+
+[data-theme="win95"] [data-ui="cover"],
+[data-theme="win95"] [data-ui="card"] {
+  border-radius: 0;
+  box-shadow: none;
+}
+
+/* ------------------------------------------------------ menus and dialogs */
+
+[data-theme="win95"] [data-ui="context-menu"],
+[data-theme="win95"] [data-ui="start-menu"],
+[data-theme="win95"] [data-ui="tray-popup"],
+[data-theme="win95"] [data-ui="palette-box"] {
+  padding: 3px;
+  border: 0;
+  border-radius: 0;
+  background: var(--face);
+  color: var(--dark);
+  box-shadow: var(--bevel-out);
+}
+
+[data-theme="win95"] [data-ui="context-menu"] button,
+[data-theme="win95"] [data-ui="start-item"] {
+  border-radius: 0;
+  color: var(--dark);
+}
+
+[data-theme="win95"] [data-ui="context-menu"] button:hover:not(:disabled),
+[data-theme="win95"] [data-ui="context-menu"] button:focus-visible,
+[data-theme="win95"] [data-ui="start-item"]:hover,
+[data-theme="win95"] [data-ui="start-item"]:focus-visible {
+  background: var(--title-active);
+  color: var(--light);
+  outline: none;
+}
+
+[data-theme="win95"] [data-ui="start-banner"] {
+  background: linear-gradient(to top, var(--title-active), #1084d0);
+  color: var(--face);
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 700;
+}
+
+[data-theme="win95"] [data-ui="start-separator"] {
+  height: 0;
+  border: 0;
+  margin: 3px 2px;
+  border-top: 1px solid var(--shadow);
+  border-bottom: 1px solid var(--light);
+}
+
+[data-theme="win95"] [data-ui="start-button"] {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 6px 0 4px;
+  font-family: var(--font-display);
+  font-weight: 700;
+}
+
+[data-theme="win95"] [data-ui="taskbar-button"] {
+  height: 24px;
+  width: 160px;
+  padding: 0 6px;
+  justify-content: flex-start;
+}
+
+[data-theme="win95"] [data-shell="windows"] > [data-region="taskbar"] {
+  background: var(--face);
+  box-shadow:
+    inset 0 1px var(--face),
+    inset 0 2px var(--light);
+}
+
+[data-theme="win95"] [data-ui="tray"] {
+  height: 24px;
+  box-shadow:
+    inset 1px 1px var(--shadow),
+    inset -1px -1px var(--light);
+}
+
+[data-theme="win95"] [data-ui="tray-button"] {
+  width: 22px;
+  height: 20px;
+  padding: 2px;
+  box-shadow: none;
+  background: none;
+}
+
+[data-theme="win95"] [data-ui="dialog"] {
+  padding: 3px;
+  border: 0;
+  border-radius: 0;
+  background: var(--face);
+  color: var(--dark);
+  box-shadow: var(--bevel-out);
+}
+
+[data-theme="win95"] [data-ui="dialog-title"] {
+  margin: -3px -3px 8px;
+  padding: 3px 6px;
+  background: var(--title-active);
+  color: var(--light);
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+[data-theme="win95"] [data-ui="toast"] {
+  border: 1px solid var(--dark);
+  border-radius: 0;
+  background: #ffffe1;
+  color: var(--dark);
+  box-shadow: 2px 2px 0 var(--shadow);
+}
+
+/* Scrollbars of the era */
+[data-theme="win95"] ::-webkit-scrollbar {
+  width: 16px;
+  height: 16px;
+  background: repeating-conic-gradient(var(--light) 0 25%, var(--face) 0 50%) 0 0 / 2px 2px;
+}
+
+[data-theme="win95"] ::-webkit-scrollbar-thumb {
+  background: var(--face);
+  box-shadow: var(--bevel-out);
+}
+
+[data-theme="win95"] ::-webkit-scrollbar-button:single-button {
+  display: block;
+  height: 16px;
+  width: 16px;
+  background: var(--face);
+  box-shadow: var(--bevel-out);
+}
+
+/* Desktop icon selected (kept last: most specific rules) */
+[data-theme="win95"] [data-ui="desktop-icon"]:focus-visible span,
+[data-theme="win95"] [data-ui="desktop-icon"]:active span {
+  background: var(--title-active);
+  outline: 1px dotted var(--light);
+  outline-offset: 0;
+}
+
+[data-theme="win95"] [data-ui="desktop-icon"]:focus-visible {
+  outline: none;
+}

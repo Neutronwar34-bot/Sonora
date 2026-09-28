@@ -1,0 +1,46 @@
+import type { ThemeManifest } from "../types";
+
+export default {
+  id: "win95",
+  name: { es: "Win95", en: "Win95" },
+  tagline: {
+    es: "Un escritorio de los 90: ventanas con biseles, barra de tareas y menú Inicio que funcionan de verdad.",
+    en: "A 90s desktop: bevelled windows, a taskbar and a Start menu that really work.",
+  },
+  shell: "windows",
+  shellOptions: { chrome: "classic" },
+  colorScheme: "light",
+  rowHeight: 36,
+  motion: "none",
+  effects: "none",
+  wantsLevels: false,
+  wantsPalette: false,
+  components: () => import("./components"),
+  preview: { bg: "#008080", fg: "#000000", accent: "#000080" },
+  voice: {
+    es: {
+      "home.emptyTitle": "Esta carpeta está vacía.",
+      "home.emptyMessage": "Busca música para empezar.",
+      "errors.loadTitle": "No se puede encontrar el servidor.",
+      "errors.loadMessage": "Comprueba la conexión. Tus descargas siguen disponibles.",
+      "errors.searchTitle": "No se puede encontrar el servidor.",
+      "errors.searchMessage": "Comprueba la conexión. Tus descargas siguen disponibles.",
+      "queue.emptyTitle": "No hay elementos.",
+      "queue.emptyMessage": "Añade canciones a la cola.",
+      "liked.emptyTitle": "Esta carpeta está vacía.",
+      "liked.emptyMessage": "Marca canciones con el corazón.",
+    },
+    en: {
+      "home.emptyTitle": "This folder is empty.",
+      "home.emptyMessage": "Search for music to get started.",
+      "errors.loadTitle": "Cannot find the server.",
+      "errors.loadMessage": "Check your connection. Your downloads are still available.",
+      "errors.searchTitle": "Cannot find the server.",
+      "errors.searchMessage": "Check your connection. Your downloads are still available.",
+      "queue.emptyTitle": "There are no items.",
+      "queue.emptyMessage": "Add songs to the queue.",
+      "liked.emptyTitle": "This folder is empty.",
+      "liked.emptyMessage": "Heart some songs.",
+    },
+  },
+} satisfies ThemeManifest;
