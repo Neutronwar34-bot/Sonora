@@ -7,6 +7,7 @@ pub mod oauth;
 pub mod provider;
 pub mod spotify;
 pub mod spotify_public;
+pub mod youtube_api;
 pub mod ytm_provider;
 
 /// Errors produced by this crate.

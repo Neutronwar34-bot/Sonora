@@ -279,6 +279,12 @@ pub struct AccountSettings {
     /// Spotify account name while connected.
     #[serde(default)]
     pub spotify_user: Option<String>,
+    /// OAuth client of the user's own Google Cloud project (desktop app).
+    #[serde(default)]
+    pub youtube_client_id: String,
+    /// The YouTube Data API is connected (tokens in the keychain).
+    #[serde(default)]
+    pub youtube_connected: bool,
 }
 
 impl Default for AccountSettings {
@@ -291,6 +297,8 @@ impl Default for AccountSettings {
             ytm_user: None,
             spotify_client_id: String::new(),
             spotify_user: None,
+            youtube_client_id: String::new(),
+            youtube_connected: false,
         }
     }
 }

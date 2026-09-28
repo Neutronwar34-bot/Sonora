@@ -110,10 +110,14 @@ pub async fn sign_in(app: &AppHandle) -> Result<String, String> {
         .await
         .map_err(explain)?;
     let http = reqwest::Client::new();
+    let client = oauth::Client {
+        token_url: spotify::TOKEN_URL,
+        id: &client_id,
+        secret: None,
+    };
     let tokens = oauth::exchange_code(
         &http,
-        spotify::TOKEN_URL,
-        &client_id,
+        client,
         &code,
         &pkce.verifier,
         &spotify::redirect_uri(),

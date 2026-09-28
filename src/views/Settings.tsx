@@ -936,6 +936,83 @@ function Spotify(p: { s: Settings }) {
   );
 }
 
+function YouTubeApi(p: { s: Settings }) {
+  const [busy, setBusy] = createSignal(false);
+  const [clientId, setClientId] = createSignal(p.s.accounts.youtube_client_id ?? "");
+  const [secret, setSecret] = createSignal("");
+  const run = async (step: () => Promise<unknown>) => {
+    setBusy(true);
+    try {
+      await step();
+    } catch (e) {
+      const detail = (e as { message?: string })?.message;
+      showToast(detail ? `${t("youtubeApi.failed")} (${detail})` : t("youtubeApi.failed"), "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Show
+      when={p.s.accounts.youtube_connected}
+      fallback={
+        <div data-ui="account-form">
+          <ol data-ui="setting-hint">
+            <li>{t("youtubeApi.step1")}</li>
+            <li>{t("youtubeApi.step2")}</li>
+            <li>{t("youtubeApi.step3")}</li>
+          </ol>
+          <p data-ui="setting-hint">{t("youtubeApi.quota")}</p>
+          <input
+            data-ui="input"
+            type="text"
+            spellcheck={false}
+            autocomplete="off"
+            aria-label={t("youtubeApi.clientId")}
+            placeholder={t("youtubeApi.clientId")}
+            value={clientId()}
+            onInput={(e) => setClientId(e.currentTarget.value)}
+          />
+          <input
+            data-ui="input"
+            type="password"
+            autocomplete="off"
+            aria-label={t("youtubeApi.secret")}
+            placeholder={t("youtubeApi.secret")}
+            value={secret()}
+            onInput={(e) => setSecret(e.currentTarget.value)}
+          />
+          <Dynamic
+            component={slot("Button")}
+            variant="primary"
+            disabled={busy() || !clientId().trim() || !secret().trim()}
+            onClick={() =>
+              void run(async () => {
+                await ipc.youtubeApiSignIn(clientId(), secret());
+                setSecret("");
+                showToast(t("youtubeApi.connected"), "success");
+              })
+            }
+          >
+            {busy() ? t("spotify.waiting") : t("accounts.connect")}
+          </Dynamic>
+        </div>
+      }
+    >
+      <div data-ui="account-form">
+        <p data-ui="setting-hint">{t("youtubeApi.connected")}</p>
+        <Dynamic
+          component={slot("Button")}
+          variant="ghost"
+          disabled={busy()}
+          onClick={() => void run(() => ipc.youtubeApiSignOut())}
+        >
+          {t("youtubeApi.signOut")}
+        </Dynamic>
+      </div>
+    </Show>
+  );
+}
+
 function LastFm(p: { s: Settings; pending: number; onChange: () => void }) {
   const [key, setKey] = createSignal(p.s.accounts.lastfm_api_key);
   const [secret, setSecret] = createSignal("");
@@ -1116,6 +1193,9 @@ function Accounts(p: { s: Settings }) {
       </Row>
       <Row label="Spotify" hint={t("spotify.hint")}>
         <Spotify s={p.s} />
+      </Row>
+      <Row label="YouTube Data API" hint={t("youtubeApi.hint")}>
+        <YouTubeApi s={p.s} />
       </Row>
       <Row label="Last.fm">
         <LastFm s={p.s} pending={status()?.lastfm.pending ?? 0} onChange={refresh} />

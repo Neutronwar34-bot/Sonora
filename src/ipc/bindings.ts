@@ -196,6 +196,9 @@ export const commands = {
 	/**  Connects Spotify in the browser (OAuth PKCE). Returns the account name. */
 	spotifySignIn: () => typedError<string, AppError>(__TAURI_INVOKE("spotify_sign_in")),
 	spotifySignOut: () => typedError<null, AppError>(__TAURI_INVOKE("spotify_sign_out")),
+	/**  Connects the YouTube Data API with the user's own OAuth client. */
+	youtubeApiSignIn: (clientId: string, clientSecret: string) => typedError<null, AppError>(__TAURI_INVOKE("youtube_api_sign_in", { clientId, clientSecret })),
+	youtubeApiSignOut: () => typedError<null, AppError>(__TAURI_INVOKE("youtube_api_sign_out")),
 	/**  Imports likes and library playlists now. */
 	ytmSyncLibrary: () => typedError<YtmSyncReport, AppError>(__TAURI_INVOKE("ytm_sync_library")),
 	/**  Recent searches starting with `prefix`, newest first. */
@@ -308,6 +311,10 @@ export type AccountSettings = {
 	spotify_client_id?: string,
 	/**  Spotify account name while connected. */
 	spotify_user?: string | null,
+	/**  OAuth client of the user's own Google Cloud project (desktop app). */
+	youtube_client_id?: string,
+	/**  The YouTube Data API is connected (tokens in the keychain). */
+	youtube_connected?: boolean,
 };
 
 export type Album = {

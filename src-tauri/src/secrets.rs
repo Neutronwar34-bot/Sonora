@@ -19,6 +19,9 @@ pub const LISTENBRAINZ_TOKEN: &str = "listenbrainz.token";
 pub const YTM_COOKIE: &str = "ytm.cookie";
 /// Spotify OAuth tokens (JSON).
 pub const SPOTIFY_TOKENS: &str = "spotify.tokens";
+/// YouTube Data API OAuth tokens (JSON) and the client secret of the user's project.
+pub const YOUTUBE_TOKENS: &str = "youtube.tokens";
+pub const YOUTUBE_CLIENT_SECRET: &str = "youtube.client_secret";
 
 fn entry(name: &str) -> keyring::Result<keyring::Entry> {
     keyring::Entry::new(SERVICE, name)

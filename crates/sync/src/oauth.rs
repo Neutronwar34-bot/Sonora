@@ -117,47 +117,55 @@ async fn post_form(
 }
 
 /// Trades the authorization code for tokens.
+/// The app's credentials at a token endpoint. Google wants the secret even
+/// for desktop apps (where it is not really secret); Spotify with PKCE does not.
+#[derive(Debug, Clone, Copy)]
+pub struct Client<'a> {
+    pub token_url: &'a str,
+    pub id: &'a str,
+    pub secret: Option<&'a str>,
+}
+
+impl<'a> Client<'a> {
+    fn form<'b>(&self, mut form: Vec<(&'b str, &'b str)>) -> Vec<(&'b str, &'b str)>
+    where
+        'a: 'b,
+    {
+        form.push(("client_id", self.id));
+        if let Some(secret) = self.secret {
+            form.push(("client_secret", secret));
+        }
+        form
+    }
+}
+
 pub async fn exchange_code(
     http: &reqwest::Client,
-    token_url: &str,
-    client_id: &str,
+    client: Client<'_>,
     code: &str,
     verifier: &str,
     redirect_uri: &str,
 ) -> ProviderResult<Tokens> {
-    post_form(
-        http,
-        token_url,
-        &[
-            ("grant_type", "authorization_code"),
-            ("code", code),
-            ("redirect_uri", redirect_uri),
-            ("client_id", client_id),
-            ("code_verifier", verifier),
-        ],
-        None,
-    )
-    .await
+    let form = client.form(vec![
+        ("grant_type", "authorization_code"),
+        ("code", code),
+        ("redirect_uri", redirect_uri),
+        ("code_verifier", verifier),
+    ]);
+    post_form(http, client.token_url, &form, None).await
 }
 
 /// Gets a new access token with the refresh token.
 pub async fn refresh(
     http: &reqwest::Client,
-    token_url: &str,
-    client_id: &str,
+    client: Client<'_>,
     refresh_token: &str,
 ) -> ProviderResult<Tokens> {
-    post_form(
-        http,
-        token_url,
-        &[
-            ("grant_type", "refresh_token"),
-            ("refresh_token", refresh_token),
-            ("client_id", client_id),
-        ],
-        Some(refresh_token),
-    )
-    .await
+    let form = client.form(vec![
+        ("grant_type", "refresh_token"),
+        ("refresh_token", refresh_token),
+    ]);
+    post_form(http, client.token_url, &form, Some(refresh_token)).await
 }
 
 /// Page shown in the browser once the code arrived.

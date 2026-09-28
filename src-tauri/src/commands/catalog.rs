@@ -187,6 +187,27 @@ pub async fn spotify_sign_out(app: tauri::AppHandle) -> AppResult<()> {
         .map_err(AppError::internal)
 }
 
+/// Connects the YouTube Data API with the user's own OAuth client.
+#[tauri::command]
+#[specta::specta]
+pub async fn youtube_api_sign_in(
+    app: tauri::AppHandle,
+    client_id: String,
+    client_secret: String,
+) -> AppResult<()> {
+    crate::youtube_account::sign_in(&app, client_id, client_secret)
+        .await
+        .map_err(|e| AppError::new(ErrorCode::Network, e))
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn youtube_api_sign_out(app: tauri::AppHandle) -> AppResult<()> {
+    crate::youtube_account::sign_out(&app)
+        .await
+        .map_err(AppError::internal)
+}
+
 /// Imports likes and library playlists now.
 #[tauri::command]
 #[specta::specta]

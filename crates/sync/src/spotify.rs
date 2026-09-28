@@ -267,7 +267,12 @@ impl SpotifyProvider {
             .refresh_token
             .clone()
             .ok_or(ProviderError::NotSignedIn)?;
-        let fresh = oauth::refresh(&self.http, TOKEN_URL, &self.client_id, &refresh_token).await?;
+        let client = oauth::Client {
+            token_url: TOKEN_URL,
+            id: &self.client_id,
+            secret: None,
+        };
+        let fresh = oauth::refresh(&self.http, client, &refresh_token).await?;
         (self.on_tokens)(&fresh);
         let access = fresh.access_token.clone();
         *self

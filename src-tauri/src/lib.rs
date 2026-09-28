@@ -17,6 +17,7 @@ mod secrets;
 mod shortcuts;
 mod spotify_account;
 mod state;
+mod youtube_account;
 mod ytm_account;
 
 use sonora_common::paths::AppPaths;

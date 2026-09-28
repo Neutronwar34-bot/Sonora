@@ -198,6 +198,9 @@ export const ipc = {
   ytmSyncLibrary: () => call(commands.ytmSyncLibrary()),
   spotifySignIn: () => call(commands.spotifySignIn()),
   spotifySignOut: () => call(commands.spotifySignOut()),
+  youtubeApiSignIn: (clientId: string, clientSecret: string) =>
+    call(commands.youtubeApiSignIn(clientId, clientSecret)),
+  youtubeApiSignOut: () => call(commands.youtubeApiSignOut()),
   searchHistoryList: (prefix: string, limit: number) =>
     call(commands.searchHistoryList(prefix, limit)),
   searchHistoryRemove: (query: string) => call(commands.searchHistoryRemove(query)),

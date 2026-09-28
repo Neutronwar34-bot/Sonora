@@ -130,6 +130,21 @@ const es = {
   "spotify.waiting": "Esperando al navegador…",
   "spotify.failed": "No se pudo conectar con Spotify",
   "spotify.signOut": "Desconectar Spotify",
+  "youtubeApi.hint":
+    "Opcional: la API oficial de YouTube, para exportar playlists sin usar tu sesión de YouTube Music. Gratis, con un límite diario.",
+  "youtubeApi.step1":
+    "En console.cloud.google.com crea un proyecto y activa «YouTube Data API v3».",
+  "youtubeApi.step2":
+    "En «Pantalla de consentimiento de OAuth» elige Externo y añade tu cuenta como usuario de prueba.",
+  "youtubeApi.step3":
+    "Crea unas credenciales «ID de cliente de OAuth» de tipo «App de escritorio» y copia aquí el ID y el secreto.",
+  "youtubeApi.quota":
+    "La cuota gratuita (10 000 unidades al día) da para unas 195 canciones exportadas al día; Sonora la vigila y retoma al día siguiente. Buscar no gasta cuota.",
+  "youtubeApi.clientId": "ID de cliente de OAuth",
+  "youtubeApi.secret": "Secreto del cliente",
+  "youtubeApi.connected": "API de YouTube conectada",
+  "youtubeApi.failed": "No se pudo conectar la API de YouTube",
+  "youtubeApi.signOut": "Desconectar la API de YouTube",
   "common.retry": "Reintentar",
   "term.prompt": "Línea de comandos",
   "term.help": "órdenes: {commands}",

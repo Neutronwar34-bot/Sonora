@@ -131,6 +131,21 @@ const en: Messages = {
   "spotify.waiting": "Waiting for the browser…",
   "spotify.failed": "Could not connect to Spotify",
   "spotify.signOut": "Disconnect Spotify",
+  "youtubeApi.hint":
+    "Optional: the official YouTube API, to export playlists without your YouTube Music session. Free, with a daily limit.",
+  "youtubeApi.step1":
+    'At console.cloud.google.com create a project and enable "YouTube Data API v3".',
+  "youtubeApi.step2":
+    'In "OAuth consent screen" choose External and add your account as a test user.',
+  "youtubeApi.step3":
+    'Create "OAuth client ID" credentials of type "Desktop app" and paste the ID and secret here.',
+  "youtubeApi.quota":
+    "The free quota (10,000 units a day) covers about 195 exported songs a day; Sonora tracks it and resumes the next day. Searching costs nothing.",
+  "youtubeApi.clientId": "OAuth client ID",
+  "youtubeApi.secret": "Client secret",
+  "youtubeApi.connected": "YouTube API connected",
+  "youtubeApi.failed": "Could not connect the YouTube API",
+  "youtubeApi.signOut": "Disconnect the YouTube API",
   "common.retry": "Retry",
   "term.prompt": "Command line",
   "term.help": "commands: {commands}",
