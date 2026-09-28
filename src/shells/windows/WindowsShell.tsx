@@ -19,6 +19,7 @@ import { Dynamic } from "solid-js/web";
 import { type MessageKey, t } from "../../i18n";
 import { ipc } from "../../ipc";
 import { NAV_ITEMS } from "../../routes";
+import { paletteColors } from "../../stores/palette";
 import { player, playerActions } from "../../stores/player";
 import { settings } from "../../stores/settings";
 import {
@@ -402,6 +403,8 @@ export default function WindowsShell(props: ShellProps) {
         <Dynamic
           component={slot("DesktopBackdrop")}
           slowed={(settings.value?.playback.speed ?? 1) < 1}
+          coverUrl={player.value?.current?.track.thumbnail?.url ?? null}
+          colors={paletteColors()}
         />
         <ul data-ui="desktop-icons" aria-label={t("win.desktop")}>
           <For each={desktopIcons}>

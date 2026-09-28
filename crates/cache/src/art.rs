@@ -82,6 +82,36 @@ pub fn duotone(bytes: &[u8], px: u32, dark: [u8; 3], light: [u8; 3]) -> Result<V
     Ok(buf)
 }
 
+/// Size of an aurora blob.
+pub const BLOB_PX: u32 = 128;
+
+/// An aurora blob (Aurora theme): `color` fading out radially with a
+/// Gaussian profile, fully transparent at the edges. PNG with alpha; scaled
+/// up by the page, never blurred live.
+pub fn blob(color: [u8; 3]) -> Result<Vec<u8>> {
+    let px = BLOB_PX;
+    let c = (px as f32 - 1.0) / 2.0;
+    let sigma = px as f32 * 0.2;
+    let mut img = image::RgbaImage::new(px, px);
+    for (x, y, p) in img.enumerate_pixels_mut() {
+        let (dx, dy) = (x as f32 - c, y as f32 - c);
+        let d2 = dx * dx + dy * dy;
+        let a = (-d2 / (2.0 * sigma * sigma)).exp();
+        // Fade the last ring to zero so no square edge shows when scaled up.
+        let edge = (1.0 - (d2.sqrt() / c)).clamp(0.0, 1.0).min(0.25) / 0.25;
+        *p = image::Rgba([
+            color[0],
+            color[1],
+            color[2],
+            (a * edge * 255.0).round() as u8,
+        ]);
+    }
+    let mut buf = Vec::new();
+    img.write_to(&mut Cursor::new(&mut buf), ImageFormat::Png)
+        .map_err(|e| Error::Invalid(format!("png encode: {e}")))?;
+    Ok(buf)
+}
+
 /// Characters from empty to full, for light text on a dark screen.
 const ASCII_RAMP: &[u8] = b" .:-=+*#%@";
 
@@ -425,5 +455,17 @@ mod tests {
         assert!(lines.iter().all(|l| l.len() == 16));
         assert!(lines[4].starts_with(' '), "dark → blank: {:?}", lines[4]);
         assert!(lines[4].ends_with('@'), "bright → dense: {:?}", lines[4]);
+    }
+
+    #[test]
+    fn blob_is_opaque_in_the_middle_and_clear_at_the_edges() {
+        let png = blob([0xff, 0x3e, 0xa5]).unwrap();
+        let img = image::load_from_memory(&png).unwrap().to_rgba8();
+        assert_eq!(img.dimensions(), (BLOB_PX, BLOB_PX));
+        let centre = img.get_pixel(64, 64);
+        assert_eq!(&centre.0[..3], &[0xff, 0x3e, 0xa5]);
+        assert!(centre.0[3] > 240, "{centre:?}");
+        assert_eq!(img.get_pixel(0, 0).0[3], 0);
+        assert_eq!(img.get_pixel(127, 64).0[3], 0);
     }
 }

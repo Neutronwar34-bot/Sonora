@@ -40,6 +40,11 @@ export function asciiUrl(url: string, cols: number): string | undefined {
   return `${BASE}art/ascii/${encodeUrl(url)}?w=${Math.round(cols)}`;
 }
 
+/** Aurora blob of one color (hex without "#"), made in Rust. */
+export function blobUrl(hex: string): string {
+  return `${BASE}art/blob/${hex.replace("#", "")}`;
+}
+
 /** Two-color version of a thumbnail (`dark` → `light`, hex without `#`),
  *  processed in Rust. Local covers are returned as they are. */
 export function duotoneUrl(

@@ -253,6 +253,19 @@ impl ImageCache {
         Ok((out, "image/png"))
     }
 
+    /// Aurora blob of one color (`rrggbb`), cached by color.
+    pub async fn blob(&self, color: [u8; 3]) -> Result<(Vec<u8>, &'static str)> {
+        let stem = format!("blob_{:02x}{:02x}{:02x}", color[0], color[1], color[2]);
+        if let Some(hit) = self.read_cached(&stem) {
+            return Ok(hit);
+        }
+        let out = tokio::task::spawn_blocking(move || crate::art::blob(color))
+            .await
+            .map_err(|e| Error::Invalid(e.to_string()))??;
+        self.write(&stem, "png", &out);
+        Ok((out, "image/png"))
+    }
+
     /// Two-color version (`dark` → `light`) at `px`, for themes like Punk Zine.
     pub async fn duotone(
         &self,

@@ -1,0 +1,62 @@
+/* Plus Jakarta Sans (OFL-1.1, via Fontsource, Latin subset). */
+@font-face {
+  font-family: "Plus Jakarta Sans";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400;
+  src: url("./fonts/plus-jakarta-sans-latin-400-normal.woff2") format("woff2");
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304,
+    U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Plus Jakarta Sans";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 500;
+  src: url("./fonts/plus-jakarta-sans-latin-500-normal.woff2") format("woff2");
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304,
+    U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Plus Jakarta Sans";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 700;
+  src: url("./fonts/plus-jakarta-sans-latin-700-normal.woff2") format("woff2");
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304,
+    U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+[data-theme="aurora"] {
+  color-scheme: dark;
+  --bg: #0a0c14;
+  --bg-elevated: #151827;
+  --bg-sunken: #070810;
+  --fg: #f5f7ff;
+  --fg-muted: rgb(245 247 255 / 0.66);
+  --fg-subtle: #8a90a8;
+  /* Replaced by the cover's colors while something plays. */
+  --accent: #7c8cff;
+  --accent-fg: #0a0c14;
+  --danger: #ff8080;
+  --success: #6fe3a8;
+  --border: rgb(255 255 255 / 0.14);
+  --focus-ring: #9aa6ff;
+  --font-display: "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-body: "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-mono: ui-monospace, monospace;
+  --radius-sm: 14px;
+  --radius-md: 20px;
+  --radius-lg: 20px;
+  --space-unit: 4px;
+  --row-height: 56px;
+  --duration-fast: 160ms;
+  --duration-base: 240ms;
+  --easing: cubic-bezier(0.2, 0, 0, 1);
+  --glass: rgb(255 255 255 / 0.08);
+  --glass-edge: rgb(255 255 255 / 0.14);
+  --glass-solid: rgb(10 12 20 / 0.78);
+}

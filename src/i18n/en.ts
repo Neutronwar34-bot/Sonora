@@ -225,6 +225,9 @@ const en: Messages = {
   "win.importPlaylist": "Import playlist…",
   "win.resetLayout": "Arrange windows",
   "vapor.mode": "Vapor mode (slower and lower)",
+  "settings.reducedEffects": "Reduced effects",
+  "settings.reducedEffectsHint":
+    "No blur or animated backgrounds (turns on by itself on low battery).",
   "common.retry": "Retry",
   "term.prompt": "Command line",
   "term.help": "commands: {commands}",

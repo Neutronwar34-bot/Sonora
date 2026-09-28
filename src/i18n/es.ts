@@ -225,6 +225,9 @@ const es = {
   "win.importPlaylist": "Importar playlist…",
   "win.resetLayout": "Reorganizar ventanas",
   "vapor.mode": "Modo vapor (más lento y grave)",
+  "settings.reducedEffects": "Efectos reducidos",
+  "settings.reducedEffectsHint":
+    "Sin desenfoques ni fondos animados (se activa sola con poca batería).",
   "common.retry": "Reintentar",
   "term.prompt": "Línea de comandos",
   "term.help": "órdenes: {commands}",

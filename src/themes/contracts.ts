@@ -158,9 +158,10 @@ export interface SlotProps {
     progress: number;
   };
   /** Console shell: the display with time, volume and what is playing. */
-  /** Scene behind the windows of the windows shell (nothing by default).
-   *  `slowed`: playback runs below normal speed (Vaporwave's vapor mode). */
-  DesktopBackdrop: { slowed: boolean };
+  /** Scene behind the app (windows and classic shells; nothing by default).
+   *  `slowed`: playback runs below normal speed (Vaporwave's vapor mode).
+   *  `colors`: the playing cover's palette (hex without "#") for `wantsPalette` themes. */
+  DesktopBackdrop: { slowed: boolean; coverUrl: string | null; colors: string[] };
   /** Icons of the windows shell (desktop, taskbar, title bars): 16 or 32 px. */
   ShellIcon: { name: string; size: 16 | 32 };
   DeckDisplay: {

@@ -1,6 +1,10 @@
 import { type JSX, lazy, Show } from "solid-js";
+import { Dynamic } from "solid-js/web";
 import { t } from "../../i18n";
-import { activeTheme } from "../../themes/registry";
+import { paletteColors } from "../../stores/palette";
+import { player } from "../../stores/player";
+import { settings } from "../../stores/settings";
+import { activeTheme, slot } from "../../themes/registry";
 import "./classic.css";
 
 // Only the text variant (Terminal) loads these.
@@ -27,6 +31,12 @@ function variant(): "reduced" | "text" | undefined {
 export default function ClassicShell(props: ShellProps) {
   return (
     <div data-shell="classic" data-variant={variant()}>
+      <Dynamic
+        component={slot("DesktopBackdrop")}
+        slowed={(settings.value?.playback.speed ?? 1) < 1}
+        coverUrl={player.value?.current?.track.thumbnail?.url ?? null}
+        colors={paletteColors()}
+      />
       <nav data-region="nav" aria-label={t("nav.main")}>
         {props.nav}
       </nav>

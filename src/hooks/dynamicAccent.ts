@@ -5,13 +5,19 @@
 // without animating a variable on the whole tree.
 import { createEffect, on, onCleanup } from "solid-js";
 import { fetchPalette } from "../lib/images";
+import { forDarkSky, setPaletteColors } from "../stores/palette";
 import { player } from "../stores/player";
 import { activeTheme } from "../themes/registry";
 
 const VARS = ["--accent", "--focus-ring"] as const;
 
+/** Up to four cover colors as CSS variables too (`--palette-1`…). */
+const COLOR_VARS = ["--palette-1", "--palette-2", "--palette-3", "--palette-4"] as const;
+
 function clear(root: HTMLElement) {
   for (const v of VARS) root.style.removeProperty(v);
+  for (const v of COLOR_VARS) root.style.removeProperty(v);
+  setPaletteColors([]);
 }
 
 export function useDynamicAccent(root: HTMLElement = document.documentElement) {
@@ -35,6 +41,12 @@ export function useDynamicAccent(root: HTMLElement = document.documentElement) {
             return;
           }
           for (const v of VARS) root.style.setProperty(v, palette.accent);
+          const colors = palette.colors.slice(0, COLOR_VARS.length).map((c) => forDarkSky(c.hex));
+          colors.forEach((c, i) => {
+            const v = COLOR_VARS[i];
+            if (v) root.style.setProperty(v, `#${c}`);
+          });
+          setPaletteColors(colors);
         });
       },
     ),

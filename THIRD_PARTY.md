@@ -89,5 +89,6 @@ Vite, vite-plugin-solid, TypeScript, Biome, Vitest, jsdom, @solidjs/testing-libr
 | [Pixelify Sans](https://github.com/eifetx/Pixelify-Sans) (vía Fontsource) | Títulos y rótulos del tema Win95 (`src/themes/win95/fonts`); los iconos de píxeles son originales de Sonora | SIL OFL 1.1 |
 | [Dela Gothic One](https://github.com/syakuzen/DelaGothic) (vía Fontsource) | Titulares del tema Vaporwave (`src/themes/vapor/fonts`) | SIL OFL 1.1 |
 | [Zen Maru Gothic](https://github.com/googlefonts/zen-marugothic) (vía Fontsource) | Texto del tema Vaporwave; el busto, las palmeras y el delfín son SVG originales de Sonora | SIL OFL 1.1 |
+| [Plus Jakarta Sans](https://github.com/tokotype/PlusJakartaSans) (vía Fontsource) | Tipografía del tema Aurora (`src/themes/aurora/fonts`) | SIL OFL 1.1 |
 | [ebur128](https://github.com/sdroege/ebur128) | Medición de loudness EBU R128 para normalizar | MIT |
 | [opus-decoder](https://crates.io/crates/opus-decoder) (copia en `third_party/opus-decoder` con un arreglo, ver `SONORA.md`) | Decodificación Opus en Rust puro | MIT o Apache-2.0 |

@@ -176,6 +176,13 @@ function Appearance(p: { s: Settings }) {
         <span />
       </Row>
       <ThemePicker active={p.s.appearance.theme} />
+      <Row label={t("settings.reducedEffects")} hint={t("settings.reducedEffectsHint")}>
+        <Check
+          label={t("settings.reducedEffects")}
+          checked={p.s.appearance.reduced_effects}
+          onChange={(reduced_effects) => patch("appearance", { reduced_effects })}
+        />
+      </Row>
       <Show when={activeTheme()?.manifest.variants}>
         {(variants) => (
           <Row label={t("settings.themeVariant")}>

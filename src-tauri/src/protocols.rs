@@ -4,6 +4,7 @@
 //! - `sonora://localhost/img/<base64url(url)>?s=<px>`
 //! - `sonora://localhost/art/blur/<base64url(url)>`
 //! - `sonora://localhost/art/palette/<base64url(url)>` (JSON)
+//! - `sonora://localhost/art/blob/<rrggbb>` (aurora blob, PNG)
 //! - `sonora://localhost/art/ascii/<base64url(url)>?w=<cols>` (text)
 //! - `sonora://localhost/art/duotone/<base64url(url)>?s=<px>&a=<rrggbb>&b=<rrggbb>`
 //! - `sonora://localhost/cover/<file>`: custom playlist covers
@@ -91,6 +92,16 @@ pub async fn handle(
     let Some(images) = images else {
         return error(StatusCode::SERVICE_UNAVAILABLE);
     };
+    // Blobs are made from a color, not from an image URL.
+    if let ["art", "blob", hex] = segments.as_slice() {
+        let Some(color) = sonora_cache::art::parse_hex(hex) else {
+            return error(StatusCode::BAD_REQUEST);
+        };
+        return match images.blob(color).await {
+            Ok((bytes, mime)) => respond(StatusCode::OK, mime, bytes, true),
+            Err(_) => error(StatusCode::INTERNAL_SERVER_ERROR),
+        };
+    }
     let (kind, encoded) = match segments.as_slice() {
         ["img", enc] => ("img", *enc),
         ["art", variant, enc] => (*variant, *enc),

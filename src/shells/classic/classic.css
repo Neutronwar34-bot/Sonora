@@ -261,3 +261,21 @@
 [data-shell="classic"][data-variant="text"] [data-ui="boot"] p {
   margin: 0;
 }
+
+/* Scene behind the app for themes that draw one (Aurora); out of the grid. */
+[data-shell="classic"] > [data-ui="desktop-backdrop"] {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+}
+
+[data-shell="classic"] > [data-region] {
+  position: relative;
+  z-index: 1;
+}
+
+[data-shell="classic"] > [data-region="toasts"] {
+  position: fixed;
+  z-index: 3;
+}

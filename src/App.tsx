@@ -1,5 +1,5 @@
 import { Router, type RouteSectionProps } from "@solidjs/router";
-import { type Component, createEffect, lazy, on, onMount, Show } from "solid-js";
+import { type Component, createEffect, createSignal, lazy, on, onMount, Show } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import CommandPalette from "./components/CommandPalette";
 import EqualizerPanel from "./components/EqualizerPanel";
@@ -110,6 +110,28 @@ function App() {
     const offered = activeTheme()?.manifest.variants?.some((v) => v.id === variant);
     if (variant && offered) document.documentElement.dataset.scheme = variant;
     else delete document.documentElement.dataset.scheme;
+  });
+  // Reduced effects (setting, or automatic on low battery): themes drop blur and motion.
+  const [lowBattery, setLowBattery] = createSignal(false);
+  onMount(() => {
+    const nav = navigator as Navigator & {
+      getBattery?: () => Promise<{
+        level: number;
+        charging: boolean;
+        addEventListener: (type: string, f: () => void) => void;
+      }>;
+    };
+    void nav.getBattery?.().then((b) => {
+      const update = () => setLowBattery(!b.charging && b.level < 0.2);
+      update();
+      b.addEventListener("levelchange", update);
+      b.addEventListener("chargingchange", update);
+    });
+  });
+  createEffect(() => {
+    const reduced = (settings.value?.appearance.reduced_effects ?? false) || lowBattery();
+    if (reduced) document.documentElement.dataset.effects = "reduced";
+    else delete document.documentElement.dataset.effects;
   });
   // Theme voice: its phrasing overrides, for the current language.
   createEffect(() => setVoice(activeTheme()?.manifest.voice?.[locale()] ?? null));
