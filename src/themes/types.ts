@@ -34,6 +34,8 @@ export interface ThemeManifest {
   /** Color variants the user can pick (settings `theme_variant`); "auto" follows
    *  the system. Applied as `data-scheme` on <html>. */
   variants?: { id: string; name: LocalizedName }[];
+  /** Extra player features the theme turns on (`vaporMode`: a 0.80× slowed switch). */
+  features?: "vaporMode"[];
   /** Colors for the theme picker preview. */
   preview?: { bg: string; fg: string; accent: string };
 }

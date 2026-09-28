@@ -224,6 +224,7 @@ const en: Messages = {
   "win.menu.help": "Help",
   "win.importPlaylist": "Import playlist…",
   "win.resetLayout": "Arrange windows",
+  "vapor.mode": "Vapor mode (slower and lower)",
   "common.retry": "Retry",
   "term.prompt": "Command line",
   "term.help": "commands: {commands}",

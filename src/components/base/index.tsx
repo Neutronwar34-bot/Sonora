@@ -398,6 +398,10 @@ function ShellIcon(p: SlotProps["ShellIcon"]) {
   return <Icon name={name()} size={p.size === 32 ? 28 : 16} />;
 }
 
+function DesktopBackdrop(_p: SlotProps["DesktopBackdrop"]) {
+  return null;
+}
+
 function Dialog(p: SlotProps["Dialog"]) {
   let ref: HTMLDialogElement | undefined;
   createEffect(() => {
@@ -722,6 +726,7 @@ export const baseSlots: Partial<SlotComponents> = {
   Turntable,
   DeckDisplay,
   ShellIcon,
+  DesktopBackdrop,
   ContextMenu,
   Tabs,
   EmptyState,

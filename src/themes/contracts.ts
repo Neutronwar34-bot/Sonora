@@ -158,6 +158,9 @@ export interface SlotProps {
     progress: number;
   };
   /** Console shell: the display with time, volume and what is playing. */
+  /** Scene behind the windows of the windows shell (nothing by default).
+   *  `slowed`: playback runs below normal speed (Vaporwave's vapor mode). */
+  DesktopBackdrop: { slowed: boolean };
   /** Icons of the windows shell (desktop, taskbar, title bars): 16 or 32 px. */
   ShellIcon: { name: string; size: 16 | 32 };
   DeckDisplay: {
@@ -216,6 +219,7 @@ export const SLOT_NAMES = [
   "Turntable",
   "DeckDisplay",
   "ShellIcon",
+  "DesktopBackdrop",
 ] as const satisfies readonly SlotName[];
 
 // Compile-time check that SLOT_NAMES lists every slot.

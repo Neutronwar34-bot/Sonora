@@ -20,6 +20,7 @@ import { type MessageKey, t } from "../../i18n";
 import { ipc } from "../../ipc";
 import { NAV_ITEMS } from "../../routes";
 import { player, playerActions } from "../../stores/player";
+import { settings } from "../../stores/settings";
 import {
   type MenuItem,
   openContextMenu,
@@ -255,6 +256,8 @@ export default function WindowsShell(props: ShellProps) {
   const [startOpen, setStartOpen] = createSignal(false);
   const [shutdown, setShutdown] = createSignal(false);
   const chrome = () => String(activeTheme()?.manifest.shellOptions.chrome ?? "classic");
+  // `taskbar: false` (Vaporwave): minimized windows float as icons at the bottom.
+  const hasTaskbar = () => activeTheme()?.manifest.shellOptions.taskbar !== false;
 
   const section = createMemo(() => {
     const path = location.pathname;
@@ -385,13 +388,21 @@ export default function WindowsShell(props: ShellProps) {
   ];
 
   return (
-    <div data-shell="windows" data-chrome={chrome()}>
+    <div
+      data-shell="windows"
+      data-chrome={chrome()}
+      data-taskbar={hasTaskbar() ? undefined : "none"}
+    >
       <div
         data-region="desktop"
         onPointerDown={(e) => {
           if (e.target === e.currentTarget) setStartOpen(false);
         }}
       >
+        <Dynamic
+          component={slot("DesktopBackdrop")}
+          slowed={(settings.value?.playback.speed ?? 1) < 1}
+        />
         <ul data-ui="desktop-icons" aria-label={t("win.desktop")}>
           <For each={desktopIcons}>
             {(d) => (
@@ -498,7 +509,35 @@ export default function WindowsShell(props: ShellProps) {
         </div>
       </Show>
 
-      <footer data-region="taskbar">
+      <Show when={!hasTaskbar()}>
+        <div data-region="dock">
+          <button
+            type="button"
+            data-ui="start-button"
+            aria-label={t("win.start")}
+            aria-expanded={startOpen()}
+            aria-haspopup="menu"
+            onClick={() => setStartOpen((o) => !o)}
+          >
+            <ShellIcon name="start" size={32} />
+          </button>
+          <For each={taskButtons().filter((b) => wm.state.wins[b.id].minimized)}>
+            {(b) => (
+              <button
+                type="button"
+                data-ui="dock-icon"
+                aria-label={b.title}
+                title={b.title}
+                onClick={() => wm.focus(b.id)}
+              >
+                <ShellIcon name={b.icon} size={32} />
+              </button>
+            )}
+          </For>
+        </div>
+      </Show>
+
+      <footer data-region="taskbar" hidden={!hasTaskbar()}>
         <button
           type="button"
           data-ui="start-button"

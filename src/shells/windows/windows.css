@@ -232,3 +232,52 @@
   justify-content: flex-end;
   gap: 8px;
 }
+
+/* No taskbar (Vaporwave): the desktop takes the whole window and minimized
+   windows float as icons in a dock at the bottom. */
+[data-shell="windows"][data-taskbar="none"] > [data-region="desktop"] {
+  inset: 0;
+}
+
+[data-shell="windows"][data-taskbar="none"] > [data-region="taskbar"] {
+  display: none;
+}
+
+[data-shell="windows"] > [data-region="dock"] {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  transform: translateX(-50%);
+  z-index: 1000;
+}
+
+[data-shell="windows"][data-taskbar="none"] [data-ui="start-menu"] {
+  left: 50%;
+  bottom: 72px;
+  transform: translateX(-50%);
+}
+
+[data-ui="dock-icon"] {
+  display: grid;
+  place-items: center;
+  padding: 4px;
+  border: 0;
+  background: none;
+  color: inherit;
+}
+
+[data-shell="windows"] [data-ui="desktop-backdrop"] {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+}
+
+[data-shell="windows"] [data-ui="desktop-icons"] {
+  position: relative;
+  z-index: 1;
+}

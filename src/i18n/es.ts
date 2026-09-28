@@ -224,6 +224,7 @@ const es = {
   "win.menu.help": "Ayuda",
   "win.importPlaylist": "Importar playlist…",
   "win.resetLayout": "Reorganizar ventanas",
+  "vapor.mode": "Modo vapor (más lento y grave)",
   "common.retry": "Reintentar",
   "term.prompt": "Línea de comandos",
   "term.help": "órdenes: {commands}",

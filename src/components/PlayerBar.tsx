@@ -37,6 +37,30 @@ export function useSmoothPosition() {
 
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
 
+/** Speed of the "slowed" vapor mode (pitch follows, like the genre). */
+const VAPOR_SPEED = 0.8;
+
+/** Vaporwave's switch: slowed playback through the engine's resampler. */
+function VaporMode() {
+  const on = () => (settings.value?.playback.speed ?? 1) === VAPOR_SPEED;
+  const toggle = () => {
+    const playback = settings.value?.playback;
+    if (playback) void updateSettings({ playback: { ...playback, speed: on() ? 1 : VAPOR_SPEED } });
+  };
+  return (
+    <button
+      type="button"
+      data-ui="vapor-mode"
+      aria-pressed={on()}
+      aria-label={t("vapor.mode")}
+      title={t("vapor.mode")}
+      onClick={toggle}
+    >
+      <span aria-hidden="true">Ｖａｐｏｒ</span>
+    </button>
+  );
+}
+
 /** Mounted only for themes that show levels, so nobody else pays for the stream. */
 function Levels() {
   const levels = useLevels();
@@ -152,6 +176,9 @@ export default function PlayerBar() {
       </div>
 
       <div data-ui="player-right">
+        <Show when={activeTheme()?.manifest.features?.includes("vaporMode")}>
+          <VaporMode />
+        </Show>
         {/* The console shell shows levels in its deck instead. */}
         <Show
           when={activeTheme()?.manifest.wantsLevels && activeTheme()?.manifest.shell !== "console"}

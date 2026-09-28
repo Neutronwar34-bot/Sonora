@@ -53,6 +53,11 @@ export const THEMES: Record<string, ThemeModule> = {
     tokens: () => import("./win95/tokens.css?inline"),
     skin: () => import("./win95/skin.css?inline"),
   },
+  vapor: {
+    manifest: () => import("./vapor/manifest"),
+    tokens: () => import("./vapor/tokens.css?inline"),
+    skin: () => import("./vapor/skin.css?inline"),
+  },
 };
 
 export const DEFAULT_THEME = "neo";
