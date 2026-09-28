@@ -20,6 +20,7 @@ export type {
   ArtistSummary,
   BrowseLink,
   Candidate,
+  DiscordState,
   DownloadFormat,
   DownloadJob,
   DownloadProgress,
@@ -253,6 +254,7 @@ export const ipc = {
   ytmMoodPlaylists: (params: string) => call(commands.ytmMoodPlaylists(params)),
   discoveryMixes: () => call(commands.discoveryMixes()),
   discoveryNewReleases: () => call(commands.discoveryNewReleases()),
+  discordStatus: () => commands.discordStatus(),
   scrobbleStatus: () => call(commands.scrobbleStatus()),
   scrobbleLastfmBegin: (apiKey: string, apiSecret: string) =>
     call(commands.scrobbleLastfmBegin(apiKey, apiSecret)),

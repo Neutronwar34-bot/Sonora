@@ -146,3 +146,28 @@ pub async fn scrobble_disconnect(
     })
     .await
 }
+
+/// State of the Discord Rich Presence connection.
+#[derive(Debug, Clone, Copy, Serialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum DiscordState {
+    /// Disabled or without an application ID.
+    Off,
+    /// Enabled, waiting for Discord to be open.
+    Waiting,
+    Connected,
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn discord_status(app: AppHandle) -> DiscordState {
+    use sonora_integrations::discord::Status;
+    let Some(discord) = app.try_state::<Arc<crate::discord::Discord>>() else {
+        return DiscordState::Off;
+    };
+    match discord.status() {
+        Status::Off => DiscordState::Off,
+        Status::Waiting => DiscordState::Waiting,
+        Status::Connected => DiscordState::Connected,
+    }
+}

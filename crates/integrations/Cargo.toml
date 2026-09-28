@@ -7,6 +7,7 @@ rust-version.workspace = true
 
 [dependencies]
 souvlaki = "0.8"
+discord-rich-presence = "1.1"
 sonora-common.workspace = true
 thiserror.workspace = true
 tracing.workspace = true

@@ -757,6 +757,18 @@ const es = {
   "stats.wrapped.count": "{n} / {total}",
   "stats.wrapped.save": "Guardar imagen",
   "stats.wrapped.saved": "Imagen guardada",
+  "discord.hint":
+    "Muestra en tu perfil de Discord la canción que suena, con su carátula y el tiempo restante.",
+  "discord.enable": "Mostrar lo que escucho en Discord",
+  "discord.step1":
+    "Entra en discord.com/developers/applications y crea una aplicación llamada «Sonora» (es gratis).",
+  "discord.step2": "Copia el «Application ID» de la página General Information.",
+  "discord.step3": "Pégalo aquí y guarda. Discord tiene que estar abierto en este equipo.",
+  "discord.appId": "Application ID",
+  "discord.invalidId": "El Application ID son solo números (unos 18 dígitos).",
+  "discord.status.off": "Desactivado.",
+  "discord.status.waiting": "Esperando a que Discord esté abierto…",
+  "discord.status.connected": "Conectado a Discord.",
 } as const;
 
 export type MessageKey = keyof typeof es;

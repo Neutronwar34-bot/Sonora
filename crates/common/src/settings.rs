@@ -285,6 +285,12 @@ pub struct AccountSettings {
     /// The YouTube Data API is connected (tokens in the keychain).
     #[serde(default)]
     pub youtube_connected: bool,
+    /// Show what is playing in Discord (Rich Presence).
+    #[serde(default)]
+    pub discord_presence: bool,
+    /// Application ID of the user's own Discord app (not a secret).
+    #[serde(default)]
+    pub discord_app_id: String,
 }
 
 impl Default for AccountSettings {
@@ -299,6 +305,8 @@ impl Default for AccountSettings {
             spotify_user: None,
             youtube_client_id: String::new(),
             youtube_connected: false,
+            discord_presence: false,
+            discord_app_id: String::new(),
         }
     }
 }

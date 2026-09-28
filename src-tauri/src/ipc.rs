@@ -144,6 +144,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             scrobble::scrobble_lastfm_finish,
             scrobble::scrobble_listenbrainz_connect,
             scrobble::scrobble_disconnect,
+            scrobble::discord_status,
             sync::sync_providers,
             sync::sync_remote_playlists,
             sync::sync_start,

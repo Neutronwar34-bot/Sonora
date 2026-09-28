@@ -92,3 +92,5 @@ Vite, vite-plugin-solid, TypeScript, Biome, Vitest, jsdom, @solidjs/testing-libr
 | [Plus Jakarta Sans](https://github.com/tokotype/PlusJakartaSans) (vía Fontsource) | Tipografía del tema Aurora (`src/themes/aurora/fonts`) | SIL OFL 1.1 |
 | [ebur128](https://github.com/sdroege/ebur128) | Medición de loudness EBU R128 para normalizar | MIT |
 | [opus-decoder](https://crates.io/crates/opus-decoder) (copia en `third_party/opus-decoder` con un arreglo, ver `SONORA.md`) | Decodificación Opus en Rust puro | MIT o Apache-2.0 |
+| [base64](https://github.com/marshallpierce/rust-base64) | Imágenes PNG del Wrapped que envía la interfaz | MIT o Apache-2.0 |
+| [discord-rich-presence](https://github.com/vionya/discord-rich-presence) | Rich Presence de Discord por IPC local | MIT |

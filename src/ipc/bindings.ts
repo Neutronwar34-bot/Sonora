@@ -289,6 +289,7 @@ export const commands = {
 	scrobbleLastfmFinish: () => typedError<string, AppError>(__TAURI_INVOKE("scrobble_lastfm_finish")),
 	scrobbleListenbrainzConnect: (token: string) => typedError<string, AppError>(__TAURI_INVOKE("scrobble_listenbrainz_connect", { token })),
 	scrobbleDisconnect: (service: ScrobbleService) => typedError<null, AppError>(__TAURI_INVOKE("scrobble_disconnect", { service })),
+	discordStatus: () => __TAURI_INVOKE<DiscordState>("discord_status"),
 	/**  Which services can be used, and how. */
 	syncProviders: () => __TAURI_INVOKE<ProviderStatus[]>("sync_providers"),
 	/**  The user's playlists on a service. */
@@ -347,6 +348,10 @@ export type AccountSettings = {
 	youtube_client_id?: string,
 	/**  The YouTube Data API is connected (tokens in the keychain). */
 	youtube_connected?: boolean,
+	/**  Show what is playing in Discord (Rich Presence). */
+	discord_presence?: boolean,
+	/**  Application ID of the user's own Discord app (not a secret). */
+	discord_app_id?: string,
 };
 
 export type Album = {
@@ -474,6 +479,13 @@ export type Diagnostics = {
 	routes: RouteStats[],
 	tools: ToolsStatus,
 };
+
+/**  State of the Discord Rich Presence connection. */
+export type DiscordState = 
+/**  Disabled or without an application ID. */
+"off" | 
+/**  Enabled, waiting for Discord to be open. */
+"waiting" | "connected";
 
 export type DownloadFormat = "m4a" | "opus" | "mp3";
 

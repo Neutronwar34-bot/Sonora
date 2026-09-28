@@ -5,6 +5,7 @@ import { Dynamic } from "solid-js/web";
 import { DEFAULT_SHORTCUTS, type ShortcutAction } from "../hooks/shortcuts";
 import { type LanguagePref, locale, type MessageKey, t } from "../i18n";
 import {
+  type DiscordState,
   type DownloadFormat,
   ipc,
   type Settings,
@@ -1183,6 +1184,59 @@ function ListenBrainz(p: { s: Settings; pending: number; onChange: () => void })
   );
 }
 
+const DISCORD_ID = /^\d{15,21}$/;
+
+function Discord(p: { s: Settings }) {
+  const [appId, setAppId] = createSignal(p.s.accounts.discord_app_id ?? "");
+  const [status, setStatus] = createSignal<DiscordState>("off");
+  const poll = () =>
+    void ipc
+      .discordStatus()
+      .then(setStatus)
+      .catch(() => setStatus("off"));
+  onMount(poll);
+  // The connection changes when Discord opens or closes: check every few seconds.
+  const timer = setInterval(poll, 4000);
+  onCleanup(() => clearInterval(timer));
+  const valid = () => DISCORD_ID.test(appId().trim());
+  const saved = () => (p.s.accounts.discord_app_id ?? "") === appId().trim();
+  return (
+    <div data-ui="account-form">
+      <ol data-ui="setting-hint">
+        <li>{t("discord.step1")}</li>
+        <li>{t("discord.step2")}</li>
+        <li>{t("discord.step3")}</li>
+      </ol>
+      <input
+        data-ui="input"
+        type="text"
+        inputMode="numeric"
+        spellcheck={false}
+        autocomplete="off"
+        aria-label={t("discord.appId")}
+        placeholder={t("discord.appId")}
+        value={appId()}
+        onInput={(e) => setAppId(e.currentTarget.value)}
+      />
+      <Dynamic
+        component={slot("Button")}
+        disabled={saved() || (appId().trim() !== "" && !valid())}
+        onClick={() => patch("accounts", { discord_app_id: appId().trim() })}
+      >
+        {t("common.save")}
+      </Dynamic>
+      <Show when={appId().trim() !== "" && !valid()}>
+        <p data-ui="setting-hint" role="alert">
+          {t("discord.invalidId")}
+        </p>
+      </Show>
+      <p data-ui="setting-hint" role="status">
+        {t(`discord.status.${status()}`)}
+      </p>
+    </div>
+  );
+}
+
 function Accounts(p: { s: Settings }) {
   const [status, { refetch }] = createResource(() => ipc.scrobbleStatus().catch(() => null));
   const refresh = () => void refetch();
@@ -1209,6 +1263,16 @@ function Accounts(p: { s: Settings }) {
       </Row>
       <Row label="ListenBrainz">
         <ListenBrainz s={p.s} pending={status()?.listenbrainz.pending ?? 0} onChange={refresh} />
+      </Row>
+      <Row label={t("discord.enable")} hint={t("discord.hint")}>
+        <Check
+          label={t("discord.enable")}
+          checked={p.s.accounts.discord_presence ?? false}
+          onChange={(discord_presence) => patch("accounts", { discord_presence })}
+        />
+      </Row>
+      <Row label="Discord">
+        <Discord s={p.s} />
       </Row>
     </Group>
   );

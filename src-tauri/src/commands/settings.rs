@@ -54,6 +54,9 @@ pub async fn settings_set(
     {
         local.request_scan();
     }
+    if changed.contains(&"accounts") {
+        crate::discord::apply(&app);
+    }
     if changed.contains(&"shortcuts") {
         crate::shortcuts::apply(&app, &settings.shortcuts);
     }

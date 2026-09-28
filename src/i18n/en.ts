@@ -752,6 +752,18 @@ const en: Messages = {
   "stats.wrapped.count": "{n} / {total}",
   "stats.wrapped.save": "Save image",
   "stats.wrapped.saved": "Image saved",
+  "discord.hint":
+    "Shows the song playing on your Discord profile, with its cover and the time left.",
+  "discord.enable": "Show what I listen to on Discord",
+  "discord.step1":
+    "Go to discord.com/developers/applications and create an application named “Sonora” (it is free).",
+  "discord.step2": "Copy the “Application ID” from the General Information page.",
+  "discord.step3": "Paste it here and save. Discord has to be open on this computer.",
+  "discord.appId": "Application ID",
+  "discord.invalidId": "The Application ID is digits only (about 18).",
+  "discord.status.off": "Off.",
+  "discord.status.waiting": "Waiting for Discord to be open…",
+  "discord.status.connected": "Connected to Discord.",
 };
 
 export default en;

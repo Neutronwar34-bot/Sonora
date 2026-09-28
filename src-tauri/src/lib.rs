@@ -1,5 +1,6 @@
 mod catalog;
 mod commands;
+mod discord;
 mod discovery;
 mod downloads;
 mod error;
@@ -156,6 +157,7 @@ pub fn run() {
             }
             open_database(app.handle().clone(), db_path);
             media::start(app.handle());
+            discord::start(app.handle());
             discovery::start(app.handle().clone());
             ytm_account::start(app.handle().clone());
             sync_jobs::start_background(app.handle().clone());
