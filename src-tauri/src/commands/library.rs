@@ -129,6 +129,22 @@ pub async fn lib_recent_plays(
     read(&state, move |c| likes::recent_plays(c, offset, limit)).await
 }
 
+/// Listening statistics for `[from, to)` (Unix seconds); `offset_min` is the
+/// local time zone in minutes east of UTC, for hours and days.
+#[tauri::command]
+#[specta::specta]
+pub async fn stats_summary(
+    state: State<'_, AppState>,
+    from: i64,
+    to: i64,
+    offset_min: i32,
+) -> AppResult<sonora_library::stats::Summary> {
+    read(&state, move |c| {
+        sonora_library::stats::summary(c, from, to, offset_min)
+    })
+    .await
+}
+
 // --- Saved albums and followed artists -------------------------------------
 
 /// Saves or un-saves an album in the library.

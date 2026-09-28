@@ -82,6 +82,16 @@ export const commands = {
 	/**  Rows `offset..offset + limit` of the filtered library (for virtualized lists). */
 	libTracksRange: (filter: TrackFilter, sort: TrackSort, offset: number, limit: number) => typedError<Track[], AppError>(__TAURI_INVOKE("lib_tracks_range", { filter, sort, offset, limit })),
 	libRecentPlays: (offset: number, limit: number) => typedError<PlayEntry[], AppError>(__TAURI_INVOKE("lib_recent_plays", { offset, limit })),
+	/**
+	 *  Listening statistics for `[from, to)` (Unix seconds); `offset_min` is the
+	 *  local time zone in minutes east of UTC, for hours and days.
+	 */
+	statsSummary: (from: number, to: number, offsetMin: number) => typedError<Summary, AppError>(__TAURI_INVOKE("stats_summary", { from, to, offsetMin })),
+	/**
+	 *  Saves a PNG made by the page (a Wrapped card) where the user chooses.
+	 *  `data` is the base64 of the PNG. Returns the path, or `None` if cancelled.
+	 */
+	savePng: (name: string, data: string) => typedError<string | null, AppError>(__TAURI_INVOKE("save_png", { name, data })),
 	/**  Saves or un-saves an album in the library. */
 	libAlbumSetSaved: (album: AlbumSummary, playlistId: string | null, saved: boolean) => typedError<null, AppError>(__TAURI_INVOKE("lib_album_set_saved", { album, playlistId, saved })),
 	libAlbumIsSaved: (id: string) => typedError<boolean, AppError>(__TAURI_INVOKE("lib_album_is_saved", { id })),
@@ -557,6 +567,17 @@ export type FfmpegStatus = {
 };
 
 export type Field = "title" | "artist" | "album" | "year" | "duration_ms" | "play_count" | "skip_count" | "liked" | "downloaded" | "kind" | "added_at" | "last_played_at";
+
+export type Habits = {
+	/**  Listens per local hour (0–23). */
+	hours: number[],
+	/**  Listens per weekday, Monday first. */
+	weekdays: number[],
+	/**  Longest run of consecutive days with listens in the period. */
+	longest_streak: number,
+	/**  Days in a row up to the end of the period (0 if that day had none). */
+	current_streak: number,
+};
 
 /**
  *  Parses an artist page. Carousels are classified by the type of their items,
@@ -1064,6 +1085,18 @@ export type Suggestions = {
 	items: ShelfItem[],
 };
 
+export type Summary = {
+	from: number,
+	to: number,
+	totals: Totals,
+	top_tracks: TopTrack[],
+	top_artists: TopArtist[],
+	top_albums: TopAlbum[],
+	habits: Habits,
+	/**  Artists heard for the first time in this period. */
+	discoveries: TopArtist[],
+};
+
 /**  Emitted whenever a job advances or changes state. */
 export type SyncJobChanged = {
 	job: JobView,
@@ -1085,6 +1118,35 @@ export type ToolStatus = {
 
 export type ToolsStatus = {
 	yt_dlp: ToolStatus,
+};
+
+export type TopAlbum = {
+	id: string | null,
+	title: string,
+	artist: string,
+	thumbnail: string | null,
+	plays: number,
+	minutes: number | null,
+};
+
+export type TopArtist = {
+	id: string | null,
+	name: string,
+	plays: number,
+	minutes: number | null,
+};
+
+export type TopTrack = {
+	track: Track,
+	plays: number,
+	minutes: number | null,
+};
+
+export type Totals = {
+	minutes: number | null,
+	plays: number,
+	tracks: number,
+	artists: number,
 };
 
 export type Track = {

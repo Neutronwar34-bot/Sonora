@@ -541,6 +541,16 @@ function EmptyState(p: SlotProps["EmptyState"]) {
   );
 }
 
+function WrappedCard(p: SlotProps["WrappedCard"]) {
+  return (
+    <article data-ui="wrapped-card">
+      <h2 data-ui="wrapped-title">{p.title}</h2>
+      <p data-ui="wrapped-value">{p.value}</p>
+      {p.children}
+    </article>
+  );
+}
+
 function LyricsView(p: SlotProps["LyricsView"]) {
   let list!: HTMLOListElement;
   // Wheel or touch scrolling pauses following the song for a few seconds.
@@ -730,6 +740,7 @@ export const baseSlots: Partial<SlotComponents> = {
   ContextMenu,
   Tabs,
   EmptyState,
+  WrappedCard,
   Loading,
   Toast,
   Button,

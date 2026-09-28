@@ -61,6 +61,8 @@ pub fn builder() -> Builder<tauri::Wry> {
             library::lib_tracks_count,
             library::lib_tracks_range,
             library::lib_recent_plays,
+            library::stats_summary,
+            system::save_png,
             library::lib_album_set_saved,
             library::lib_album_is_saved,
             library::lib_saved_albums,

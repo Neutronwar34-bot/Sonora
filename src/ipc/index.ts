@@ -61,6 +61,10 @@ export type {
   SmartRules,
   StreamFormat,
   Suggestions,
+  Summary as StatsSummary,
+  TopAlbum,
+  TopArtist,
+  TopTrack,
   Track,
   TrackFilter,
   TrackSort,
@@ -131,6 +135,9 @@ export const ipc = {
   libTracksRange: (...a: Args<typeof commands.libTracksRange>) =>
     call(commands.libTracksRange(...a)),
   libRecentPlays: (offset: number, limit: number) => call(commands.libRecentPlays(offset, limit)),
+  statsSummary: (from: number, to: number, offsetMin: number) =>
+    call(commands.statsSummary(from, to, offsetMin)),
+  savePng: (name: string, data: string) => call(commands.savePng(name, data)),
 
   libPlaylists: () => call(commands.libPlaylists()),
   libPlaylistGet: (id: string) => call(commands.libPlaylistGet(id)),

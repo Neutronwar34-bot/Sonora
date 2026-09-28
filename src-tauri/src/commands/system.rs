@@ -6,6 +6,7 @@ use sonora_audio::{AudioEngine, OutputDevice};
 use specta::Type;
 use std::path::{Path, PathBuf};
 
+use base64::Engine;
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 
@@ -201,4 +202,48 @@ mod tests {
         assert_eq!(dir_size(dir.path()), (15, 2));
         assert_eq!(dir_size(&dir.path().join("missing")), (0, 0));
     }
+}
+
+/// Saves a PNG made by the page (a Wrapped card) where the user chooses.
+/// `data` is the base64 of the PNG. Returns the path, or `None` if cancelled.
+#[tauri::command]
+#[specta::specta]
+pub async fn save_png(
+    app: tauri::AppHandle,
+    name: String,
+    data: String,
+) -> AppResult<Option<String>> {
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(data.trim_start_matches("data:image/png;base64,"))
+        .map_err(|e| AppError::new(ErrorCode::InvalidInput, e.to_string()))?;
+    if !bytes.starts_with(b"\x89PNG") {
+        return Err(AppError::new(ErrorCode::InvalidInput, "not a PNG"));
+    }
+    let file_name: String = name
+        .chars()
+        .map(|c| {
+            if c.is_alphanumeric() || c == '-' || c == ' ' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let dialog = app.clone();
+    let target = tauri::async_runtime::spawn_blocking(move || {
+        dialog
+            .dialog()
+            .file()
+            .set_file_name(format!("{}.png", file_name.trim()))
+            .add_filter("PNG", &["png"])
+            .blocking_save_file()
+            .and_then(|p| p.into_path().ok())
+    })
+    .await
+    .map_err(|e| AppError::internal(e.to_string()))?;
+    let Some(path) = target else {
+        return Ok(None);
+    };
+    std::fs::write(&path, bytes).map_err(|e| AppError::internal(e.to_string()))?;
+    Ok(Some(path.to_string_lossy().into_owned()))
 }
