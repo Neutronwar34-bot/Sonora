@@ -273,6 +273,12 @@ pub struct AccountSettings {
     pub listenbrainz_user: Option<String>,
     /// YouTube Music account name while signed in.
     pub ytm_user: Option<String>,
+    /// Client ID of the user's own Spotify app (developer dashboard).
+    #[serde(default)]
+    pub spotify_client_id: String,
+    /// Spotify account name while connected.
+    #[serde(default)]
+    pub spotify_user: Option<String>,
 }
 
 impl Default for AccountSettings {
@@ -283,6 +289,8 @@ impl Default for AccountSettings {
             lastfm_user: None,
             listenbrainz_user: None,
             ytm_user: None,
+            spotify_client_id: String::new(),
+            spotify_user: None,
         }
     }
 }

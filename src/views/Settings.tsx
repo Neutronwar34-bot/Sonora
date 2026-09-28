@@ -867,6 +867,75 @@ function YouTubeMusic(p: { s: Settings }) {
   );
 }
 
+function Spotify(p: { s: Settings }) {
+  const [busy, setBusy] = createSignal(false);
+  const [clientId, setClientId] = createSignal(p.s.accounts.spotify_client_id ?? "");
+  const run = async (step: () => Promise<unknown>) => {
+    setBusy(true);
+    try {
+      await step();
+    } catch (e) {
+      const detail = (e as { message?: string })?.message;
+      showToast(detail ? `${t("spotify.failed")} (${detail})` : t("spotify.failed"), "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const connect = () =>
+    run(async () => {
+      patch("accounts", { spotify_client_id: clientId().trim() });
+      const name = await ipc.spotifySignIn();
+      showToast(t("accounts.connectedAs", { user: name }), "success");
+    });
+  return (
+    <Show
+      when={p.s.accounts.spotify_user}
+      fallback={
+        <div data-ui="account-form">
+          <ol data-ui="setting-hint">
+            <li>{t("spotify.step1")}</li>
+            <li>{t("spotify.step2", { uri: "http://127.0.0.1:43210/callback" })}</li>
+            <li>{t("spotify.step3")}</li>
+          </ol>
+          <p data-ui="setting-hint">{t("spotify.premium")}</p>
+          <input
+            data-ui="input"
+            type="text"
+            spellcheck={false}
+            autocomplete="off"
+            aria-label={t("spotify.clientId")}
+            placeholder={t("spotify.clientId")}
+            value={clientId()}
+            onInput={(e) => setClientId(e.currentTarget.value)}
+          />
+          <Dynamic
+            component={slot("Button")}
+            variant="primary"
+            disabled={busy() || !clientId().trim()}
+            onClick={() => void connect()}
+          >
+            {busy() ? t("spotify.waiting") : t("accounts.connect")}
+          </Dynamic>
+        </div>
+      }
+    >
+      {(user) => (
+        <div data-ui="account-form">
+          <p data-ui="setting-hint">{t("accounts.connectedAs", { user: user() })}</p>
+          <Dynamic
+            component={slot("Button")}
+            variant="ghost"
+            disabled={busy()}
+            onClick={() => void run(() => ipc.spotifySignOut())}
+          >
+            {t("spotify.signOut")}
+          </Dynamic>
+        </div>
+      )}
+    </Show>
+  );
+}
+
 function LastFm(p: { s: Settings; pending: number; onChange: () => void }) {
   const [key, setKey] = createSignal(p.s.accounts.lastfm_api_key);
   const [secret, setSecret] = createSignal("");
@@ -1044,6 +1113,9 @@ function Accounts(p: { s: Settings }) {
       </Row>
       <Row label="YouTube Music" hint={t("ytm.recommendation")}>
         <YouTubeMusic s={p.s} />
+      </Row>
+      <Row label="Spotify" hint={t("spotify.hint")}>
+        <Spotify s={p.s} />
       </Row>
       <Row label="Last.fm">
         <LastFm s={p.s} pending={status()?.lastfm.pending ?? 0} onChange={refresh} />

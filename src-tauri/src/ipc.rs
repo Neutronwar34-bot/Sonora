@@ -104,6 +104,8 @@ pub fn builder() -> Builder<tauri::Wry> {
             catalog::ytm_sign_in_cookies,
             catalog::ytm_sign_in_window,
             catalog::ytm_sign_out,
+            catalog::spotify_sign_in,
+            catalog::spotify_sign_out,
             catalog::ytm_sync_library,
             library::search_history_list,
             library::lib_folders,

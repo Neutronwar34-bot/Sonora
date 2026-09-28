@@ -17,6 +17,8 @@ pub const LASTFM_SESSION: &str = "lastfm.session";
 pub const LISTENBRAINZ_TOKEN: &str = "listenbrainz.token";
 /// music.youtube.com cookies of the signed-in session.
 pub const YTM_COOKIE: &str = "ytm.cookie";
+/// Spotify OAuth tokens (JSON).
+pub const SPOTIFY_TOKENS: &str = "spotify.tokens";
 
 fn entry(name: &str) -> keyring::Result<keyring::Entry> {
     keyring::Entry::new(SERVICE, name)

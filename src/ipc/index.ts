@@ -196,6 +196,8 @@ export const ipc = {
   ytmSignInWindow: () => call(commands.ytmSignInWindow()),
   ytmSignOut: () => call(commands.ytmSignOut()),
   ytmSyncLibrary: () => call(commands.ytmSyncLibrary()),
+  spotifySignIn: () => call(commands.spotifySignIn()),
+  spotifySignOut: () => call(commands.spotifySignOut()),
   searchHistoryList: (prefix: string, limit: number) =>
     call(commands.searchHistoryList(prefix, limit)),
   searchHistoryRemove: (query: string) => call(commands.searchHistoryRemove(query)),

@@ -15,6 +15,7 @@ mod protocols;
 mod scrobble;
 mod secrets;
 mod shortcuts;
+mod spotify_account;
 mod state;
 mod ytm_account;
 

@@ -1,0 +1,551 @@
+//! Spotify as a sync provider (docs/specs/sync.md, "Spotify"), with the Web
+//! API as changed in February 2026: playlist contents under `/items` (the
+//! track in `item`, `track` kept as a deprecated alias), playlists created
+//! with `POST /me/playlists`, search limited to 10 results, no ISRC in track
+//! objects, and only playlists the user owns or collaborates on are readable.
+//! Development-mode apps need the app owner to have Spotify Premium.
+
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use serde::Deserialize;
+use serde_json::json;
+
+use crate::oauth::{self, Pkce, Tokens};
+use crate::provider::{
+    BoxFuture, MusicProvider, ProviderError, ProviderId, ProviderResult, RemoteKind,
+    RemotePlaylist, RemoteTrack, TrackQuery,
+};
+
+pub const API: &str = "https://api.spotify.com/v1";
+pub const AUTHORIZE_URL: &str = "https://accounts.spotify.com/authorize";
+pub const TOKEN_URL: &str = "https://accounts.spotify.com/api/token";
+/// Spotify accepts the loopback IP, not `localhost`.
+pub const REDIRECT_PORT: u16 = 43210;
+pub const REDIRECT_PATH: &str = "/callback";
+pub const SCOPES: &str = "playlist-read-private playlist-read-collaborative \
+playlist-modify-private playlist-modify-public user-library-read";
+
+/// Search results per request (the API maximum since February 2026).
+const SEARCH_LIMIT: usize = 10;
+/// Tracks per `POST /playlists/{id}/items`.
+pub const ADD_BATCH: usize = 100;
+/// Tracks per page when reading a playlist.
+const PAGE: usize = 50;
+/// Most tracks read from one playlist.
+const MAX_PLAYLIST_TRACKS: usize = 10_000;
+
+pub fn redirect_uri() -> String {
+    format!("http://127.0.0.1:{REDIRECT_PORT}{REDIRECT_PATH}")
+}
+
+/// The URL the user opens to allow Sonora.
+pub fn authorize_url(client_id: &str, pkce: &Pkce, state: &str) -> String {
+    let query = url::form_urlencoded::Serializer::new(String::new())
+        .append_pair("client_id", client_id)
+        .append_pair("response_type", "code")
+        .append_pair("redirect_uri", &redirect_uri())
+        .append_pair("code_challenge_method", "S256")
+        .append_pair("code_challenge", &pkce.challenge)
+        .append_pair("scope", SCOPES)
+        .append_pair("state", state)
+        .finish();
+    format!("{AUTHORIZE_URL}?{query}")
+}
+
+// ------------------------------------------------------------------ parsing
+
+#[derive(Debug, Deserialize)]
+struct SpArtist {
+    name: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct SpImage {
+    url: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct SpAlbum {
+    name: String,
+    #[serde(default)]
+    images: Vec<SpImage>,
+}
+
+#[derive(Debug, Deserialize)]
+struct SpExternalIds {
+    isrc: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct SpTrack {
+    id: Option<String>,
+    name: String,
+    #[serde(default)]
+    artists: Vec<SpArtist>,
+    album: Option<SpAlbum>,
+    duration_ms: Option<u64>,
+    external_ids: Option<SpExternalIds>,
+    #[serde(rename = "type")]
+    kind: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct SpItem {
+    item: Option<SpTrack>,
+    /// Deprecated alias of `item`.
+    track: Option<SpTrack>,
+    #[serde(default)]
+    is_local: bool,
+}
+
+#[derive(Debug, Deserialize)]
+struct Paging<T> {
+    items: Vec<T>,
+    next: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct SpCount {
+    total: Option<u32>,
+}
+
+#[derive(Debug, Deserialize)]
+struct SpOwner {
+    display_name: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct SpPlaylist {
+    id: String,
+    name: String,
+    description: Option<String>,
+    #[serde(default)]
+    images: Option<Vec<SpImage>>,
+    owner: Option<SpOwner>,
+    /// `items` since February 2026, `tracks` before.
+    items: Option<SpCount>,
+    tracks: Option<SpCount>,
+}
+
+#[derive(Debug, Deserialize)]
+struct SearchAnswer {
+    tracks: Option<Paging<Option<SpTrack>>>,
+}
+
+#[derive(Debug, Deserialize)]
+struct Created {
+    id: String,
+}
+
+fn to_remote(t: SpTrack) -> Option<RemoteTrack> {
+    // Episodes and local files have no track id we could add elsewhere.
+    if t.kind.as_deref().is_some_and(|k| k != "track") {
+        return None;
+    }
+    let id = t.id?;
+    let thumbnail = t
+        .album
+        .as_ref()
+        .and_then(|a| a.images.first())
+        .map(|i| i.url.clone());
+    Some(RemoteTrack {
+        id,
+        title: t.name,
+        artists: t.artists.into_iter().map(|a| a.name).collect(),
+        album: t.album.map(|a| a.name),
+        duration_ms: t.duration_ms,
+        isrc: t.external_ids.and_then(|e| e.isrc),
+        kind: RemoteKind::Song,
+        thumbnail,
+    })
+}
+
+fn parse_err(e: serde_json::Error) -> ProviderError {
+    ProviderError::Other(format!("unexpected Spotify answer: {e}"))
+}
+
+/// A page of playlist items: tracks and the next page URL.
+fn parse_items_page(body: &str) -> ProviderResult<(Vec<RemoteTrack>, Option<String>)> {
+    let page: Paging<SpItem> = serde_json::from_str(body).map_err(parse_err)?;
+    let tracks = page
+        .items
+        .into_iter()
+        .filter(|i| !i.is_local)
+        .filter_map(|i| i.item.or(i.track))
+        .filter_map(to_remote)
+        .collect();
+    Ok((tracks, page.next))
+}
+
+fn parse_playlists_page(body: &str) -> ProviderResult<(Vec<RemotePlaylist>, Option<String>)> {
+    let page: Paging<Option<SpPlaylist>> = serde_json::from_str(body).map_err(parse_err)?;
+    let lists = page
+        .items
+        .into_iter()
+        .flatten()
+        .map(|p| RemotePlaylist {
+            id: p.id,
+            title: p.name,
+            description: p.description.filter(|d| !d.is_empty()),
+            track_count: p.items.or(p.tracks).and_then(|c| c.total),
+            thumbnail: p
+                .images
+                .and_then(|imgs| imgs.into_iter().next())
+                .map(|i| i.url),
+            owner: p.owner.and_then(|o| o.display_name),
+        })
+        .collect();
+    Ok((lists, page.next))
+}
+
+fn parse_search(body: &str) -> ProviderResult<Vec<RemoteTrack>> {
+    let a: SearchAnswer = serde_json::from_str(body).map_err(parse_err)?;
+    Ok(a.tracks
+        .map(|p| {
+            p.items
+                .into_iter()
+                .flatten()
+                .filter_map(to_remote)
+                .collect()
+        })
+        .unwrap_or_default())
+}
+
+/// Spotify search with field filters: `track:"…" artist:"…"`.
+pub fn filtered_query(query: &TrackQuery) -> String {
+    let norm = crate::matcher::normalize_title(&query.title);
+    let mut q = format!("track:\"{}\"", norm.title);
+    if let Some(a) = query.artists.first() {
+        q.push_str(&format!(" artist:\"{}\"", crate::matcher::fold(a)));
+    }
+    q
+}
+
+// ------------------------------------------------------------------- client
+
+/// Called with new tokens so the app can store them (keychain).
+pub type TokenSink = Arc<dyn Fn(&Tokens) + Send + Sync>;
+
+pub struct SpotifyProvider {
+    http: reqwest::Client,
+    client_id: String,
+    tokens: Mutex<Tokens>,
+    on_tokens: TokenSink,
+}
+
+enum Body {
+    None,
+    Json(serde_json::Value),
+}
+
+impl SpotifyProvider {
+    pub fn new(
+        http: reqwest::Client,
+        client_id: String,
+        tokens: Tokens,
+        on_tokens: TokenSink,
+    ) -> Self {
+        Self {
+            http,
+            client_id,
+            tokens: Mutex::new(tokens),
+            on_tokens,
+        }
+    }
+
+    fn current(&self) -> Tokens {
+        self.tokens
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    async fn refresh_tokens(&self) -> ProviderResult<String> {
+        let old = self.current();
+        let refresh_token = old
+            .refresh_token
+            .clone()
+            .ok_or(ProviderError::NotSignedIn)?;
+        let fresh = oauth::refresh(&self.http, TOKEN_URL, &self.client_id, &refresh_token).await?;
+        (self.on_tokens)(&fresh);
+        let access = fresh.access_token.clone();
+        *self
+            .tokens
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = fresh;
+        Ok(access)
+    }
+
+    async fn access_token(&self) -> ProviderResult<String> {
+        let t = self.current();
+        if t.stale(sonora_common::cache::unix_now()) {
+            self.refresh_tokens().await
+        } else {
+            Ok(t.access_token)
+        }
+    }
+
+    /// One API call: refreshes the token once on 401, reports 429 and 403.
+    async fn call(&self, method: reqwest::Method, url: &str, body: Body) -> ProviderResult<String> {
+        let mut token = self.access_token().await?;
+        for attempt in 0..2 {
+            let mut req = self.http.request(method.clone(), url).bearer_auth(&token);
+            if let Body::Json(v) = &body {
+                req = req.json(v);
+            }
+            let res = req
+                .send()
+                .await
+                .map_err(|e| ProviderError::Other(e.to_string()))?;
+            let status = res.status().as_u16();
+            match status {
+                401 if attempt == 0 => {
+                    token = self.refresh_tokens().await?;
+                    continue;
+                }
+                401 => return Err(ProviderError::NotSignedIn),
+                429 => {
+                    let secs = res
+                        .headers()
+                        .get("retry-after")
+                        .and_then(|v| v.to_str().ok())
+                        .and_then(|v| v.parse().ok())
+                        .unwrap_or(30);
+                    return Err(ProviderError::RateLimited(secs));
+                }
+                403 => {
+                    let text = res.text().await.unwrap_or_default();
+                    return Err(ProviderError::Forbidden(text));
+                }
+                s if !(200..300).contains(&s) => {
+                    return Err(ProviderError::Other(format!("Spotify HTTP {s}")));
+                }
+                _ => {
+                    return res
+                        .text()
+                        .await
+                        .map_err(|e| ProviderError::Other(e.to_string()));
+                }
+            }
+        }
+        Err(ProviderError::NotSignedIn)
+    }
+
+    async fn get(&self, url: &str) -> ProviderResult<String> {
+        self.call(reqwest::Method::GET, url, Body::None).await
+    }
+
+    /// Display name of the signed-in user (checks the connection).
+    pub async fn account_name(&self) -> ProviderResult<String> {
+        #[derive(Deserialize)]
+        struct Me {
+            display_name: Option<String>,
+            id: String,
+        }
+        let me: Me =
+            serde_json::from_str(&self.get(&format!("{API}/me")).await?).map_err(parse_err)?;
+        Ok(me.display_name.unwrap_or(me.id))
+    }
+
+    async fn search_once(&self, q: &str) -> ProviderResult<Vec<RemoteTrack>> {
+        let query = url::form_urlencoded::Serializer::new(String::new())
+            .append_pair("q", q)
+            .append_pair("type", "track")
+            .append_pair("limit", &SEARCH_LIMIT.to_string())
+            .finish();
+        let url = format!("{API}/search?{query}");
+        parse_search(&self.get(&url).await?)
+    }
+}
+
+impl MusicProvider for SpotifyProvider {
+    fn id(&self) -> ProviderId {
+        ProviderId::Spotify
+    }
+
+    fn list_playlists(&self) -> BoxFuture<'_, ProviderResult<Vec<RemotePlaylist>>> {
+        Box::pin(async move {
+            let mut out = Vec::new();
+            let mut next = Some(format!("{API}/me/playlists?limit=50"));
+            while let Some(url) = next {
+                let (lists, more) = parse_playlists_page(&self.get(&url).await?)?;
+                out.extend(lists);
+                next = more;
+            }
+            Ok(out)
+        })
+    }
+
+    fn get_playlist_tracks<'a>(
+        &'a self,
+        id: &'a str,
+    ) -> BoxFuture<'a, ProviderResult<Vec<RemoteTrack>>> {
+        Box::pin(async move {
+            let mut out = Vec::new();
+            let mut next = Some(format!("{API}/playlists/{id}/items?limit={PAGE}"));
+            while let Some(url) = next {
+                let (tracks, more) = parse_items_page(&self.get(&url).await?)?;
+                out.extend(tracks);
+                next = more.filter(|_| out.len() < MAX_PLAYLIST_TRACKS);
+            }
+            Ok(out)
+        })
+    }
+
+    fn search_tracks<'a>(
+        &'a self,
+        query: &'a TrackQuery,
+        limit: usize,
+    ) -> BoxFuture<'a, ProviderResult<Vec<RemoteTrack>>> {
+        Box::pin(async move {
+            if let Some(isrc) = &query.isrc {
+                let found = self.search_once(&format!("isrc:{isrc}")).await?;
+                if !found.is_empty() {
+                    return Ok(found);
+                }
+            }
+            let mut found = self.search_once(&filtered_query(query)).await?;
+            if found.is_empty() {
+                // Field filters are strict: retry with plain text.
+                found = self
+                    .search_once(&crate::matcher::search_text(query))
+                    .await?;
+            }
+            found.truncate(limit.clamp(1, SEARCH_LIMIT));
+            Ok(found)
+        })
+    }
+
+    fn create_playlist<'a>(
+        &'a self,
+        name: &'a str,
+        description: &'a str,
+        public: bool,
+    ) -> BoxFuture<'a, ProviderResult<String>> {
+        Box::pin(async move {
+            let body = json!({ "name": name, "description": description, "public": public });
+            let answer = self
+                .call(
+                    reqwest::Method::POST,
+                    &format!("{API}/me/playlists"),
+                    Body::Json(body),
+                )
+                .await?;
+            let created: Created = serde_json::from_str(&answer).map_err(parse_err)?;
+            Ok(created.id)
+        })
+    }
+
+    fn add_tracks<'a>(
+        &'a self,
+        playlist_id: &'a str,
+        ids: &'a [String],
+    ) -> BoxFuture<'a, ProviderResult<()>> {
+        Box::pin(async move {
+            for batch in ids.chunks(ADD_BATCH) {
+                let uris: Vec<String> = batch
+                    .iter()
+                    .map(|id| format!("spotify:track:{id}"))
+                    .collect();
+                self.call(
+                    reqwest::Method::POST,
+                    &format!("{API}/playlists/{playlist_id}/items"),
+                    Body::Json(json!({ "uris": uris })),
+                )
+                .await?;
+                // Gentle pace between batches.
+                tokio::time::sleep(Duration::from_millis(250)).await;
+            }
+            Ok(())
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn authorize_url_has_pkce_scopes_and_loopback_ip() {
+        let pkce = Pkce::from_verifier("v".repeat(50));
+        let url = url::Url::parse(&authorize_url("CID", &pkce, "st")).unwrap();
+        let q: std::collections::HashMap<_, _> = url.query_pairs().into_owned().collect();
+        assert_eq!(q["client_id"], "CID");
+        assert_eq!(q["code_challenge_method"], "S256");
+        assert_eq!(q["code_challenge"], pkce.challenge);
+        assert_eq!(q["redirect_uri"], "http://127.0.0.1:43210/callback");
+        assert!(q["scope"].contains("playlist-modify-private"));
+        assert_eq!(q["state"], "st");
+    }
+
+    #[test]
+    fn playlist_items_read_item_or_the_old_track_field() {
+        let body = r#"{
+          "items": [
+            {"added_at": "2026-01-01T00:00:00Z", "is_local": false,
+             "item": {"id": "t1", "name": "Levitating (feat. DaBaby)", "type": "track",
+                      "artists": [{"name": "Dua Lipa"}, {"name": "DaBaby"}],
+                      "album": {"name": "Future Nostalgia", "images": [{"url": "https://i/1.jpg"}]},
+                      "duration_ms": 203064}},
+            {"is_local": false,
+             "track": {"id": "t2", "name": "Old field", "type": "track", "artists": [], "duration_ms": 1000,
+                       "external_ids": {"isrc": "GBAHT2000942"}}},
+            {"is_local": true, "item": {"id": null, "name": "My file.mp3", "type": "track", "artists": []}},
+            {"is_local": false, "item": {"id": "e1", "name": "A podcast", "type": "episode"}},
+            {"is_local": false, "item": null}
+          ],
+          "next": "https://api.spotify.com/v1/playlists/p/items?offset=50&limit=50",
+          "total": 5
+        }"#;
+        let (tracks, next) = parse_items_page(body).unwrap();
+        assert_eq!(tracks.len(), 2);
+        assert_eq!(tracks[0].id, "t1");
+        assert_eq!(tracks[0].artists, ["Dua Lipa", "DaBaby"]);
+        assert_eq!(tracks[0].album.as_deref(), Some("Future Nostalgia"));
+        assert_eq!(tracks[0].thumbnail.as_deref(), Some("https://i/1.jpg"));
+        assert_eq!(tracks[1].isrc.as_deref(), Some("GBAHT2000942"));
+        assert!(next.unwrap().contains("offset=50"));
+    }
+
+    #[test]
+    fn playlists_and_search_answers_are_read() {
+        let lists = r#"{"items": [
+            {"id": "p1", "name": "Para correr", "description": "", "images": null,
+             "owner": {"display_name": "Yo"}, "items": {"total": 42}},
+            {"id": "p2", "name": "Vieja", "description": "algo", "images": [{"url": "https://i/p2"}],
+             "owner": null, "tracks": {"total": 7}},
+            null
+          ], "next": null}"#;
+        let (lists, next) = parse_playlists_page(lists).unwrap();
+        assert!(next.is_none());
+        assert_eq!(lists.len(), 2);
+        assert_eq!(lists[0].track_count, Some(42));
+        assert_eq!(lists[0].description, None);
+        assert_eq!(lists[1].track_count, Some(7));
+        assert_eq!(lists[1].thumbnail.as_deref(), Some("https://i/p2"));
+
+        let search = r#"{"tracks": {"items": [
+            {"id": "s1", "name": "Bohemian Rhapsody - Remastered 2011", "type": "track",
+             "artists": [{"name": "Queen"}], "duration_ms": 354320}
+          ], "next": null}}"#;
+        let found = parse_search(search).unwrap();
+        assert_eq!(found[0].id, "s1");
+        assert!(parse_search("{}").unwrap().is_empty());
+    }
+
+    #[test]
+    fn filtered_query_uses_clean_title_and_main_artist() {
+        let q = TrackQuery {
+            title: "Instant Crush (Official Video) ft. Julian Casablancas".into(),
+            artists: vec!["Daft Punk".into()],
+            album: None,
+            duration_ms: None,
+            isrc: None,
+        };
+        assert_eq!(
+            filtered_query(&q),
+            "track:\"instant crush\" artist:\"daft punk\""
+        );
+    }
+}

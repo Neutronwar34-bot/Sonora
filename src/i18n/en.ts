@@ -120,6 +120,17 @@ const en: Messages = {
   "hifi.shuffle": "Shuffle",
   "hifi.repeat": "Repeat",
   "hifi.repeatOne": "Repeat 1",
+  "spotify.hint": "To import and export playlists. Uses your own free Spotify app.",
+  "spotify.step1": "Go to developer.spotify.com/dashboard and create an app (free).",
+  "spotify.step2": "In the app, add this Redirect URI: {uri}",
+  "spotify.step3":
+    "Paste the Client ID here and press Connect; your browser opens to grant access.",
+  "spotify.premium":
+    "Note: since February 2026 Spotify only allows these apps when their owner has Premium. Without Premium you can import public playlists by pasting their link and export to a file.",
+  "spotify.clientId": "Spotify Client ID",
+  "spotify.waiting": "Waiting for the browser…",
+  "spotify.failed": "Could not connect to Spotify",
+  "spotify.signOut": "Disconnect Spotify",
   "common.retry": "Retry",
   "term.prompt": "Command line",
   "term.help": "commands: {commands}",

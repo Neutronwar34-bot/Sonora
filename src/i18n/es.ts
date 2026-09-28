@@ -119,6 +119,17 @@ const es = {
   "hifi.shuffle": "Aleat",
   "hifi.repeat": "Repet",
   "hifi.repeatOne": "Repet 1",
+  "spotify.hint": "Para importar y exportar playlists. Usa tu propia app gratuita de Spotify.",
+  "spotify.step1": "Entra en developer.spotify.com/dashboard y crea una app (gratis).",
+  "spotify.step2": "En la app, añade como Redirect URI: {uri}",
+  "spotify.step3":
+    "Copia el Client ID aquí y pulsa Conectar; se abrirá el navegador para dar permiso.",
+  "spotify.premium":
+    "Aviso: desde febrero de 2026, Spotify solo deja usar estas apps si su propietario tiene Premium. Sin Premium podrás importar playlists públicas pegando su enlace y exportar a un archivo.",
+  "spotify.clientId": "Client ID de Spotify",
+  "spotify.waiting": "Esperando al navegador…",
+  "spotify.failed": "No se pudo conectar con Spotify",
+  "spotify.signOut": "Desconectar Spotify",
   "common.retry": "Reintentar",
   "term.prompt": "Línea de comandos",
   "term.help": "órdenes: {commands}",

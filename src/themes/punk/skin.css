@@ -11,7 +11,9 @@
    every small repaint, like the progress bar, re-blend the whole window. */
 [data-theme="punk"] body,
 [data-theme="punk"] [data-shell] > [data-region] {
-  background: url("./noise.png") repeat, var(--bg);
+  background:
+    url("./noise.png") repeat,
+    var(--bg);
   background-blend-mode: multiply;
 }
 
@@ -150,7 +152,9 @@
 [data-theme="punk"] [data-ui="card"] {
   position: relative;
   padding: 8px 8px 10px;
-  background: url("./noise.png") repeat, #fff;
+  background:
+    url("./noise.png") repeat,
+    #fff;
   background-blend-mode: multiply;
   border-radius: 0;
   box-shadow: 2px 3px 0 rgb(0 0 0 / 0.2);

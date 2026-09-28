@@ -193,6 +193,9 @@ export const commands = {
 	/**  Signs in to YouTube Music in a login window. Returns the account name. */
 	ytmSignInWindow: () => typedError<string, AppError>(__TAURI_INVOKE("ytm_sign_in_window")),
 	ytmSignOut: () => typedError<null, AppError>(__TAURI_INVOKE("ytm_sign_out")),
+	/**  Connects Spotify in the browser (OAuth PKCE). Returns the account name. */
+	spotifySignIn: () => typedError<string, AppError>(__TAURI_INVOKE("spotify_sign_in")),
+	spotifySignOut: () => typedError<null, AppError>(__TAURI_INVOKE("spotify_sign_out")),
 	/**  Imports likes and library playlists now. */
 	ytmSyncLibrary: () => typedError<YtmSyncReport, AppError>(__TAURI_INVOKE("ytm_sync_library")),
 	/**  Recent searches starting with `prefix`, newest first. */
@@ -301,6 +304,10 @@ export type AccountSettings = {
 	listenbrainz_user: string | null,
 	/**  YouTube Music account name while signed in. */
 	ytm_user: string | null,
+	/**  Client ID of the user's own Spotify app (developer dashboard). */
+	spotify_client_id?: string,
+	/**  Spotify account name while connected. */
+	spotify_user?: string | null,
 };
 
 export type Album = {

@@ -4942,17 +4942,21 @@ dependencies = [
 name = "sonora-sync"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "csv",
+ "getrandom 0.3.4",
  "quick-xml",
  "reqwest",
  "serde",
  "serde_json",
+ "sha2",
  "sonora-common",
  "sonora-ytm",
  "strsim",
  "thiserror 2.0.20",
  "tokio",
  "unicode-normalization",
+ "url",
 ]
 
 [[package]]

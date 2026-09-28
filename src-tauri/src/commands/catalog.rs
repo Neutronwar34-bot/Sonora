@@ -170,6 +170,23 @@ pub async fn ytm_sign_out(app: tauri::AppHandle) -> AppResult<()> {
         .map_err(AppError::internal)
 }
 
+/// Connects Spotify in the browser (OAuth PKCE). Returns the account name.
+#[tauri::command]
+#[specta::specta]
+pub async fn spotify_sign_in(app: tauri::AppHandle) -> AppResult<String> {
+    crate::spotify_account::sign_in(&app)
+        .await
+        .map_err(|e| AppError::new(ErrorCode::Network, e))
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn spotify_sign_out(app: tauri::AppHandle) -> AppResult<()> {
+    crate::spotify_account::sign_out(&app)
+        .await
+        .map_err(AppError::internal)
+}
+
 /// Imports likes and library playlists now.
 #[tauri::command]
 #[specta::specta]
