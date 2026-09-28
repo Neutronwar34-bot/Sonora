@@ -205,6 +205,9 @@ function VolumeControl(p: SlotProps["VolumeControl"]) {
 /** Covers as ASCII art from the Rust side; one column per 8 CSS px. */
 function CoverArt(p: SlotProps["CoverArt"]) {
   const cols = () => Math.max(8, Math.min(64, Math.round(p.size / 8)));
+  // Art with a description is an image; without one it is decoration.
+  const labelled = () =>
+    p.alt ? { role: "img" as const, "aria-label": p.alt } : { "aria-hidden": true as const };
   // Font size so the grid fills the square: a monospace cell is ~0.6em wide.
   const cellStyle = () => ({
     width: `${p.size}px`,
@@ -223,20 +226,13 @@ function CoverArt(p: SlotProps["CoverArt"]) {
     <Show
       when={art()}
       fallback={
-        <pre
-          data-ui="cover"
-          data-term="ascii"
-          data-empty
-          role="img"
-          aria-label={p.alt}
-          style={cellStyle()}
-        >
+        <pre data-ui="cover" data-term="ascii" data-empty {...labelled()} style={cellStyle()}>
           {`${EMPTY.repeat(cols())}\n`.repeat(Math.ceil(cols() / 2))}
         </pre>
       }
     >
       {(text) => (
-        <pre data-ui="cover" data-term="ascii" role="img" aria-label={p.alt} style={cellStyle()}>
+        <pre data-ui="cover" data-term="ascii" {...labelled()} style={cellStyle()}>
           {text()}
         </pre>
       )}

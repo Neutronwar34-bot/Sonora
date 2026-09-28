@@ -4,19 +4,15 @@
 [data-theme="punk"] body {
   font-family: var(--font-body);
   font-size: 15px;
-  background: var(--bg);
 }
 
-/* Photocopy grain: one fixed layer over everything, never catching the pointer. */
-[data-theme="punk"] body::after {
-  content: "";
-  position: fixed;
-  inset: 0;
-  z-index: 9999;
-  pointer-events: none;
-  background: url("./noise.png") repeat;
-  mix-blend-mode: multiply;
-  opacity: 0.35;
+/* Photocopy grain, printed into the paper of each region (the PNG is already
+   lightened to the 35 % strength). A fixed full-screen blend layer would make
+   every small repaint, like the progress bar, re-blend the whole window. */
+[data-theme="punk"] body,
+[data-theme="punk"] [data-shell] > [data-region] {
+  background: url("./noise.png") repeat, var(--bg);
+  background-blend-mode: multiply;
 }
 
 [data-theme="punk"] :focus-visible {
@@ -154,7 +150,8 @@
 [data-theme="punk"] [data-ui="card"] {
   position: relative;
   padding: 8px 8px 10px;
-  background: #fff;
+  background: url("./noise.png") repeat, #fff;
+  background-blend-mode: multiply;
   border-radius: 0;
   box-shadow: 2px 3px 0 rgb(0 0 0 / 0.2);
 }
@@ -257,6 +254,17 @@
 
 [data-theme="punk"] [data-ui="track-row"] [data-ui="track-title"] {
   font-family: var(--font-body);
+}
+
+/* Pink on paper is too faint for text: the playing title stays ink, marked
+   with a star as well as the circle. */
+[data-theme="punk"] [data-ui="track-row"][data-playing] [data-ui="track-title"] {
+  color: var(--fg);
+}
+
+[data-theme="punk"] [data-ui="track-row"][data-playing] [data-ui="track-title"]::before {
+  content: "★ ";
+  color: var(--fg);
 }
 
 /* Data (durations, counts): Rubik Mono One */

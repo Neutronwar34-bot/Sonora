@@ -86,7 +86,7 @@
 /* Lists: no separators, no zebra, only vertical rhythm */
 [data-theme="ma"] [data-ui="track-header"] {
   border: 0;
-  color: var(--fg-subtle);
+  color: var(--fg-muted);
   font-size: 12px;
 }
 

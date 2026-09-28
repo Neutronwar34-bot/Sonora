@@ -43,5 +43,8 @@ body {
     animation-duration: 1ms !important;
     /* biome-ignore lint/complexity/noImportantStyles: reduced motion must override every theme */
     transition-duration: 1ms !important;
+    /* An infinite loop at 1 ms would strobe: play it once at most. */
+    /* biome-ignore lint/complexity/noImportantStyles: reduced motion must override every theme */
+    animation-iteration-count: 1 !important;
   }
 }
