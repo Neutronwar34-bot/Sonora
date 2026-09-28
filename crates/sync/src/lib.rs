@@ -1,8 +1,9 @@
-//! Sync with other services (docs/specs/sync.md). F2: the song matcher and
-//! playlist files.
+//! Sync with other services (docs/specs/sync.md): the song matcher, the
+//! provider trait and playlist files.
 
 pub mod formats;
 pub mod matcher;
+pub mod provider;
 
 /// Errors produced by this crate.
 #[derive(Debug, thiserror::Error)]

@@ -3,8 +3,10 @@
 //! Used to find the "song" version of a music video (F2) and, later, to
 //! match tracks across services (F3).
 
-use sonora_common::Track;
+use sonora_common::{Track, TrackKind};
 use strsim::jaro_winkler;
+
+use crate::provider::{RemoteKind, RemoteTrack, TrackQuery};
 use unicode_normalization::UnicodeNormalization;
 
 /// Automatic match threshold.
@@ -230,13 +232,66 @@ pub fn sim(a: &str, b: &str) -> f64 {
     }
 }
 
-/// Artist names of a track (main + featured), folded.
-fn artist_set(track: &Track, norm: &NormTitle) -> Vec<String> {
-    let mut out: Vec<String> = track
-        .artists
+/// What the matcher compares: a track from either side.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Song {
+    pub title: String,
+    pub artists: Vec<String>,
+    pub album: Option<String>,
+    pub duration_ms: Option<u64>,
+    /// A video (music video or upload) rather than the studio recording.
+    pub is_video: bool,
+}
+
+impl From<&Track> for Song {
+    fn from(t: &Track) -> Self {
+        Self {
+            title: t.title.clone(),
+            artists: t.artists.iter().map(|a| a.name.clone()).collect(),
+            album: t.album.as_ref().map(|a| a.title.clone()),
+            duration_ms: t.duration_ms,
+            is_video: t.kind == TrackKind::Video,
+        }
+    }
+}
+
+impl From<&RemoteTrack> for Song {
+    fn from(t: &RemoteTrack) -> Self {
+        Self {
+            title: t.title.clone(),
+            artists: t.artists.clone(),
+            album: t.album.clone(),
+            duration_ms: t.duration_ms,
+            is_video: t.kind == RemoteKind::Video,
+        }
+    }
+}
+
+/// Share of words the two titles have in common (a word counts when it is
+/// almost the same, so small spelling differences still pair).
+fn word_overlap(a: &str, b: &str) -> f64 {
+    let (wa, wb): (Vec<&str>, Vec<&str>) = (a.split(' ').collect(), b.split(' ').collect());
+    let paired = wa
         .iter()
-        .flat_map(|a| split_artists(&a.name))
-        .collect();
+        .filter(|x| wb.iter().any(|y| jaro_winkler(x, y) >= 0.92))
+        .count();
+    paired as f64 / wa.len().max(wb.len()) as f64
+}
+
+/// Title similarity: Jaro-Winkler alone rewards a shared beginning too much
+/// ("99 Luftballons" vs "99 Red Balloons"), so it is averaged with the words
+/// in common. Identical or contained titles keep `sim`'s full score.
+fn title_sim(a: &str, b: &str) -> f64 {
+    let base = sim(a, b);
+    if a == b || a.contains(b) || b.contains(a) {
+        return base;
+    }
+    (base + word_overlap(a, b)) / 2.0
+}
+
+/// Artist names of a song (main + featured), folded.
+fn artist_set(song: &Song, norm: &NormTitle) -> Vec<String> {
+    let mut out: Vec<String> = song.artists.iter().flat_map(|a| split_artists(a)).collect();
     out.extend(norm.featured.iter().cloned());
     // YouTube channels often add " - Topic" or "VEVO".
     for a in &mut out {
@@ -278,15 +333,23 @@ fn duration_score(a: Option<u64>, b: Option<u64>) -> Option<f64> {
 
 /// Score 0–1 that `candidate` is the same song as `source`.
 pub fn score(source: &Track, candidate: &Track) -> f64 {
+    score_songs(&Song::from(source), &Song::from(candidate))
+}
+
+/// Score 0–1 between two songs from any side.
+pub fn score_songs(source: &Song, candidate: &Song) -> f64 {
+    // Video titles often start with "Artist - ".
+    let source_title = strip_artist_prefix(&source.title, &source.artists);
+    let candidate_title = strip_artist_prefix(&candidate.title, &candidate.artists);
     let (ns, nc) = (
-        normalize_title(&source.title),
-        normalize_title(&candidate.title),
+        normalize_title(source_title),
+        normalize_title(candidate_title),
     );
-    let title = sim(&ns.title, &nc.title);
+    let title = title_sim(&ns.title, &nc.title);
     let artists = artists_sim(&artist_set(source, &ns), &artist_set(candidate, &nc));
     let duration = duration_score(source.duration_ms, candidate.duration_ms);
     let album = match (&source.album, &candidate.album) {
-        (Some(a), Some(b)) => Some(sim(&fold(&a.title), &fold(&b.title))),
+        (Some(a), Some(b)) => Some(sim(&normalize_title(a).title, &normalize_title(b).title)),
         _ => None,
     };
     // Weights 0.45/0.30/0.15/0.10; missing parts give their weight to the rest.
@@ -303,6 +366,105 @@ pub fn score(source: &Track, candidate: &Track) -> f64 {
         s -= 0.35;
     }
     s.clamp(0.0, 1.0)
+}
+
+/// A candidate's position in the list it came from, and its score.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Ranked {
+    pub index: usize,
+    pub score: f64,
+}
+
+/// Penalty for a video when a studio recording scores about as well.
+const VIDEO_PENALTY: f64 = 0.05;
+
+/// Scores every candidate, best first. A video loses a little when there
+/// is a song candidate within the same margin, so the recording wins.
+pub fn rank(source: &Song, candidates: &[Song]) -> Vec<Ranked> {
+    let raw: Vec<f64> = candidates.iter().map(|c| score_songs(source, c)).collect();
+    let best_song = candidates
+        .iter()
+        .zip(&raw)
+        .filter(|(c, _)| !c.is_video)
+        .map(|(_, s)| *s)
+        .fold(f64::NEG_INFINITY, f64::max);
+    let mut ranked: Vec<Ranked> = candidates
+        .iter()
+        .zip(raw)
+        .enumerate()
+        .map(|(index, (c, s))| {
+            let score = if c.is_video && best_song >= s - VIDEO_PENALTY {
+                (s - VIDEO_PENALTY).max(0.0)
+            } else {
+                s
+            };
+            Ranked { index, score }
+        })
+        .collect();
+    ranked.sort_by(|a, b| b.score.total_cmp(&a.score).then(a.index.cmp(&b.index)));
+    ranked
+}
+
+/// What to do with a source track once its candidates are ranked.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Decision {
+    /// ≥ 0.90: take it.
+    Auto(Ranked),
+    /// 0.70–0.90: ask the user, with the best three.
+    Review(Vec<Ranked>),
+    /// < 0.70: not found (the best three are kept for a manual pick).
+    NotFound(Vec<Ranked>),
+}
+
+/// Applies the thresholds to a ranking (best first).
+pub fn decide(ranked: &[Ranked]) -> Decision {
+    let top: Vec<Ranked> = ranked.iter().take(3).copied().collect();
+    match ranked.first() {
+        Some(best) if best.score >= AUTO_MATCH => Decision::Auto(*best),
+        Some(best) if best.score >= REVIEW => Decision::Review(top),
+        _ => Decision::NotFound(top),
+    }
+}
+
+/// The query for a song: its main artist and title, without the labels.
+pub fn query_for(song: &Song, isrc: Option<&str>) -> TrackQuery {
+    TrackQuery {
+        title: strip_artist_prefix(&song.title, &song.artists).to_owned(),
+        artists: song.artists.clone(),
+        album: song.album.clone(),
+        duration_ms: song.duration_ms,
+        isrc: isrc.map(str::to_owned),
+    }
+}
+
+/// Search text: "{main artist} {normalized title}", keeping the words that
+/// make a different recording (so a live source finds live candidates).
+pub fn search_text(query: &TrackQuery) -> String {
+    let norm = normalize_title(&query.title);
+    let mut words = Vec::new();
+    if let Some(main) = query.artists.first() {
+        words.push(fold(main));
+    }
+    words.push(norm.title.clone());
+    for v in &norm.variants {
+        words.push(variant_word(*v).to_owned());
+    }
+    words.retain(|w| !w.is_empty());
+    words.join(" ")
+}
+
+fn variant_word(v: Variant) -> &'static str {
+    match v {
+        Variant::Live => "live",
+        Variant::Acoustic => "acoustic",
+        Variant::Remix => "remix",
+        Variant::Instrumental => "instrumental",
+        Variant::SpedUp => "sped up",
+        Variant::Slowed => "slowed",
+        Variant::Cover => "cover",
+        Variant::Karaoke => "karaoke",
+        Variant::Version => "version",
+    }
 }
 
 /// Best candidate and its score, if any reaches `threshold`.
@@ -511,5 +673,180 @@ mod tests {
         assert_eq!(probable_duplicates(&list), [vec![1, 3]]);
         // The same id twice is an exact duplicate, not a probable one.
         assert!(probable_duplicates(&[(1, &a), (2, &a)]).is_empty());
+    }
+
+    fn song(title: &str, artists: &[&str], secs: u64, video: bool) -> Song {
+        Song {
+            title: title.into(),
+            artists: artists.iter().map(|a| (*a).to_owned()).collect(),
+            album: None,
+            duration_ms: Some(secs * 1000),
+            is_video: video,
+        }
+    }
+
+    /// Pairs that must match automatically (same recording).
+    #[test]
+    fn real_cases_that_match() {
+        let cases = [
+            // Remaster labels in different places.
+            (
+                song(
+                    "Bohemian Rhapsody - Remastered 2011",
+                    &["Queen"],
+                    354,
+                    false,
+                ),
+                song(
+                    "Bohemian Rhapsody (Remastered 2011)",
+                    &["Queen"],
+                    355,
+                    false,
+                ),
+            ),
+            // The music video of a song: artist prefix, label and channel name.
+            (
+                song("Bohemian Rhapsody", &["Queen"], 354, false),
+                song(
+                    "Queen – Bohemian Rhapsody (Official Video Remastered)",
+                    &["Queen Official"],
+                    359,
+                    true,
+                ),
+            ),
+            // feat. in the title on one side, in the artist list on the other.
+            (
+                song("Levitating (feat. DaBaby)", &["Dua Lipa"], 203, false),
+                song("Levitating", &["Dua Lipa", "DaBaby"], 203, false),
+            ),
+            // Punctuation and accents.
+            (
+                song("Mr. Brightside", &["The Killers"], 222, false),
+                song("Mr Brightside", &["The Killers"], 223, false),
+            ),
+            (
+                song("Tití Me Preguntó", &["Bad Bunny"], 243, false),
+                song("Titi Me Pregunto", &["Bad Bunny"], 244, false),
+            ),
+            // Titles in other scripts match themselves.
+            (
+                song("紅蓮華", &["LiSA"], 239, false),
+                song("紅蓮華", &["LiSA"], 240, false),
+            ),
+            // " - Topic" channels and "Official Audio".
+            (
+                song("Blinding Lights", &["The Weeknd"], 200, false),
+                song(
+                    "Blinding Lights (Official Audio)",
+                    &["The Weeknd - Topic"],
+                    201,
+                    true,
+                ),
+            ),
+        ];
+        for (a, b) in cases {
+            let s = score_songs(&a, &b);
+            assert!(s >= AUTO_MATCH, "{} ↔ {}: {s}", a.title, b.title);
+        }
+    }
+
+    /// Pairs that must never match automatically (different recordings or songs).
+    #[test]
+    fn real_cases_that_do_not_match() {
+        let cases = [
+            (
+                song("Despacito", &["Luis Fonsi", "Daddy Yankee"], 229, false),
+                song(
+                    "Despacito - Remix",
+                    &["Luis Fonsi", "Daddy Yankee", "Justin Bieber"],
+                    228,
+                    false,
+                ),
+            ),
+            // The known F2 case: a solo "pop version" is another recording.
+            (
+                song("Despacito", &["Luis Fonsi", "Daddy Yankee"], 229, false),
+                song("Despacito (Versión Pop)", &["Luis Fonsi"], 209, false),
+            ),
+            (
+                song("Die For You", &["The Weeknd"], 260, false),
+                song("Die For You - Sped Up", &["The Weeknd"], 208, false),
+            ),
+            (
+                song("Hotel California", &["Eagles"], 391, false),
+                song("Hotel California - Live 1976", &["Eagles"], 400, false),
+            ),
+            // A translated version is a different song (it may go to review).
+            (
+                song("99 Luftballons", &["Nena"], 233, false),
+                song("99 Red Balloons", &["Nena"], 231, false),
+            ),
+            // Different scripts cannot be matched by text: not found, not a wrong match.
+            (
+                song("紅蓮華", &["LiSA"], 239, false),
+                song("Gurenge", &["LiSA"], 239, false),
+            ),
+            (
+                song("Yesterday", &["The Beatles"], 125, false),
+                song("Yesterday", &["Boyz II Men"], 190, false),
+            ),
+        ];
+        for (a, b) in cases {
+            let s = score_songs(&a, &b);
+            assert!(s < AUTO_MATCH, "{} ↔ {}: {s}", a.title, b.title);
+        }
+    }
+
+    #[test]
+    fn videos_lose_to_the_recording_and_thresholds_decide() {
+        let source = song("Instant Crush", &["Daft Punk"], 338, false);
+        let candidates = [
+            song("Instant Crush (Official Video)", &["Daft Punk"], 338, true),
+            song("Instant Crush", &["Daft Punk"], 338, false),
+            song("Get Lucky", &["Daft Punk"], 248, false),
+        ];
+        let ranked = rank(&source, &candidates);
+        assert_eq!(ranked[0].index, 1, "the song beats its video: {ranked:?}");
+        assert_eq!(ranked[1].index, 0);
+        assert!(matches!(decide(&ranked), Decision::Auto(r) if r.index == 1));
+
+        let review = [
+            Ranked {
+                index: 4,
+                score: 0.8,
+            },
+            Ranked {
+                index: 2,
+                score: 0.5,
+            },
+        ];
+        assert!(matches!(decide(&review), Decision::Review(top) if top.len() == 2));
+        let weak = [Ranked {
+            index: 0,
+            score: 0.4,
+        }];
+        assert!(matches!(decide(&weak), Decision::NotFound(top) if top.len() == 1));
+        assert_eq!(decide(&[]), Decision::NotFound(Vec::new()));
+    }
+
+    #[test]
+    fn search_text_is_artist_and_clean_title() {
+        let video = song(
+            "Queen – Bohemian Rhapsody (Official Video)",
+            &["Queen"],
+            359,
+            true,
+        );
+        assert_eq!(
+            search_text(&query_for(&video, None)),
+            "queen bohemian rhapsody"
+        );
+        let live = song("Hotel California (Live)", &["Eagles"], 430, false);
+        assert_eq!(
+            search_text(&query_for(&live, None)),
+            "eagles hotel california live"
+        );
+        let q = query_for(&live, Some("USEE10001992"));
+        assert_eq!(q.isrc.as_deref(), Some("USEE10001992"));
     }
 }
