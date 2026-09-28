@@ -2,6 +2,7 @@
 import { t } from "../i18n";
 import { ipc, type PlayContext, type Track, type WatchSeed } from "../ipc";
 import { downloadTracks, isDownloaded, removeDownloads } from "../stores/downloads";
+import { canEnrich, enrichTracks } from "../stores/enrich";
 import { addToPlaylist, createPlaylist, isLiked, library, setLiked } from "../stores/library";
 import { type MenuItem, openContextMenu, showToast } from "../stores/ui";
 
@@ -153,6 +154,15 @@ export function openTrackMenu(e: MouseEvent, tracks: Track[], ctx: MenuContext) 
           run: () => void removeDownloads(tracks),
         }
       : { id: "download", label: t("menu.download"), run: () => void downloadTracks(tracks) },
+    ...(tracks.every((x) => canEnrich(x, isDownloaded(x.video_id)))
+      ? [
+          {
+            id: "enrich",
+            label: t("menu.enrich"),
+            run: () => void enrichTracks(tracks.map((x) => x.video_id)),
+          },
+        ]
+      : []),
     {
       id: "start-radio",
       label: t("menu.startRadio"),

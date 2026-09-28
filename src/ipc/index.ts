@@ -25,6 +25,7 @@ export type {
   DownloadJob,
   DownloadProgress,
   DownloadStatus,
+  EnrichChanged,
   EqualizerSettings,
   ExportFormat,
   HomePage,
@@ -169,6 +170,8 @@ export const ipc = {
     call(commands.libPlaylistSetKeepDownloaded(id, keep)),
 
   dlEnqueue: (...a: Args<typeof commands.dlEnqueue>) => call(commands.dlEnqueue(...a)),
+  enrichTracks: (ids: string[]) => commands.enrichTracks(ids),
+  enrichStatus: () => commands.enrichStatus(),
   dlList: (limit: number) => call(commands.dlList(limit)),
   dlPause: (ids: number[] | null = null) => call(commands.dlPause(ids)),
   dlResume: (ids: number[] | null = null) => call(commands.dlResume(ids)),

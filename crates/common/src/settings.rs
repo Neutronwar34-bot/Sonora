@@ -291,6 +291,9 @@ pub struct AccountSettings {
     /// Application ID of the user's own Discord app (not a secret).
     #[serde(default)]
     pub discord_app_id: String,
+    /// AcoustID application key (free; identifies the app, not the user).
+    #[serde(default)]
+    pub acoustid_key: String,
 }
 
 impl Default for AccountSettings {
@@ -307,6 +310,7 @@ impl Default for AccountSettings {
             youtube_connected: false,
             discord_presence: false,
             discord_app_id: String::new(),
+            acoustid_key: String::new(),
         }
     }
 }

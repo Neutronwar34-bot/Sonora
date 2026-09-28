@@ -769,6 +769,20 @@ const es = {
   "discord.status.off": "Desactivado.",
   "discord.status.waiting": "Esperando a que Discord esté abierto…",
   "discord.status.connected": "Conectado a Discord.",
+  "menu.enrich": "Completar metadatos (AcoustID)",
+  "enrich.all": "Completar metadatos",
+  "enrich.progress": "Completando metadatos: {done} de {total} ({found} encontradas)…",
+  "enrich.queued": "{count} canciones en cola para completar metadatos",
+  "enrich.nothing": "No hay canciones descargadas ni importadas",
+  "enrich.finished": "Metadatos completados en {found} canciones; {missing} sin coincidencia",
+  "enrich.noKey": "Añade tu clave de AcoustID en Ajustes → Cuentas",
+  "enrich.invalidKey": "AcoustID rechazó la clave: revísala en Ajustes → Cuentas",
+  "acoustid.hint":
+    "Reconoce tus archivos por cómo suenan y añade ISRC, número de pista, fecha exacta y sello desde MusicBrainz.",
+  "acoustid.step1":
+    "Entra en acoustid.org/new-application (inicia sesión gratis) y registra una aplicación llamada «Sonora».",
+  "acoustid.step2": "Copia la «API key» de la aplicación, pégala aquí y guarda.",
+  "acoustid.key": "Clave de AcoustID",
 } as const;
 
 export type MessageKey = keyof typeof es;

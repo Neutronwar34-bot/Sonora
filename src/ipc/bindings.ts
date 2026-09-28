@@ -155,6 +155,13 @@ export const commands = {
 	libPlaylistImportRemote: (remoteId: string, name: string, description: string | null, tracks: Track[]) => typedError<string, AppError>(__TAURI_INVOKE("lib_playlist_import_remote", { remoteId, name, description, tracks })),
 	libPlaylistFindRemote: (remoteId: string) => typedError<string | null, AppError>(__TAURI_INVOKE("lib_playlist_find_remote", { remoteId })),
 	dlEnqueue: (items: NewDownload[]) => typedError<number, AppError>(__TAURI_INVOKE("dl_enqueue", { items })),
+	/**
+	 *  Queues tracks (downloaded or imported) to complete their tags with
+	 *  AcoustID and MusicBrainz; returns how many were queued.
+	 */
+	enrichTracks: (ids: string[]) => __TAURI_INVOKE<number>("enrich_tracks", { ids }),
+	/**  Progress of the metadata enrichment queue. */
+	enrichStatus: () => __TAURI_INVOKE<EnrichChanged>("enrich_status"),
 	/**  ffmpeg (only needed for MP3 downloads). */
 	dlFfmpegStatus: () => __TAURI_INVOKE<FfmpegStatus>("dl_ffmpeg_status"),
 	/**  Downloads ffmpeg (after the user confirmed the size). */
@@ -317,6 +324,7 @@ export const commands = {
 export const events = {
 	downloadsChanged: makeEvent<DownloadsChanged>("downloads-changed"),
 	downloadsProgress: makeEvent<DownloadsProgress>("downloads-progress"),
+	enrichChanged: makeEvent<EnrichChanged>("enrich-changed"),
 	libraryChanged: makeEvent<LibraryChanged>("library-changed"),
 	playerStateChanged: makeEvent<PlayerStateChanged>("player-state-changed"),
 	queueChanged: makeEvent<QueueChanged>("queue-changed"),
@@ -352,6 +360,8 @@ export type AccountSettings = {
 	discord_presence?: boolean,
 	/**  Application ID of the user's own Discord app (not a secret). */
 	discord_app_id?: string,
+	/**  AcoustID application key (free; identifies the app, not the user). */
+	acoustid_key?: string,
 };
 
 export type Album = {
@@ -544,6 +554,21 @@ export type DuplicateReport = {
 	exact: ExactDuplicate[],
 	/**  Groups of items that are probably the same song (review one by one). */
 	probable: PlaylistItem[][],
+};
+
+/**  Progress of the enrichment queue. */
+export type EnrichChanged = {
+	running: boolean,
+	/**  Tracks queued since the queue was last idle. */
+	total: number,
+	done: number,
+	/**  Tags completed. */
+	found: number,
+	/**  No trustworthy match (or not an audio file on disk). */
+	not_found: number,
+	failed: number,
+	/**  Why the queue stopped early: `no_key` or `invalid_key`. */
+	stopped: string | null,
 };
 
 /**  10-band equalizer (31 Hz … 16 kHz), gains in dB (±12). */

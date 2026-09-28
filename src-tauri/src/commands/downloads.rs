@@ -5,7 +5,7 @@ use std::sync::Arc;
 use sonora_common::Track;
 use sonora_library::downloads::{self as queue, DownloadJob, NewDownload};
 use sonora_library::playlists;
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State};
 use tauri_specta::Event;
 
 use crate::downloads::{Downloader, download_root};
@@ -235,4 +235,24 @@ pub async fn dl_ffmpeg_install(downloader: State<'_, Arc<Downloader>>) -> AppRes
         .await
         .map_err(|e| AppError::new(crate::error::ErrorCode::Network, e.to_string()))?;
     Ok(dl_ffmpeg_status(downloader))
+}
+
+/// Queues tracks (downloaded or imported) to complete their tags with
+/// AcoustID and MusicBrainz; returns how many were queued.
+#[tauri::command]
+#[specta::specta]
+pub fn enrich_tracks(app: AppHandle, ids: Vec<String>) -> u32 {
+    match app.try_state::<Arc<crate::enrich::Enricher>>() {
+        Some(enricher) => enricher.enqueue(&app, ids),
+        None => 0,
+    }
+}
+
+/// Progress of the metadata enrichment queue.
+#[tauri::command]
+#[specta::specta]
+pub fn enrich_status(app: AppHandle) -> crate::enrich::EnrichChanged {
+    app.try_state::<Arc<crate::enrich::Enricher>>()
+        .map(|e| e.progress())
+        .unwrap_or_default()
 }

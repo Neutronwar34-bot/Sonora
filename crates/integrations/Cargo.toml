@@ -16,6 +16,7 @@ serde_json.workspace = true
 serde = { workspace = true, features = ["derive"] }
 reqwest = { workspace = true, features = ["form"] }
 md-5 = "0.10"
+tokio = { workspace = true, features = ["time", "sync"] }
 
 [lints]
 workspace = true

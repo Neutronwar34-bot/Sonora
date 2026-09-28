@@ -1,10 +1,12 @@
 //! Integrations (see `docs/specs/integrations.md`): the operating system's
 //! media session (SMTC on Windows, MPRIS on Linux, Now Playing on macOS)
-//! through `souvlaki`, SponsorBlock, lyrics and Discord Rich Presence.
+//! through `souvlaki`, SponsorBlock, lyrics, Discord Rich Presence and
+//! AcoustID/MusicBrainz metadata.
 
 pub mod discord;
 pub mod lyrics;
 pub mod media;
+pub mod metadata;
 pub mod scrobble;
 pub mod sponsorblock;
 

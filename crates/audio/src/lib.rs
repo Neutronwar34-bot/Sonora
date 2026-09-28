@@ -4,6 +4,7 @@
 pub mod decode;
 mod engine;
 pub mod eq;
+pub mod fingerprint;
 pub mod gain;
 pub mod loudness;
 pub mod output;

@@ -105,6 +105,21 @@ pub fn set_loudness(conn: &Connection, id: &str, lufs: f64) -> Result<()> {
     Ok(())
 }
 
+/// Stores what fingerprinting found: the ISRC and the release year (known
+/// values are kept when nothing new was found).
+pub fn set_identifiers(
+    conn: &Connection,
+    id: &str,
+    isrc: Option<&str>,
+    year: Option<u16>,
+) -> Result<()> {
+    conn.prepare_cached(
+        "UPDATE tracks SET isrc = COALESCE(?2, isrc), year = COALESCE(?3, year) WHERE id = ?1",
+    )?
+    .execute((id, isrc, year))?;
+    Ok(())
+}
+
 /// Loudness (LUFS) of a track, and the average of its album's known tracks.
 pub fn loudness(conn: &Connection, id: &str) -> Result<(Option<f64>, Option<f64>)> {
     Ok(conn

@@ -135,7 +135,7 @@ pub fn read_tags(path: &Path) -> Result<FileTags> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tag::{TagInfo, write_tags};
+    use crate::tag::{ExtraTags, TagInfo, write_extra_tags, write_tags};
 
     fn wav(path: &Path) {
         // 0.1 s of silence, 8 kHz mono 16-bit.
@@ -213,5 +213,47 @@ mod tests {
         assert_eq!(t.artists, ["A"]);
         assert_eq!(t.album.as_deref(), Some("Album"));
         assert_eq!(t.year, Some(2001));
+    }
+
+    #[test]
+    fn extra_tags_are_added_without_touching_the_rest() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("e.wav");
+        wav(&path);
+        write_tags(
+            &path,
+            &TagInfo {
+                title: "Song".into(),
+                artists: vec!["A".into()],
+                ..TagInfo::default()
+            },
+        )
+        .unwrap();
+        write_extra_tags(
+            &path,
+            &ExtraTags {
+                isrc: Some("GBUM71029604".into()),
+                track_no: Some(11),
+                disc_no: Some(1),
+                date: Some("1975-11-21".into()),
+                label: Some("EMI".into()),
+                recording_id: Some("rec-1".into()),
+                release_id: None,
+            },
+        )
+        .unwrap();
+        let t = read_tags(&path).unwrap();
+        assert_eq!(t.title, "Song");
+        assert_eq!(t.artists, ["A"]);
+        assert_eq!(t.year, Some(1975));
+        let file = lofty::read_from_path(&path).unwrap();
+        let tag = file.primary_tag().unwrap();
+        assert_eq!(
+            tag.get_string(&lofty::tag::ItemKey::Isrc),
+            Some("GBUM71029604")
+        );
+        assert_eq!(tag.get_string(&lofty::tag::ItemKey::Label), Some("EMI"));
+        assert_eq!(lofty::tag::Accessor::track(tag), Some(11));
+        assert_eq!(lofty::tag::Accessor::disk(tag), Some(1));
     }
 }

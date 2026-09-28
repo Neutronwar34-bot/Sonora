@@ -9,6 +9,7 @@ use crate::commands::{
     app, catalog, discovery, downloads, library, lyrics, player, scrobble, settings, sync, system,
     tools,
 };
+use crate::enrich::EnrichChanged;
 use crate::events::{DownloadsChanged, DownloadsProgress, LibraryChanged, SettingsChanged};
 use crate::player::{PlayerStateChanged, QueueChanged, SegmentSkipped};
 use crate::sync_jobs::SyncJobChanged;
@@ -85,6 +86,8 @@ pub fn builder() -> Builder<tauri::Wry> {
             library::lib_playlist_import_remote,
             library::lib_playlist_find_remote,
             downloads::dl_enqueue,
+            downloads::enrich_tracks,
+            downloads::enrich_status,
             downloads::dl_ffmpeg_status,
             downloads::dl_ffmpeg_install,
             downloads::dl_list,
@@ -164,7 +167,8 @@ pub fn builder() -> Builder<tauri::Wry> {
             LibraryChanged,
             DownloadsChanged,
             DownloadsProgress,
-            SyncJobChanged
+            SyncJobChanged,
+            EnrichChanged
         ])
         // Millisecond timestamps and durations fit in f64 without precision loss (< 2^53).
         .dangerously_cast_bigints_to_number()

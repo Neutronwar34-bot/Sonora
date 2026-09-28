@@ -1237,6 +1237,36 @@ function Discord(p: { s: Settings }) {
   );
 }
 
+function AcoustId(p: { s: Settings }) {
+  const [key, setKey] = createSignal(p.s.accounts.acoustid_key ?? "");
+  const saved = () => (p.s.accounts.acoustid_key ?? "") === key().trim();
+  return (
+    <div data-ui="account-form">
+      <ol data-ui="setting-hint">
+        <li>{t("acoustid.step1")}</li>
+        <li>{t("acoustid.step2")}</li>
+      </ol>
+      <input
+        data-ui="input"
+        type="text"
+        spellcheck={false}
+        autocomplete="off"
+        aria-label={t("acoustid.key")}
+        placeholder={t("acoustid.key")}
+        value={key()}
+        onInput={(e) => setKey(e.currentTarget.value)}
+      />
+      <Dynamic
+        component={slot("Button")}
+        disabled={saved()}
+        onClick={() => patch("accounts", { acoustid_key: key().trim() })}
+      >
+        {t("common.save")}
+      </Dynamic>
+    </div>
+  );
+}
+
 function Accounts(p: { s: Settings }) {
   const [status, { refetch }] = createResource(() => ipc.scrobbleStatus().catch(() => null));
   const refresh = () => void refetch();
@@ -1273,6 +1303,9 @@ function Accounts(p: { s: Settings }) {
       </Row>
       <Row label="Discord">
         <Discord s={p.s} />
+      </Row>
+      <Row label="AcoustID" hint={t("acoustid.hint")}>
+        <AcoustId s={p.s} />
       </Row>
     </Group>
   );

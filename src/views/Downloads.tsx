@@ -6,7 +6,8 @@ import { playTracks } from "../hooks/trackActions";
 import { t } from "../i18n";
 import { type DownloadJob, ipc } from "../ipc";
 import { artistNames } from "../lib/format";
-import { jobs, progress, watchJobs } from "../stores/downloads";
+import { downloadedIds, jobs, progress, watchJobs } from "../stores/downloads";
+import { enrichProgress, enrichTracks } from "../stores/enrich";
 import { settings, updateSettings } from "../stores/settings";
 import { slot } from "../themes/registry";
 
@@ -130,12 +131,26 @@ export default function DownloadsView() {
         <Show when={folder()}>{(f) => t("downloads.folder", { folder: f() })}</Show>
       </p>
 
+      <Show when={enrichProgress()?.running ? enrichProgress() : null}>
+        {(p) => (
+          <p data-ui="setting-hint" role="status">
+            {t("enrich.progress", { done: p().done, total: p().total, found: p().found })}
+          </p>
+        )}
+      </Show>
       <div data-ui="toolbar">
         <Dynamic component={slot("Button")} onClick={() => void ipc.dlResume()}>
           {t("downloads.resumeAll")}
         </Dynamic>
         <Dynamic component={slot("Button")} onClick={() => void ipc.dlPause()}>
           {t("downloads.pauseAll")}
+        </Dynamic>
+        <Dynamic
+          component={slot("Button")}
+          disabled={enrichProgress()?.running ?? false}
+          onClick={() => void enrichTracks([...downloadedIds()])}
+        >
+          {t("enrich.all")}
         </Dynamic>
         <Dynamic
           component={slot("Button")}

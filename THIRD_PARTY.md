@@ -94,3 +94,5 @@ Vite, vite-plugin-solid, TypeScript, Biome, Vitest, jsdom, @solidjs/testing-libr
 | [opus-decoder](https://crates.io/crates/opus-decoder) (copia en `third_party/opus-decoder` con un arreglo, ver `SONORA.md`) | Decodificación Opus en Rust puro | MIT o Apache-2.0 |
 | [base64](https://github.com/marshallpierce/rust-base64) | Imágenes PNG del Wrapped que envía la interfaz | MIT o Apache-2.0 |
 | [discord-rich-presence](https://github.com/vionya/discord-rich-presence) | Rich Presence de Discord por IPC local | MIT |
+| [rusty-chromaprint](https://github.com/darksv/rusty-chromaprint) | Huella acústica compatible con Chromaprint/`fpcalc` para AcoustID | MIT |
+| [AcoustID](https://acoustid.org) y [MusicBrainz](https://musicbrainz.org) (servicios web) | Reconocimiento por huella y metadatos (ISRC, pista, fecha, sello); datos de MusicBrainz bajo CC0 | Clave de aplicación gratuita del usuario |

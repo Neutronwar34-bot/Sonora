@@ -764,6 +764,20 @@ const en: Messages = {
   "discord.status.off": "Off.",
   "discord.status.waiting": "Waiting for Discord to be open…",
   "discord.status.connected": "Connected to Discord.",
+  "menu.enrich": "Complete metadata (AcoustID)",
+  "enrich.all": "Complete metadata",
+  "enrich.progress": "Completing metadata: {done} of {total} ({found} found)…",
+  "enrich.queued": "{count} songs queued to complete metadata",
+  "enrich.nothing": "No downloaded or imported songs",
+  "enrich.finished": "Metadata completed for {found} songs; {missing} without a match",
+  "enrich.noKey": "Add your AcoustID key in Settings → Accounts",
+  "enrich.invalidKey": "AcoustID rejected the key: check it in Settings → Accounts",
+  "acoustid.hint":
+    "Recognizes your files by how they sound and adds ISRC, track number, exact date and label from MusicBrainz.",
+  "acoustid.step1":
+    "Go to acoustid.org/new-application (sign in for free) and register an application named “Sonora”.",
+  "acoustid.step2": "Copy the application's “API key”, paste it here and save.",
+  "acoustid.key": "AcoustID key",
 };
 
 export default en;

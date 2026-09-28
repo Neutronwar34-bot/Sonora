@@ -91,3 +91,52 @@ pub fn write_tags(path: &Path, info: &TagInfo) -> Result<()> {
     file.save_to_path(path, WriteOptions::default())?;
     Ok(())
 }
+
+/// Details found by AcoustID/MusicBrainz. Only the fields present are
+/// written; title, artists and album stay as they are.
+#[derive(Debug, Clone, Default)]
+pub struct ExtraTags {
+    pub isrc: Option<String>,
+    pub track_no: Option<u32>,
+    pub disc_no: Option<u32>,
+    /// "YYYY", "YYYY-MM" or "YYYY-MM-DD".
+    pub date: Option<String>,
+    pub label: Option<String>,
+    pub recording_id: Option<String>,
+    pub release_id: Option<String>,
+}
+
+/// Adds `extra` to the tags of the file at `path`.
+pub fn write_extra_tags(path: &Path, extra: &ExtraTags) -> Result<()> {
+    let mut file = Probe::open(path)?.guess_file_type()?.read()?;
+    let tag_type = file.primary_tag_type();
+    if file.tag(tag_type).is_none() {
+        file.insert_tag(Tag::new(tag_type));
+    }
+    let Some(tag) = file.tag_mut(tag_type) else {
+        return Ok(());
+    };
+    let texts = [
+        (ItemKey::Isrc, &extra.isrc),
+        (ItemKey::Label, &extra.label),
+        (ItemKey::RecordingDate, &extra.date),
+        (ItemKey::MusicBrainzRecordingId, &extra.recording_id),
+        (ItemKey::MusicBrainzReleaseId, &extra.release_id),
+    ];
+    for (key, value) in texts {
+        if let Some(v) = value {
+            tag.insert_text(key, v.clone());
+        }
+    }
+    if let Some(year) = extra.date.as_deref().and_then(|d| d.get(..4)) {
+        tag.insert_text(ItemKey::Year, year.to_owned());
+    }
+    if let Some(n) = extra.track_no {
+        tag.set_track(n);
+    }
+    if let Some(n) = extra.disc_no {
+        tag.set_disk(n);
+    }
+    file.save_to_path(path, WriteOptions::default())?;
+    Ok(())
+}
