@@ -717,6 +717,72 @@ pub fn items_range(
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
 }
 
+/// A service a local playlist can be linked to after a sync. YouTube Music
+/// and the YouTube Data API share playlist ids, so they share the column.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RemoteService {
+    YouTube,
+    Spotify,
+}
+
+impl RemoteService {
+    fn column(self) -> &'static str {
+        match self {
+            Self::YouTube => "remote_ytm_id",
+            Self::Spotify => "remote_spotify_id",
+        }
+    }
+}
+
+/// The local playlist linked to `remote_id` on `service`.
+pub fn find_linked(
+    conn: &Connection,
+    service: RemoteService,
+    remote_id: &str,
+) -> Result<Option<String>> {
+    let sql = format!("SELECT id FROM playlists WHERE {} = ?1", service.column());
+    Ok(conn
+        .prepare_cached(&sql)?
+        .query_row([remote_id], |r| r.get(0))
+        .optional()?)
+}
+
+/// The id of `playlist` on `service`, if it was synced there.
+pub fn remote_id(
+    conn: &Connection,
+    playlist: &str,
+    service: RemoteService,
+) -> Result<Option<String>> {
+    let sql = format!("SELECT {} FROM playlists WHERE id = ?1", service.column());
+    Ok(conn
+        .prepare_cached(&sql)?
+        .query_row([playlist], |r| r.get::<_, Option<String>>(0))
+        .optional()?
+        .flatten())
+}
+
+pub fn set_remote_id(
+    conn: &Connection,
+    playlist: &str,
+    service: RemoteService,
+    remote_id: &str,
+) -> Result<()> {
+    let sql = format!(
+        "UPDATE playlists SET {} = ?2 WHERE id = ?1",
+        service.column()
+    );
+    conn.prepare_cached(&sql)?.execute((playlist, remote_id))?;
+    Ok(())
+}
+
+/// Track ids already in a playlist.
+pub fn track_ids(conn: &Connection, playlist: &str) -> Result<std::collections::HashSet<String>> {
+    Ok(conn
+        .prepare_cached("SELECT track_id FROM playlist_items WHERE playlist_id = ?1")?
+        .query_map([playlist], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?)
+}
+
 /// The local copy of a remote playlist, if it was saved before.
 pub fn find_by_remote(conn: &Connection, remote_ytm_id: &str) -> Result<Option<String>> {
     Ok(conn
@@ -1071,5 +1137,29 @@ mod tests {
             .map(|t| t.video_id)
             .collect();
         assert_eq!(ids, ["x", "y", "z"]);
+    }
+
+    #[test]
+    fn playlists_link_to_remote_services() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = crate::Database::open(&dir.path().join("sonora.db")).unwrap();
+        db.write_blocking(|c| {
+            let id = create(c, "Para correr", None)?;
+            assert_eq!(remote_id(c, &id, RemoteService::Spotify)?, None);
+            set_remote_id(c, &id, RemoteService::Spotify, "sp1")?;
+            set_remote_id(c, &id, RemoteService::YouTube, "PL1")?;
+            assert_eq!(
+                remote_id(c, &id, RemoteService::Spotify)?.as_deref(),
+                Some("sp1")
+            );
+            assert_eq!(
+                find_linked(c, RemoteService::YouTube, "PL1")?.as_deref(),
+                Some(id.as_str())
+            );
+            assert_eq!(find_linked(c, RemoteService::Spotify, "PL1")?, None);
+            assert!(track_ids(c, &id)?.is_empty());
+            Ok(())
+        })
+        .unwrap();
     }
 }

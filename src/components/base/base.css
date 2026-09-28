@@ -2042,3 +2042,112 @@ html[data-window="mini"] body {
     var(--bg-sunken) var(--level, 0%)
   );
 }
+
+/* Sync view */
+[data-ui="sync-new"],
+[data-ui="sync-jobs"],
+[data-ui="sync-review"] {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--space-unit) * 3);
+  margin-bottom: calc(var(--space-unit) * 8);
+  max-width: 900px;
+}
+
+[data-ui="check-row"] {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--space-unit) * 2);
+}
+
+[data-ui="sync-job-list"],
+[data-ui="sync-review-list"] {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--space-unit) * 3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+[data-ui="sync-job"] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(var(--space-unit) * 2);
+  padding: calc(var(--space-unit) * 3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+[data-ui="sync-job-meta"],
+[data-ui="sync-source"],
+[data-ui="sync-candidate-text"] {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+[data-ui="sync-job-meta"] {
+  flex: 1 1 320px;
+  gap: 2px;
+}
+
+[data-ui="sync-job-actions"] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--space-unit) * 2);
+}
+
+[data-ui="sync-review-item"] {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--space-unit) * 2);
+  padding: calc(var(--space-unit) * 3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+[data-ui="sync-source"] {
+  margin: 0;
+}
+
+[data-ui="sync-candidates"] {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: calc(var(--space-unit) * 2);
+}
+
+[data-ui="sync-candidate"] {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--space-unit) * 2);
+  padding: calc(var(--space-unit) * 2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  color: var(--fg);
+  text-align: left;
+  cursor: pointer;
+}
+
+[data-ui="sync-candidate"][aria-pressed="true"] {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+[data-ui="sync-candidate-text"] {
+  flex: 1;
+}
+
+[data-ui="sync-candidate-text"] span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+[data-ui="sync-score"] {
+  color: var(--fg-muted);
+  font-variant-numeric: tabular-nums;
+}

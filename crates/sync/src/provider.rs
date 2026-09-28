@@ -6,11 +6,12 @@ use std::pin::Pin;
 
 use serde::{Deserialize, Serialize};
 use sonora_common::{Track, TrackKind};
+use specta::Type;
 
 /// A boxed future, so providers can be used as `dyn MusicProvider`.
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]
 #[serde(rename_all = "snake_case")]
 pub enum ProviderId {
     /// YouTube Music through its web API, with the user's session.
@@ -43,7 +44,7 @@ impl ProviderId {
 /// Source name for local (Sonora) tracks in `sync_matches`.
 pub const LOCAL_PROVIDER: &str = "sonora";
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct RemotePlaylist {
     pub id: String,
     pub title: String,
@@ -53,7 +54,7 @@ pub struct RemotePlaylist {
     pub owner: Option<String>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "snake_case")]
 pub enum RemoteKind {
     /// A studio recording ("song" on YouTube Music, any track on Spotify).
@@ -63,7 +64,7 @@ pub enum RemoteKind {
 }
 
 /// A track on another service.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 pub struct RemoteTrack {
     /// Id on that service (video id, Spotify track id…).
     pub id: String,
@@ -107,7 +108,7 @@ pub struct TrackQuery {
 }
 
 /// Estimated use of a daily quota (YouTube Data API).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct QuotaStatus {
     pub used: u32,
     pub limit: u32,

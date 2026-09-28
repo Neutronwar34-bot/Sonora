@@ -19,6 +19,7 @@ export type {
   Artist,
   ArtistSummary,
   BrowseLink,
+  Candidate,
   DownloadFormat,
   DownloadJob,
   DownloadProgress,
@@ -28,6 +29,8 @@ export type {
   HomePage,
   HomeShelf,
   ImportReport,
+  ItemView,
+  JobView,
   Levels,
   LibraryChanged,
   LibraryScope,
@@ -201,6 +204,18 @@ export const ipc = {
   youtubeApiSignIn: (clientId: string, clientSecret: string) =>
     call(commands.youtubeApiSignIn(clientId, clientSecret)),
   youtubeApiSignOut: () => call(commands.youtubeApiSignOut()),
+  syncProviders: () => commands.syncProviders(),
+  syncRemotePlaylists: (provider: string) => call(commands.syncRemotePlaylists(provider)),
+  syncStart: (...a: Args<typeof commands.syncStart>) => call(commands.syncStart(...a)),
+  syncJobs: () => call(commands.syncJobs()),
+  syncJobItems: (id: number) => call(commands.syncJobItems(id)),
+  syncChoose: (id: number, position: number, candidate: string | null) =>
+    call(commands.syncChoose(id, position, candidate)),
+  syncSearch: (id: number, position: number, query: string) =>
+    call(commands.syncSearch(id, position, query)),
+  syncResume: (id: number) => call(commands.syncResume(id)),
+  syncCancel: (id: number) => call(commands.syncCancel(id)),
+  syncSaveReport: (id: number) => call(commands.syncSaveReport(id)),
   searchHistoryList: (prefix: string, limit: number) =>
     call(commands.searchHistoryList(prefix, limit)),
   searchHistoryRemove: (query: string) => call(commands.searchHistoryRemove(query)),

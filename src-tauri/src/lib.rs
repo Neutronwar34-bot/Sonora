@@ -17,6 +17,7 @@ mod secrets;
 mod shortcuts;
 mod spotify_account;
 mod state;
+mod sync_jobs;
 mod youtube_account;
 mod ytm_account;
 
@@ -157,6 +158,7 @@ pub fn run() {
             media::start(app.handle());
             discovery::start(app.handle().clone());
             ytm_account::start(app.handle().clone());
+            sync_jobs::start_background(app.handle().clone());
             let local = local_files::LocalLibrary::new(app.handle().clone());
             local.start();
             app.manage(local);

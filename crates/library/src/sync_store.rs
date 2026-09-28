@@ -172,6 +172,21 @@ pub fn set_job_state(conn: &Connection, id: i64, state: &str, error: Option<&str
     Ok(())
 }
 
+pub fn set_job_name(conn: &Connection, id: i64, name: &str) -> Result<()> {
+    conn.prepare_cached("UPDATE sync_jobs SET source_name = ?2, updated_at = ?3 WHERE id = ?1")?
+        .execute((id, name, unix_now()))?;
+    Ok(())
+}
+
+/// Tracks still under review when the user moves on are skipped.
+pub fn skip_unreviewed(conn: &Connection, id: i64) -> Result<()> {
+    conn.prepare_cached(
+        "UPDATE sync_job_items SET state = 'skipped' WHERE job_id = ?1 AND state = 'review'",
+    )?
+    .execute([id])?;
+    refresh_job_counts(conn, id)
+}
+
 pub fn set_job_target(conn: &Connection, id: i64, target_id: &str) -> Result<()> {
     conn.prepare_cached("UPDATE sync_jobs SET target_id = ?2, updated_at = ?3 WHERE id = ?1")?
         .execute((id, target_id, unix_now()))?;

@@ -69,6 +69,18 @@ pub fn upsert_tracks(conn: &mut Connection, tracks: &[Track]) -> Result<()> {
     Ok(())
 }
 
+/// A track of the library by id.
+pub fn get(conn: &Connection, id: &str) -> Result<Option<Track>> {
+    let sql = format!(
+        "SELECT {} FROM tracks t WHERE t.id = ?1",
+        crate::search::TRACK_COLUMNS
+    );
+    Ok(conn
+        .prepare_cached(&sql)?
+        .query_row([id], crate::search::track_from_row)
+        .optional()?)
+}
+
 pub fn track_exists(conn: &Connection, id: &str) -> Result<bool> {
     Ok(conn
         .prepare_cached("SELECT 1 FROM tracks WHERE id = ?1")?

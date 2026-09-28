@@ -6,10 +6,12 @@ use std::path::Path;
 use tauri_specta::{Builder, collect_commands, collect_events};
 
 use crate::commands::{
-    app, catalog, discovery, downloads, library, lyrics, player, scrobble, settings, system, tools,
+    app, catalog, discovery, downloads, library, lyrics, player, scrobble, settings, sync, system,
+    tools,
 };
 use crate::events::{DownloadsChanged, DownloadsProgress, LibraryChanged, SettingsChanged};
 use crate::player::{PlayerStateChanged, QueueChanged, SegmentSkipped};
+use crate::sync_jobs::SyncJobChanged;
 
 /// Bindings file, relative to the `src-tauri` crate root.
 pub const BINDINGS_PATH: &str = "../src/ipc/bindings.ts";
@@ -139,7 +141,17 @@ pub fn builder() -> Builder<tauri::Wry> {
             scrobble::scrobble_lastfm_begin,
             scrobble::scrobble_lastfm_finish,
             scrobble::scrobble_listenbrainz_connect,
-            scrobble::scrobble_disconnect
+            scrobble::scrobble_disconnect,
+            sync::sync_providers,
+            sync::sync_remote_playlists,
+            sync::sync_start,
+            sync::sync_jobs,
+            sync::sync_job_items,
+            sync::sync_choose,
+            sync::sync_search,
+            sync::sync_resume,
+            sync::sync_cancel,
+            sync::sync_save_report
         ])
         .events(collect_events![
             SettingsChanged,
@@ -148,7 +160,8 @@ pub fn builder() -> Builder<tauri::Wry> {
             SegmentSkipped,
             LibraryChanged,
             DownloadsChanged,
-            DownloadsProgress
+            DownloadsProgress,
+            SyncJobChanged
         ])
         // Millisecond timestamps and durations fit in f64 without precision loss (< 2^53).
         .dangerously_cast_bigints_to_number()

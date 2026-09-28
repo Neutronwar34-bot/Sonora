@@ -279,6 +279,27 @@ export const commands = {
 	scrobbleLastfmFinish: () => typedError<string, AppError>(__TAURI_INVOKE("scrobble_lastfm_finish")),
 	scrobbleListenbrainzConnect: (token: string) => typedError<string, AppError>(__TAURI_INVOKE("scrobble_listenbrainz_connect", { token })),
 	scrobbleDisconnect: (service: ScrobbleService) => typedError<null, AppError>(__TAURI_INVOKE("scrobble_disconnect", { service })),
+	/**  Which services can be used, and how. */
+	syncProviders: () => __TAURI_INVOKE<ProviderStatus[]>("sync_providers"),
+	/**  The user's playlists on a service. */
+	syncRemotePlaylists: (provider: string) => typedError<RemotePlaylist[], AppError>(__TAURI_INVOKE("sync_remote_playlists", { provider })),
+	/**
+	 *  Starts an import (`source`: remote playlist id or link) or an export
+	 *  (`source`: local playlist id). Returns the job id.
+	 */
+	syncStart: (direction: string, provider: string, source: string, name: string, onlyAuto: boolean) => typedError<number, AppError>(__TAURI_INVOKE("sync_start", { direction, provider, source, name, onlyAuto })),
+	/**  Recent jobs, newest first. */
+	syncJobs: () => typedError<JobView[], AppError>(__TAURI_INVOKE("sync_jobs")),
+	syncJobItems: (id: number) => typedError<ItemView[], AppError>(__TAURI_INVOKE("sync_job_items", { id })),
+	/**  Picks a candidate for a track under review (`None`: skip it). */
+	syncChoose: (id: number, position: number, candidate: string | null) => typedError<null, AppError>(__TAURI_INVOKE("sync_choose", { id, position, candidate })),
+	/**  Manual search for one track of a job. */
+	syncSearch: (id: number, position: number, query: string) => typedError<Candidate[], AppError>(__TAURI_INVOKE("sync_search", { id, position, query })),
+	/**  Ends the review (writes what was matched) or retries a paused job. */
+	syncResume: (id: number) => typedError<null, AppError>(__TAURI_INVOKE("sync_resume", { id })),
+	syncCancel: (id: number) => typedError<null, AppError>(__TAURI_INVOKE("sync_cancel", { id })),
+	/**  Saves the job report as CSV where the user chooses. `None`: cancelled. */
+	syncSaveReport: (id: number) => typedError<string | null, AppError>(__TAURI_INVOKE("sync_save_report", { id })),
 };
 
 /** Events */
@@ -290,6 +311,7 @@ export const events = {
 	queueChanged: makeEvent<QueueChanged>("queue-changed"),
 	segmentSkipped: makeEvent<SegmentSkipped>("segment-skipped"),
 	settingsChanged: makeEvent<SettingsChanged>("settings-changed"),
+	syncJobChanged: makeEvent<SyncJobChanged>("sync-job-changed"),
 };
 
 /* Types */
@@ -419,6 +441,20 @@ export type CacheUsage = {
 	log_bytes: number,
 	/**  yt-dlp, ffmpeg and custom covers. */
 	other_bytes: number,
+};
+
+/**  A possible match for a source track. */
+export type Candidate = {
+	id: string,
+	title: string,
+	artists: string[],
+	album: string | null,
+	duration_ms: number | null,
+	thumbnail: string | null,
+	video: boolean,
+	score: number | null,
+	/**  The full track when the target is the library (imports). */
+	track: Track | null,
 };
 
 export type Diagnostics = {
@@ -551,6 +587,38 @@ export type ImportReport = {
 	review: ReviewItem[],
 	/**  Entries nothing was found for. */
 	unmatched: string[],
+};
+
+export type ItemView = {
+	position: number,
+	source: RemoteTrack,
+	/**  `pending`, `auto`, `review`, `chosen`, `not_found`, `skipped`, `written`. */
+	state: string,
+	candidates: Candidate[],
+	chosen_id: string | null,
+	score: number | null,
+};
+
+export type JobView = {
+	id: number,
+	/**  `import` or `export`. */
+	direction: string,
+	provider: string,
+	source_id: string,
+	source_name: string,
+	target_id: string | null,
+	/**  `reading`, `matching`, `review`, `writing`, `done`, `failed`, `cancelled`. */
+	state: string,
+	only_auto: boolean,
+	total: number,
+	matched: number,
+	review: number,
+	not_found: number,
+	written: number,
+	/**  Why the job stopped or is waiting (`quota`, `rate_limited`, `forbidden: …`). */
+	error: string | null,
+	created_at: number,
+	updated_at: number,
 };
 
 export type Language = 
@@ -770,6 +838,16 @@ export type PositionUpdate = {
 	dur_ms: number,
 };
 
+export type ProviderStatus = {
+	/**  `ytm`, `spotify`, `spotify_public` or `youtube`. */
+	key: string,
+	connected: boolean,
+	/**  Can list the user's playlists (otherwise a link or id is pasted). */
+	can_list: boolean,
+	/**  Can be the target of an export. */
+	can_write: boolean,
+};
+
 /**  Emitted when the queue changes (Rust → UI only). */
 export type QueueChanged = QueueView;
 
@@ -795,6 +873,34 @@ export type RegionSettings = {
 	country: string | null,
 	/**  Content language (`hl`); `None` follows the interface language. */
 	content_language: string | null,
+};
+
+export type RemoteKind = 
+/**  A studio recording ("song" on YouTube Music, any track on Spotify). */
+"song" | 
+/**  A video (music video or user upload). */
+"video";
+
+export type RemotePlaylist = {
+	id: string,
+	title: string,
+	description: string | null,
+	track_count: number | null,
+	thumbnail: string | null,
+	owner: string | null,
+};
+
+/**  A track on another service. */
+export type RemoteTrack = {
+	/**  Id on that service (video id, Spotify track id…). */
+	id: string,
+	title: string,
+	artists: string[],
+	album: string | null,
+	duration_ms: number | null,
+	isrc: string | null,
+	kind: RemoteKind,
+	thumbnail: string | null,
 };
 
 export type RepeatMode = "off" | "all" | "one";
@@ -956,6 +1062,11 @@ export type Suggestions = {
 	queries: string[],
 	/**  Direct matches (artists, songs, albums) shown under the completions. */
 	items: ShelfItem[],
+};
+
+/**  Emitted whenever a job advances or changes state. */
+export type SyncJobChanged = {
+	job: JobView,
 };
 
 /**  A thumbnail. `url` is the base URL; sizes are requested later with suffixes. */

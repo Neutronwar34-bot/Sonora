@@ -136,7 +136,6 @@ pub async fn sign_out(app: &AppHandle) -> Result<(), String> {
 }
 
 /// A provider with the saved credentials and today's quota use.
-#[expect(dead_code, reason = "used by sync jobs (T3.5)")]
 pub async fn provider(app: &AppHandle) -> Result<YoutubeApiProvider, String> {
     let tokens: Tokens = secrets::get(secrets::YOUTUBE_TOKENS)
         .and_then(|j| serde_json::from_str(&j).ok())

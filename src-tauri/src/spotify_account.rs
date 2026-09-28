@@ -35,7 +35,6 @@ fn client_id(app: &AppHandle) -> Result<String, String> {
     }
 }
 
-#[expect(dead_code, reason = "used by sync jobs (T3.5)")]
 fn saved_tokens() -> Option<Tokens> {
     serde_json::from_str(&secrets::get(secrets::SPOTIFY_TOKENS)?).ok()
 }
@@ -71,7 +70,6 @@ async fn save_user(app: &AppHandle, user: Option<String>) -> Result<(), String> 
 }
 
 /// A provider with the saved tokens, if connected.
-#[expect(dead_code, reason = "used by sync jobs (T3.5)")]
 pub fn provider(app: &AppHandle) -> Result<SpotifyProvider, String> {
     let tokens = saved_tokens().ok_or("Spotify is not connected")?;
     Ok(SpotifyProvider::new(

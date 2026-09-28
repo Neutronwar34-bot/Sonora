@@ -4952,6 +4952,7 @@ dependencies = [
  "sha2",
  "sonora-common",
  "sonora-ytm",
+ "specta",
  "strsim",
  "thiserror 2.0.20",
  "tokio",

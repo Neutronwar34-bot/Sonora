@@ -9,5 +9,6 @@ pub mod lyrics;
 pub mod player;
 pub mod scrobble;
 pub mod settings;
+pub mod sync;
 pub mod system;
 pub mod tools;
