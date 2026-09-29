@@ -461,3 +461,8 @@
     animation: none;
   }
 }
+
+/* Phone layout: the content sits on one translucent panel over the scene. */
+[data-theme="vapor"] [data-shell="mobile"] > [data-region="content"] {
+  background: var(--panel);
+}

@@ -843,6 +843,7 @@ button:disabled {
 
 [data-ui="setting-row"] {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: calc(var(--space-unit) * 6);
@@ -850,8 +851,11 @@ button:disabled {
   border-bottom: 1px solid var(--border);
 }
 
+/* The text keeps a readable width; a control that doesn't fit beside it
+   goes to the next line (phones, narrow windows). */
 [data-ui="setting-text"] {
   display: flex;
+  flex: 1 1 16rem;
   flex-direction: column;
   gap: 2px;
   min-width: 0;
@@ -865,9 +869,12 @@ button:disabled {
 
 [data-ui="setting-control"] {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: calc(var(--space-unit) * 2);
   flex-shrink: 0;
+  max-width: 100%;
+  min-width: 0;
 }
 
 [data-ui="setting-control"] [data-ui="input"][type="number"] {

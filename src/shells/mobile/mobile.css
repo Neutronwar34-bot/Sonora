@@ -1,8 +1,12 @@
 /* Touch layout (T4.7). Sizes follow touch guidelines: 48 px targets. */
 
+/* Themes paint their background on their own desktop shells: the phone
+   layout paints the theme's colors itself. */
 [data-shell="mobile"] {
   --tabbar-height: 60px;
   --mini-height: 64px;
+  background: var(--bg);
+  color: var(--fg);
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -210,4 +214,60 @@ html[data-mobile] [data-ui="context-menu"] [role="menuitem"] {
       opacity: 0;
     }
   }
+}
+
+/* Themes size page titles for wide windows: on a phone they must fit. */
+html[data-mobile] [data-shell="mobile"] [data-ui="page-title"] {
+  font-size: clamp(26px, 9vw, 40px);
+  line-height: 1.1;
+  letter-spacing: 0.01em;
+  overflow-wrap: break-word;
+}
+
+/* Scene behind the app for themes that draw one (Vaporwave, Aurora). */
+[data-shell="mobile"] > [data-ui="desktop-backdrop"] {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+}
+
+[data-shell="mobile"] > [data-region="content"],
+[data-shell="mobile"] > [data-region="player"],
+[data-shell="mobile"] > [data-region="nav"] {
+  position: relative;
+  z-index: 1;
+}
+
+/* Page headers stack on a phone: cover on top, text below at full width. */
+html[data-mobile] [data-shell="mobile"] [data-ui="page-header"] {
+  flex-direction: column;
+  align-items: stretch;
+  gap: calc(var(--space-unit) * 4);
+}
+
+html[data-mobile] [data-shell="mobile"] [data-ui="page-header"] [data-ui="page-cover"] {
+  align-self: center;
+}
+
+html[data-mobile] [data-shell="mobile"] [data-ui="page-info"] {
+  min-width: 0;
+  width: 100%;
+}
+
+html[data-mobile] [data-shell="mobile"] [data-ui="page-actions"] {
+  flex-wrap: wrap;
+}
+
+/* Song lists on a phone: number, title and duration; no album column. */
+html[data-mobile] [data-shell="mobile"] [data-ui="track-row"],
+html[data-mobile] [data-shell="mobile"] [data-ui="track-header"] {
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+  gap: calc(var(--space-unit) * 3);
+  padding-inline: calc(var(--space-unit) * 1);
+}
+
+html[data-mobile] [data-shell="mobile"] [data-ui="cell-album"],
+html[data-mobile] [data-shell="mobile"] [data-ui="track-header"] > :nth-child(3) {
+  display: none;
 }
