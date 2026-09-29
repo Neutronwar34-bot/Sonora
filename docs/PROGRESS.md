@@ -95,16 +95,16 @@ T3.16
 - **[!] Pendiente (usuario):** ejecutar `supabase/01…04` en el SQL Editor (ver `supabase/LEEME.md`) y probar con dos cuentas reales; nada de la nube se ha probado contra el proyecto real todavía.
 
 ## Fase 4 — Android (añadida por decisión del usuario, 2026-09-26)
-- [ ] T4.1 Toolchain Android y compilación
-- [ ] T4.2 Audio en Android
-- [ ] T4.3 Resolución de streams sin yt-dlp
-- [ ] T4.4 Servicio de reproducción en segundo plano
-- [ ] T4.5 Banner en pantalla de bloqueo y notificación multimedia
-- [ ] T4.6 Widgets de la pantalla de inicio
-- [ ] T4.7 Interfaz táctil (shell mobile)
-- [ ] T4.8 Todas las funciones en Android
-- [ ] T4.9 Rendimiento en Android
-- [ ] T4.10 Empaquetado APK/AAB
+- [x] T4.1 — 2026-09-29 — Toolchain Android dentro de `.toolchain/android` (JDK 17, SDK 35/36, build-tools 35, NDK 27; `sdkmanager` se llama con Java directamente porque el `.bat` falla con espacios en la ruta; cachés de Gradle y Android en D:), targets `aarch64/x86_64/armv7/i686-linux-android`, `pnpm tauri android init`. Todos los crates compilan para Android (clippy limpio): plugins de escritorio (instancia única, atajos globales, actualizador), mini reproductor, selector de carpeta y `souvlaki` quedan fuera en móvil. Datos en el almacenamiento privado (`/data/user/0/app.sonora.player`), descargas en `Music/Sonora`, secretos como archivos privados 0600 (no hay llavero en Android). minSdk 26.
+- [x] T4.2 — 2026-09-29 — Audio: `cpal` sobre AAudio; foco de audio (pausa al perderlo por llamadas u otras apps; el sistema baja el volumen con notificaciones) y pausa al desconectar auriculares (`ACTION_AUDIO_BECOMING_NOISY`), en `PlaybackService`. **[!]** Sin probar en un teléfono real.
+- [x] T4.3 — 2026-09-29 — Resolución en Android solo por la ruta rápida Innertube (todos los clientes antes de fallar); yt-dlp desactivado y sin mantenimiento; si todo falla, error claro.
+- [x] T4.4 — 2026-09-29 — Servicio en primer plano `PlaybackService` (Kotlin, tipo `mediaPlayback`) con `MediaSessionCompat`: mantiene la reproducción con la pantalla apagada; el motor de Rust sigue mandando. Puente JNI (`src-tauri/src/android_media.rs` ↔ `SonoraNative`): Rust publica pista, estado, me gusta y portada; los botones vuelven como órdenes.
+- [x] T4.5 — 2026-09-29 — Notificación multimedia y pantalla de bloqueo: portada, título, artista, progreso con búsqueda, anterior/reproducir-pausa/siguiente y me gusta (acción personalizada); botones de auriculares Bluetooth por la sesión multimedia. Android Auto queda fuera.
+- [x] T4.6 — 2026-09-29 — Widgets: pequeño (portada, reproducir/pausa, siguiente) y mediano (además título, artista, anterior y me gusta), redibujados por el servicio en cada cambio (sin sondeos; `updatePeriodMillis=0`).
+- [x] T4.7 — 2026-09-29 — Shell `mobile` (Android o ventanas ≤ 600 px): contenido, mini reproductor con progreso, barra inferior (Inicio, Buscar, Biblioteca, Amigos, Más) y hojas inferiores para «Más», paneles y menús contextuales (pulsación larga); objetivos táctiles de 48 px y zonas seguras. Los temas mantienen sus tokens.
+- [x] T4.8 — 2026-09-29 — Funciones de escritorio en Android: todo lo que no necesita ventanas extra. YouTube Music y Spotify se conectan en el PC y llegan al móvil por la cuenta de Sonora (T3b); en el móvil se ocultan esas cuentas, Discord, atajos y actualizador. Descargas en `Music/Sonora` con los permisos de Android ≤ 10.
+- [ ] T4.9 **[!]** Rendimiento en gama media: pendiente de medir en el teléfono del usuario (no hay emulador ni dispositivo aquí).
+- [x] T4.10 — 2026-09-29 — APK de release firmado (almacén de claves propio en `.toolchain/keys`, fuera del repositorio; `SONORA_KEYSTORE_PROPERTIES`), icono adaptativo con el de Sonora sobre fondo oscuro. Instalación: copiar el APK al teléfono y abrirlo (permitir «instalar apps desconocidas»); las actualizaciones se instalan igual encima.
 
 ## Bloqueos
 - **Espacio en disco (2026-09-28).** `target/debug` llegó a 131 GB y llenó D: (el enlazador falló con LNK1318). Se borró y el perfil `dev` pasa a `debug = "line-tables-only"` (dependencias sin información de depuración). Un disco lleno también impide escribir la caché de audio: revisar su relación con los tirones en T3.16.

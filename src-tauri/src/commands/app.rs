@@ -26,14 +26,23 @@ pub async fn mini_player_toggle(app: tauri::AppHandle) -> AppResult<()> {
         w.close()?;
         return Ok(());
     }
-    tauri::WebviewWindowBuilder::new(&app, MINI_WINDOW, tauri::WebviewUrl::App("mini".into()))
-        .title("Sonora")
-        .inner_size(380.0, 120.0)
-        .min_inner_size(280.0, 96.0)
-        .decorations(false)
-        .always_on_top(true)
-        .resizable(true)
-        .build()?;
-    tracing::info!("mini player opened");
-    Ok(())
+    // Phones have one window: the mini player is desktop only.
+    #[cfg(mobile)]
+    return Err(crate::error::AppError::new(
+        crate::error::ErrorCode::NotReady,
+        "the mini player is only available on desktop",
+    ));
+    #[cfg(desktop)]
+    {
+        tauri::WebviewWindowBuilder::new(&app, MINI_WINDOW, tauri::WebviewUrl::App("mini".into()))
+            .title("Sonora")
+            .inner_size(380.0, 120.0)
+            .min_inner_size(280.0, 96.0)
+            .decorations(false)
+            .always_on_top(true)
+            .resizable(true)
+            .build()?;
+        tracing::info!("mini player opened");
+        Ok(())
+    }
 }

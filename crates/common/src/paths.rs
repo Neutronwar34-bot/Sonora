@@ -6,6 +6,11 @@ use std::path::{Path, PathBuf};
 use crate::{Error, Result};
 
 pub const APP_IDENTIFIER: &str = "app.sonora.player";
+/// Private storage of the app on Android (primary user).
+#[cfg(target_os = "android")]
+const ANDROID_APP_DIR: &str = "/data/user/0/app.sonora.player";
+/// Shared music collection on Android.
+const ANDROID_MUSIC_DIR: &str = "/storage/emulated/0/Music";
 
 #[derive(Debug, Clone)]
 pub struct AppPaths {
@@ -22,9 +27,21 @@ impl AppPaths {
             let root = PathBuf::from(root);
             return Ok(Self::from_roots(&root.join("data"), &root.join("cache")));
         }
-        let data = dirs::data_dir().ok_or(Error::NoDirectory("app data"))?;
-        let cache = dirs::cache_dir().ok_or(Error::NoDirectory("cache"))?;
-        Ok(Self::from_roots(&data, &cache))
+        #[cfg(target_os = "android")]
+        {
+            // The app's private internal storage (no permission needed).
+            let base = PathBuf::from(ANDROID_APP_DIR);
+            Ok(Self {
+                data: base.join("files"),
+                cache: base.join("cache"),
+            })
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            let data = dirs::data_dir().ok_or(Error::NoDirectory("app data"))?;
+            let cache = dirs::cache_dir().ok_or(Error::NoDirectory("cache"))?;
+            Ok(Self::from_roots(&data, &cache))
+        }
     }
 
     /// Default download folder: `<Music>/Sonora`, or `<SONORA_DATA_DIR>/downloads`
@@ -32,6 +49,10 @@ impl AppPaths {
     pub fn default_downloads() -> Result<PathBuf> {
         if let Some(root) = std::env::var_os("SONORA_DATA_DIR").filter(|v| !v.is_empty()) {
             return Ok(PathBuf::from(root).join("downloads"));
+        }
+        if cfg!(target_os = "android") {
+            // Shared "Music" folder: other apps (and the user) see the songs.
+            return Ok(PathBuf::from(ANDROID_MUSIC_DIR).join("Sonora"));
         }
         let music = dirs::audio_dir()
             .or_else(|| dirs::home_dir().map(|h| h.join("Music")))

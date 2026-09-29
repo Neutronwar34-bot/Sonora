@@ -489,7 +489,12 @@ function ContextMenu(p: SlotProps["ContextMenu"]) {
       ref={ref}
       data-ui="context-menu"
       role="menu"
-      style={{ left: `${pos().x}px`, top: `${pos().y}px` }}
+      // On phones the menu is a bottom sheet (mobile.css): no pointer position.
+      style={
+        document.documentElement.hasAttribute("data-mobile")
+          ? undefined
+          : { left: `${pos().x}px`, top: `${pos().y}px` }
+      }
     >
       <For each={p.items}>
         {(item) => (

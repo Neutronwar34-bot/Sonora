@@ -16,6 +16,7 @@ import SmartPlaylistEditor from "./components/SmartPlaylistEditor";
 import { useDynamicAccent } from "./hooks/dynamicAccent";
 import { type LanguagePref, locale, setLanguage, setVoice, storeLanguagePref, t } from "./i18n";
 import { ipc } from "./ipc";
+import { isAndroid } from "./lib/platform";
 import { routes } from "./routes";
 import type { ShellProps } from "./shells/classic/ClassicShell";
 import { loadDownloads } from "./stores/downloads";
@@ -27,6 +28,17 @@ import { closeSmartEditor, rightPanel, showToast, smartEditor } from "./stores/u
 import { activeTheme, applyTheme } from "./themes/registry";
 import type { ShellId } from "./themes/types";
 
+const MobileShell = lazy(() => import("./shells/mobile/MobileShell"));
+
+/** Phones (Android) and narrow windows use the touch layout. */
+const MOBILE_QUERY = "(max-width: 600px)";
+const [narrow, setNarrow] = createSignal(
+  typeof matchMedia === "function" ? matchMedia(MOBILE_QUERY).matches : false,
+);
+if (typeof matchMedia === "function") {
+  matchMedia(MOBILE_QUERY).addEventListener("change", (e) => setNarrow(e.matches));
+}
+
 const SHELLS: Partial<Record<ShellId, Component<ShellProps>>> = {
   classic: lazy(() => import("./shells/classic/ClassicShell")),
   editorial: lazy(() => import("./shells/editorial/EditorialShell")),
@@ -35,7 +47,10 @@ const SHELLS: Partial<Record<ShellId, Component<ShellProps>>> = {
 };
 
 function Layout(props: RouteSectionProps) {
-  const shell = () => SHELLS[activeTheme()?.manifest.shell ?? "classic"] ?? SHELLS.classic;
+  const shell = () =>
+    isAndroid || narrow()
+      ? MobileShell
+      : (SHELLS[activeTheme()?.manifest.shell ?? "classic"] ?? SHELLS.classic);
   return (
     <>
       <Dynamic

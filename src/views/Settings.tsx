@@ -16,6 +16,7 @@ import {
   type StreamFormat,
   type UpdateInfo,
 } from "../ipc";
+import { isAndroid } from "../lib/platform";
 import { onLibraryChanged } from "../stores/library";
 import { settings, updateSettings } from "../stores/settings";
 import { showToast } from "../stores/ui";
@@ -811,7 +812,9 @@ function Advanced() {
         </Dynamic>
       </Row>
       <Backup />
-      <Updates />
+      <Show when={!isAndroid}>
+        <Updates />
+      </Show>
       <Row label={t("settings.diagnostics")} hint={`Sonora ${diag()?.version ?? ""}`}>
         <Dynamic component={slot("Button")} variant="ghost" onClick={() => void refetch()}>
           {t("settings.refresh")}
@@ -1683,32 +1686,43 @@ function Accounts(p: { s: Settings }) {
       <Row label={t("cloud.title")} hint={t("cloud.rowHint")}>
         <CloudAccount />
       </Row>
-      <BasePlatformRow s={p.s} />
-      <Row label="YouTube Music" hint={t("ytm.recommendation")}>
-        <YouTubeMusic s={p.s} />
-      </Row>
-      <Row label="Spotify" hint={t("spotify.hint")}>
-        <Spotify s={p.s} />
-      </Row>
-      <Row label="YouTube Data API" hint={t("youtubeApi.hint")}>
-        <YouTubeApi s={p.s} />
-      </Row>
+      <Show
+        when={!isAndroid}
+        fallback={
+          <Row label={t("accounts.onPhone")} hint={t("accounts.onPhoneHint")}>
+            <span />
+          </Row>
+        }
+      >
+        <BasePlatformRow s={p.s} />
+        <Row label="YouTube Music" hint={t("ytm.recommendation")}>
+          <YouTubeMusic s={p.s} />
+        </Row>
+        <Row label="Spotify" hint={t("spotify.hint")}>
+          <Spotify s={p.s} />
+        </Row>
+        <Row label="YouTube Data API" hint={t("youtubeApi.hint")}>
+          <YouTubeApi s={p.s} />
+        </Row>
+      </Show>
       <Row label="Last.fm">
         <LastFm s={p.s} pending={status()?.lastfm.pending ?? 0} onChange={refresh} />
       </Row>
       <Row label="ListenBrainz">
         <ListenBrainz s={p.s} pending={status()?.listenbrainz.pending ?? 0} onChange={refresh} />
       </Row>
-      <Row label={t("discord.enable")} hint={t("discord.hint")}>
-        <Check
-          label={t("discord.enable")}
-          checked={p.s.accounts.discord_presence ?? false}
-          onChange={(discord_presence) => patch("accounts", { discord_presence })}
-        />
-      </Row>
-      <Row label="Discord">
-        <Discord s={p.s} />
-      </Row>
+      <Show when={!isAndroid}>
+        <Row label={t("discord.enable")} hint={t("discord.hint")}>
+          <Check
+            label={t("discord.enable")}
+            checked={p.s.accounts.discord_presence ?? false}
+            onChange={(discord_presence) => patch("accounts", { discord_presence })}
+          />
+        </Row>
+        <Row label="Discord">
+          <Discord s={p.s} />
+        </Row>
+      </Show>
       <Row label="AcoustID" hint={t("acoustid.hint")}>
         <AcoustId s={p.s} />
       </Row>
@@ -1738,7 +1752,9 @@ export default function SettingsView() {
             <LibraryFolders s={s()} />
             <Region s={s()} />
             <Accounts s={s()} />
-            <Shortcuts s={s()} />
+            <Show when={!isAndroid}>
+              <Shortcuts s={s()} />
+            </Show>
             <Advanced />
           </div>
         )}

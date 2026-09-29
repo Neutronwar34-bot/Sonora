@@ -1,10 +1,14 @@
 //! Optional system-wide shortcuts (off by default; media keys always work
 //! through the OS media session). In-app shortcuts live in the UI.
 
+// Global shortcuts don't exist on phones: only the no-op `apply` is used there.
+#![cfg_attr(mobile, allow(unused_imports, dead_code))]
+
 use std::sync::Arc;
 
 use sonora_common::settings::ShortcutSettings;
 use tauri::{AppHandle, Manager};
+#[cfg(desktop)]
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 use crate::player::Player;
@@ -18,6 +22,10 @@ pub const GLOBALS: [(&str, &str); 3] = [
 ];
 
 /// Re-registers global shortcuts from settings.
+#[cfg(mobile)]
+pub fn apply(_app: &AppHandle, _settings: &ShortcutSettings) {}
+
+#[cfg(desktop)]
 pub fn apply(app: &AppHandle, settings: &ShortcutSettings) {
     let gs = app.global_shortcut();
     if let Err(e) = gs.unregister_all() {

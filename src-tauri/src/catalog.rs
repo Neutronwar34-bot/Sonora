@@ -135,7 +135,11 @@ pub fn build(paths: Option<&AppPaths>, db: &watch::Sender<DbState>) -> Catalog {
     );
     let ytm = Ytm::new(client, Some(Arc::new(DbKvCache::new(db.subscribe()))));
     crate::ytm_account::restore(&ytm);
-    let ytdlp = paths.map(|p| Arc::new(YtDlp::new(&p.data.join("bin"), http.clone())));
+    // Android can't run yt-dlp (no Python binary): only the Innertube fast
+    // path resolves there, trying every client before failing clearly.
+    let ytdlp = paths
+        .filter(|_| !cfg!(target_os = "android"))
+        .map(|p| Arc::new(YtDlp::new(&p.data.join("bin"), http.clone())));
     let store: Arc<dyn StreamStore> = Arc::new(DbStreamStore { db: db.subscribe() });
     let resolver = Resolver::new(http.clone(), &clients.player, Some(store), ytdlp);
     Catalog {

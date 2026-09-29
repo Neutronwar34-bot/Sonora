@@ -3,6 +3,9 @@
 //! There is no built-in address; Settings keeps the one the user enters.
 //! Updates are verified with the public key in `tauri.conf.json`.
 
+// The updater is desktop only; on phones the commands answer "nothing new".
+#![cfg_attr(mobile, allow(unused_imports))]
+
 use serde::Serialize;
 use specta::Type;
 use tauri::AppHandle;

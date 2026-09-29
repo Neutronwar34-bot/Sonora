@@ -25,10 +25,12 @@ pub const YOUTUBE_CLIENT_SECRET: &str = "youtube.client_secret";
 /// Sonora cloud session (Supabase access and refresh tokens).
 pub const CLOUD_SESSION: &str = "cloud.session";
 
+#[cfg(not(target_os = "android"))]
 fn entry(name: &str) -> keyring::Result<keyring::Entry> {
     keyring::Entry::new(SERVICE, name)
 }
 
+#[cfg(not(target_os = "android"))]
 fn read_one(name: &str) -> Option<String> {
     match entry(name).and_then(|e| e.get_password()) {
         Ok(v) => Some(v),
@@ -40,16 +42,60 @@ fn read_one(name: &str) -> Option<String> {
     }
 }
 
+#[cfg(not(target_os = "android"))]
 fn write_one(name: &str, value: &str) -> AppResult<()> {
     entry(name)
         .and_then(|e| e.set_password(value))
         .map_err(|e| AppError::internal(format!("keychain: {e}")))
 }
 
+#[cfg(not(target_os = "android"))]
 fn delete_one(name: &str) {
     match entry(name).and_then(|e| e.delete_credential()) {
         Ok(()) | Err(keyring::Error::NoEntry) => {}
         Err(e) => tracing::warn!(name, "keychain delete failed: {e}"),
+    }
+}
+
+// Android has no keyring backend: secrets are files in the app's private
+// storage (readable only by Sonora; the system sandboxes it), mode 0600.
+#[cfg(target_os = "android")]
+fn secret_path(name: &str) -> Option<std::path::PathBuf> {
+    let safe = name
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '_');
+    let paths = sonora_common::paths::AppPaths::resolve().ok()?;
+    safe.then(|| paths.data.join("secrets").join(format!("{SERVICE}.{name}")))
+}
+
+#[cfg(target_os = "android")]
+fn read_one(name: &str) -> Option<String> {
+    std::fs::read_to_string(secret_path(name)?).ok()
+}
+
+#[cfg(target_os = "android")]
+fn write_one(name: &str, value: &str) -> AppResult<()> {
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+    let path = secret_path(name).ok_or_else(|| AppError::internal("no secret storage"))?;
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| AppError::internal(e.to_string()))?;
+    }
+    let mut f = std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(&path)
+        .map_err(|e| AppError::internal(e.to_string()))?;
+    f.write_all(value.as_bytes())
+        .map_err(|e| AppError::internal(e.to_string()))
+}
+
+#[cfg(target_os = "android")]
+fn delete_one(name: &str) {
+    if let Some(p) = secret_path(name) {
+        let _ = std::fs::remove_file(p);
     }
 }
 

@@ -8,6 +8,11 @@ const [rightPanel, setRightPanel] = createSignal<RightPanel>(null);
 
 export { rightPanel };
 
+/** Closes the right panel (the bottom sheet on phones). */
+export function closePanel() {
+  setRightPanel(null);
+}
+
 export function togglePanel(panel: Exclude<RightPanel, null>) {
   setRightPanel((p) => (p === panel ? null : panel));
 }

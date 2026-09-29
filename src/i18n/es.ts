@@ -905,6 +905,10 @@ const es = {
   "sharePl.private": "La playlist ya no está compartida",
   "sharePl.failed": "No se pudo compartir",
   "sharePl.needAccount": "Para compartir entra en tu cuenta de Sonora (Ajustes → Cuentas).",
+  "nav.more": "Más",
+  "accounts.onPhone": "YouTube Music y Spotify",
+  "accounts.onPhoneHint":
+    "Se conectan desde Sonora en el PC. Entra en tu cuenta de Sonora aquí arriba y tu biblioteca (me gusta, playlists, álbumes y artistas) llega sola al móvil.",
 } as const;
 
 export type MessageKey = keyof typeof es;

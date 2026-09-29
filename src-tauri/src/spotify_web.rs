@@ -145,7 +145,6 @@ impl WebSession {
         let window = WebviewWindowBuilder::new(&self.app, BRIDGE_WINDOW, WebviewUrl::External(url))
             .title("Spotify")
             .visible(false)
-            .skip_taskbar(true)
             .inner_size(800.0, 600.0)
             .initialization_script(BRIDGE_JS)
             .on_navigation(move |url| {
@@ -263,7 +262,6 @@ pub async fn sign_out(app: &AppHandle) {
     };
     if let Ok(w) = WebviewWindowBuilder::new(app, "spotify-logout", WebviewUrl::External(url))
         .visible(false)
-        .skip_taskbar(true)
         .build()
     {
         tokio::time::sleep(Duration::from_secs(8)).await;

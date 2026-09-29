@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Monochrome note for the status bar (Android tints it). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M9,17.5C9,19.43 7.43,21 5.5,21S2,19.43 2,17.5 3.57,14 5.5,14c0.53,0 1.03,0.12 1.5,0.33V4l14,-2v13.5c0,1.93 -1.57,3.5 -3.5,3.5S14,17.43 14,15.5 15.57,12 17.5,12c0.53,0 1.03,0.12 1.5,0.33V6.3L9,7.73V17.5z" />
+</vector>

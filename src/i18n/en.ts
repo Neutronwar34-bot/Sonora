@@ -898,6 +898,10 @@ const en: Messages = {
   "sharePl.private": "The playlist is no longer shared",
   "sharePl.failed": "Couldn't share it",
   "sharePl.needAccount": "To share, sign in to your Sonora account (Settings → Accounts).",
+  "nav.more": "More",
+  "accounts.onPhone": "YouTube Music and Spotify",
+  "accounts.onPhoneHint":
+    "Connect them from Sonora on your PC. Sign in to your Sonora account above and your library (likes, playlists, albums and artists) reaches the phone by itself.",
 };
 
 export default en;

@@ -1,0 +1,12 @@
+<resources>
+    <string name="app_name">"Sonora"</string>
+    <string name="main_activity_title">"Sonora"</string>
+    <string name="play">Play</string>
+    <string name="pause">Pause</string>
+    <string name="next">Next</string>
+    <string name="previous">Previous</string>
+    <string name="like">Like</string>
+    <string name="unlike">Remove like</string>
+    <string name="widget_small">Sonora: play and next</string>
+    <string name="widget_medium">Sonora: now playing</string>
+</resources>

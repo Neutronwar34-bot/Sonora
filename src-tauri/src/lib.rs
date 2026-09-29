@@ -1,3 +1,5 @@
+#[cfg(target_os = "android")]
+mod android_media;
 mod catalog;
 mod cloud_account;
 mod cloud_social;
@@ -12,6 +14,7 @@ mod events;
 pub mod ipc;
 mod local_files;
 mod lyrics;
+#[cfg(not(target_os = "android"))]
 mod media;
 mod mirror;
 pub mod perf;
@@ -131,7 +134,10 @@ pub fn run() {
     #[cfg(debug_assertions)]
     ipc::export_if_changed(&ipc);
 
-    let result = tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // Desktop only: one instance, global shortcuts and the updater.
+    #[cfg(desktop)]
+    let builder = builder
         // Must be first: a second launch focuses this window instead of
         // starting another engine and opening the database twice.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
@@ -141,10 +147,11 @@ pub fn run() {
                 let _ = w.set_focus();
             }
         }))
-        .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .plugin(tauri_plugin_updater::Builder::new().build());
+    let result = builder
+        .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(AppState::new(init.as_ref().map(|(paths, _)| paths)))
         .register_asynchronous_uri_scheme_protocol("sonora", |ctx, request, responder| {
             let state = ctx.app_handle().state::<AppState>();
@@ -186,7 +193,11 @@ pub fn run() {
                 Err(e) => tracing::error!("audio engine unavailable: {e}"),
             }
             open_database(app.handle().clone(), db_path);
+            // Phones use the Android media session instead of souvlaki.
+            #[cfg(not(target_os = "android"))]
             media::start(app.handle());
+            #[cfg(target_os = "android")]
+            android_media::start(app.handle());
             discord::start(app.handle());
             enrich::start(app.handle());
             mirror::start(app.handle());
@@ -206,6 +217,7 @@ pub fn run() {
             downloader.start();
             app.manage(downloader);
             commands::tools::spawn_tool_maintenance(&app.state::<AppState>());
+            #[cfg(desktop)]
             if let Some(w) = app.get_webview_window("main") {
                 fit_to_monitor(&w);
             }
@@ -257,6 +269,7 @@ pub fn run() {
 
 /// Small screens (e.g. 1366×768): the default window would overflow the work area and hide the
 /// player bar, so maximize instead.
+#[cfg(desktop)]
 fn fit_to_monitor(window: &tauri::WebviewWindow) {
     let (Ok(Some(monitor)), Ok(size)) = (window.current_monitor(), window.outer_size()) else {
         return;

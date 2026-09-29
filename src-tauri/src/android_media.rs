@@ -1,0 +1,225 @@
+//! Android media session (T4.4–T4.6): mirrors the player into the Kotlin
+//! `PlaybackService` (foreground service, media notification, lock screen
+//! and home-screen widgets) and receives its buttons back. The Rust player
+//! stays the source of truth.
+
+// JNI needs raw pointers from the Android runtime and an exported symbol.
+#![allow(unsafe_code)]
+
+use std::sync::{Arc, Mutex, OnceLock};
+
+use jni::JNIEnv;
+use jni::objects::{JClass, JObject, JValue};
+use jni::sys::{jint, jlong};
+use sonora_audio::PlaybackState;
+use tauri::{AppHandle, Manager};
+use tauri_specta::Event;
+
+use crate::player::{Player, PlayerStateView};
+use crate::state::AppState;
+
+static APP: OnceLock<AppHandle> = OnceLock::new();
+
+const PLAY: jint = 1;
+const PAUSE: jint = 2;
+const TOGGLE: jint = 3;
+const NEXT: jint = 4;
+const PREVIOUS: jint = 5;
+const SEEK: jint = 6;
+const LIKE: jint = 7;
+/// Cover size for the notification, lock screen and widgets.
+const COVER_PX: u32 = 512;
+
+struct Shown {
+    title: String,
+    artist: String,
+    album: String,
+    duration_ms: i64,
+    position_ms: i64,
+    playing: bool,
+    liked: bool,
+    art: Option<String>,
+}
+
+/// Calls `PlaybackService.update(...)` on the Java side.
+fn push(s: &Shown) -> jni::errors::Result<()> {
+    let ctx = ndk_context::android_context();
+    // SAFETY: ndk-context holds the process-wide JavaVM and a global
+    // reference to the Android context for the app's whole lifetime.
+    let vm = unsafe { jni::JavaVM::from_raw(ctx.vm().cast())? };
+    let mut env = vm.attach_current_thread()?;
+    // SAFETY: see above; the reference is global and never deleted here.
+    let context = unsafe { JObject::from_raw(ctx.context().cast()) };
+    // This thread is not a Java thread: app classes come from the app's loader.
+    let loader = env
+        .call_method(&context, "getClassLoader", "()Ljava/lang/ClassLoader;", &[])?
+        .l()?;
+    let name = env.new_string("app.sonora.player.PlaybackService")?;
+    let class = env
+        .call_method(
+            &loader,
+            "loadClass",
+            "(Ljava/lang/String;)Ljava/lang/Class;",
+            &[JValue::Object(&name)],
+        )?
+        .l()?;
+    let class = JClass::from(class);
+    let title = env.new_string(&s.title)?;
+    let artist = env.new_string(&s.artist)?;
+    let album = env.new_string(&s.album)?;
+    let art: JObject = match &s.art {
+        Some(p) => env.new_string(p)?.into(),
+        None => JObject::null(),
+    };
+    env.call_static_method(
+        class,
+        "update",
+        "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;JJZZLjava/lang/String;)V",
+        &[
+            JValue::Object(&context),
+            JValue::Object(&title),
+            JValue::Object(&artist),
+            JValue::Object(&album),
+            JValue::Long(s.duration_ms),
+            JValue::Long(s.position_ms),
+            JValue::Bool(u8::from(s.playing)),
+            JValue::Bool(u8::from(s.liked)),
+            JValue::Object(&art),
+        ],
+    )?;
+    Ok(())
+}
+
+async fn liked(app: &AppHandle, id: &str) -> bool {
+    let Ok(db) = app.state::<AppState>().db().await else {
+        return false;
+    };
+    db.read(sonora_library::likes::liked_ids)
+        .map(|ids| ids.iter().any(|i| i == id))
+        .unwrap_or(false)
+}
+
+async fn refresh(app: AppHandle, view: PlayerStateView) {
+    let Some(entry) = view.current.clone() else {
+        let empty = Shown {
+            title: String::new(),
+            artist: String::new(),
+            album: String::new(),
+            duration_ms: 0,
+            position_ms: 0,
+            playing: false,
+            liked: false,
+            art: None,
+        };
+        let _ = tauri::async_runtime::spawn_blocking(move || push(&empty)).await;
+        return;
+    };
+    let t = entry.track;
+    let images = app.state::<AppState>().images.clone();
+    let art = match (images, t.thumbnail.as_ref()) {
+        (Some(images), Some(th)) if !th.url.starts_with("sonora-cover:") => images
+            .file(&th.url, COVER_PX)
+            .await
+            .ok()
+            .map(|p| p.to_string_lossy().into_owned()),
+        _ => None,
+    };
+    let shown = Shown {
+        liked: liked(&app, &t.video_id).await,
+        title: t.title.clone(),
+        artist: t.artist_names(),
+        album: t
+            .album
+            .as_ref()
+            .map(|a| a.title.clone())
+            .unwrap_or_default(),
+        duration_ms: t.duration_ms.unwrap_or(view.duration_ms) as i64,
+        position_ms: view.position_ms as i64,
+        playing: matches!(
+            view.status,
+            PlaybackState::Playing | PlaybackState::Buffering
+        ),
+        art,
+    };
+    let done = tauri::async_runtime::spawn_blocking(move || push(&shown)).await;
+    if let Ok(Err(e)) = done {
+        tracing::warn!("media notification not updated: {e}");
+    }
+}
+
+/// Follows the player (track, play/pause, like) into the media session.
+pub fn start(app: &AppHandle) {
+    let _ = APP.set(app.clone());
+    let Some(player) = app.try_state::<Arc<Player>>() else {
+        return;
+    };
+    let last: Arc<Mutex<Option<(String, bool)>>> = Arc::default();
+    let handle = app.clone();
+    player.observe(move |view| {
+        let key = view.current.as_ref().map(|e| {
+            (
+                e.track.video_id.clone(),
+                matches!(
+                    view.status,
+                    PlaybackState::Playing | PlaybackState::Buffering
+                ),
+            )
+        });
+        {
+            let mut l = last.lock().unwrap_or_else(|p| p.into_inner());
+            if *l == key {
+                return;
+            }
+            l.clone_from(&key);
+        }
+        tauri::async_runtime::spawn(refresh(handle.clone(), view.clone()));
+    });
+    // Likes change the star in the notification and the widget.
+    let handle = app.clone();
+    crate::events::LibraryChanged::listen(app, move |e| {
+        if e.payload.scope == crate::events::LibraryScope::Likes
+            && let Some(p) = handle.try_state::<Arc<Player>>()
+        {
+            tauri::async_runtime::spawn(refresh(handle.clone(), p.state()));
+        }
+    });
+}
+
+async fn toggle_like(app: AppHandle, player: Arc<Player>) {
+    let Some(track) = player.state().current.map(|e| e.track) else {
+        return;
+    };
+    let now = !liked(&app, &track.video_id).await;
+    let state = app.state::<AppState>();
+    if let Err(e) = crate::commands::library::lib_set_liked(app.clone(), state, track, now).await {
+        tracing::warn!("like from the notification failed: {}", e.message);
+    }
+}
+
+/// Buttons of the notification, lock screen, headphones and widgets.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_sonora_player_SonoraNative_command(
+    _env: JNIEnv,
+    _class: JClass,
+    code: jint,
+    arg: jlong,
+) {
+    let Some(app) = APP.get() else {
+        return;
+    };
+    let Some(player) = app.try_state::<Arc<Player>>().map(|p| p.inner().clone()) else {
+        return;
+    };
+    match code {
+        PLAY => player.resume(),
+        PAUSE => player.pause(),
+        TOGGLE => player.toggle(),
+        NEXT => player.next(),
+        PREVIOUS => player.previous(),
+        SEEK => player.seek(arg.max(0) as u64),
+        LIKE => {
+            tauri::async_runtime::spawn(toggle_like(app.clone(), player));
+        }
+        _ => {}
+    }
+}

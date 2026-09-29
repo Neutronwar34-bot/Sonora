@@ -148,6 +148,17 @@ pub async fn cache_clear(state: State<'_, AppState>, kind: CacheKind) -> AppResu
 #[tauri::command]
 #[specta::specta]
 pub async fn pick_folder(app: AppHandle) -> Option<String> {
+    pick_folder_impl(app).await
+}
+
+/// Android has no folder picker: downloads go to Music/Sonora.
+#[cfg(mobile)]
+async fn pick_folder_impl(_app: AppHandle) -> Option<String> {
+    None
+}
+
+#[cfg(desktop)]
+async fn pick_folder_impl(app: AppHandle) -> Option<String> {
     tauri::async_runtime::spawn_blocking(move || {
         app.dialog()
             .file()

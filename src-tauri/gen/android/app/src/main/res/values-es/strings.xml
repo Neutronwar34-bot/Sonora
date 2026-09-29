@@ -1,0 +1,10 @@
+<resources>
+    <string name="play">Reproducir</string>
+    <string name="pause">Pausar</string>
+    <string name="next">Siguiente</string>
+    <string name="previous">Anterior</string>
+    <string name="like">Me gusta</string>
+    <string name="unlike">Quitar me gusta</string>
+    <string name="widget_small">Sonora: reproducir y siguiente</string>
+    <string name="widget_medium">Sonora: ahora suena</string>
+</resources>
