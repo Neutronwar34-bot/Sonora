@@ -27,14 +27,32 @@ No necesitas instalar yt-dlp ni ffmpeg: la app los descarga y actualiza sola.
 
 Claude Code lee `CLAUDE.md`, sigue las tareas en `docs/tasks/` y va marcando el avance en `docs/PROGRESS.md`. Si la sesión se corta o se llena el contexto, abre una sesión nueva y escribe: **"continúa"**. Retomará desde `PROGRESS.md`.
 
-## Lo que te pedirá más adelante
+## Qué hace (fases 1 a 3)
 
-Solo en la fase 3 (herramienta de sincronización), y es opcional:
+- Catálogo de YouTube Music sin anuncios: búsqueda, artistas, álbumes, radios, letras sincronizadas, mixes diarios, descubrimiento semanal y radar de novedades.
+- Audio propio en Rust: sin cortes entre canciones, crossfade, normalización de volumen, ecualizador, velocidad, SponsorBlock y **modo video** (el videoclip en «ahora suena», sincronizado con el audio).
+- Biblioteca local: me gusta, playlists (carpetas, portadas, inteligentes, duplicados y fusión), historial, archivos de tu disco y **descargas** (M4A, Opus, MP3) con etiquetas completas; **metadatos con AcoustID y MusicBrainz**.
+- **Plataforma base y espejo:** elige Spotify (o YouTube Music) como base. Tu biblioteca se trae entera y se mantiene igual en ambos sentidos: me gusta, playlists (canciones, orden, nombre, descripción y portada), álbumes y artistas. **Con Spotify no hace falta Premium ni crear ninguna app:** basta con iniciar sesión.
+- Sincronizar playlists sueltas entre Sonora, YouTube Music, YouTube y Spotify, con revisión de coincidencias dudosas; exportar e importar en CSV, M3U y XSPF.
+- **Compartir doble:** enlaces de YouTube Music, Spotify y song.link, que abre en cualquier plataforma.
+- **Estadísticas y Wrapped** con tarjetas exportables como imagen, adaptadas a cada tema.
+- Scrobbling (Last.fm, ListenBrainz), **Discord Rich Presence**, controles multimedia del sistema, atajos globales, mini reproductor y paleta de comandos.
+- **Copia de seguridad y restauración** de toda la biblioteca en un ZIP, e instaladores con actualizador opcional.
+- 10 temas: Neo, Brutal, Punk Zine, Ma, Terminal, Hi-Fi, Suizo, Win95, Vaporwave y Aurora.
 
-- **Spotify:** crea una app gratis en https://developer.spotify.com/dashboard, añade como Redirect URI `http://127.0.0.1:43210/callback` y copia el Client ID en los ajustes de Sonora.
-- **YouTube (API oficial):** crea un proyecto en Google Cloud Console, activa "YouTube Data API v3" y crea credenciales OAuth de tipo "App de escritorio". Esto solo hace falta si quieres el modo de sincronización oficial. El modo alternativo usa tu sesión de YouTube Music y no necesita nada de esto.
+## Cuentas y claves opcionales
 
-Para las funciones con sesión de YouTube Music, usa preferiblemente una cuenta de Google secundaria.
+Todo es gratis. Se configuran en **Ajustes → Cuentas**, y la app explica cada paso:
+
+- **Spotify:** «Iniciar sesión en Spotify» (sesión del reproductor web). Como alternativa, tu propia app de desarrollador, que requiere Premium.
+- **YouTube Music:** iniciar sesión, preferiblemente con una cuenta de Google secundaria.
+- **YouTube Data API**, **Last.fm**, **ListenBrainz**, **Discord** (Application ID de una app gratuita) y **AcoustID** (clave gratuita): opcionales.
+
+Las contraseñas, tokens y cookies se guardan solo en el llavero del sistema, nunca en archivos de Sonora.
+
+## Nube (Supabase)
+
+La carpeta `supabase/` tiene los scripts para crear la base de datos de cuentas, amigos, playlists compartidas y sesiones «Jam». Se ejecutan una vez, en orden, en el SQL Editor de Supabase (ver `supabase/LEEME.md`). La app solo usa la URL del proyecto y la clave **publishable**; nunca la clave secreta ni la *service_role*.
 
 ## Aviso
 

@@ -25,6 +25,9 @@ symphonia = { version = "0.6", default-features = false, features = ["aac", "iso
 thiserror.workspace = true
 tracing.workspace = true
 
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Threading"] }
+
 [dev-dependencies]
 serde_json.workspace = true
 sonora-cache.workspace = true

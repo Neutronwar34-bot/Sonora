@@ -13,10 +13,12 @@ use rtrb::{Consumer, Producer, RingBuffer};
 use crate::gain::{AtomicF32, Ramp};
 use crate::{AudioError, Result};
 
-/// Ring buffer length between the engine and the callback.
-/// Half a second absorbs a slow decode burst or a busy CPU without dropouts;
-/// pause, seek and volume don't wait for it (they act in the callback or flush).
-pub const RING_SECONDS: f32 = 0.5;
+/// Ring buffer length between the engine and the callback. It absorbs a
+/// slow decode burst, a disk stall or a busy CPU without dropouts (0.5 s
+/// was not enough on a loaded 4-thread PC with an HDD); pause, seek and
+/// volume don't wait for it (they act in the callback or flush). Only
+/// equalizer changes are heard up to this late.
+pub const RING_SECONDS: f32 = 1.5;
 
 /// State shared with the real-time callback (atomics only).
 #[derive(Debug)]
@@ -213,7 +215,10 @@ impl Output {
         let thread_shared = shared.clone();
         std::thread::Builder::new()
             .name("sonora-audio-out".into())
-            .spawn(move || run_output(target, thread_shared, ready_tx, stop_rx))
+            .spawn(move || {
+                let _priority = crate::priority::raise_current_thread();
+                run_output(target, thread_shared, ready_tx, stop_rx);
+            })
             .map_err(|e| AudioError::Output(e.to_string()))?;
         let (rate, channels, producer) = ready_rx
             .recv_timeout(Duration::from_secs(10))

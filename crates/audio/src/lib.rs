@@ -8,6 +8,7 @@ pub mod fingerprint;
 pub mod gain;
 pub mod loudness;
 pub mod output;
+pub mod priority;
 pub mod remux;
 pub mod resample;
 pub mod source;
@@ -177,7 +178,10 @@ impl AudioEngine {
         let engine = Engine::new(config.output, shared.clone(), ev_tx, config.cache);
         std::thread::Builder::new()
             .name("sonora-audio-engine".into())
-            .spawn(move || engine.run(cmd_rx))
+            .spawn(move || {
+                let _priority = priority::raise_current_thread();
+                engine.run(cmd_rx);
+            })
             .map_err(|e| AudioError::Output(e.to_string()))?;
         Ok((
             Self {
@@ -560,19 +564,21 @@ mod tests {
     #[test]
     fn crossfade_overlaps_the_tracks() {
         let dir = tempfile::tempdir().unwrap();
-        let a = dc_wav(dir.path(), "a.wav", 1.0, 16_000);
+        // Longer than the ring buffer, so the fade starts after the next
+        // track is open (as with real songs).
+        let a = dc_wav(dir.path(), "a.wav", 3.0, 16_000);
         let b = dc_wav(dir.path(), "b.wav", 1.0, 8_000);
         let (audible, events) = play_pair(a, b, Duration::from_millis(400));
-        // 1.0 + 1.0 − 0.4 s of overlap.
+        // 3.0 + 1.0 − 0.4 s of overlap.
         let secs = audible.len() as f64 / 2.0 / 48_000.0;
-        assert!((secs - 1.6).abs() < 0.02, "{secs} s");
+        assert!((secs - 3.6).abs() < 0.02, "{secs} s");
         assert!(events.contains(&EngineEvent::Transition {
             from: "a".into(),
             to: "b".into()
         }));
         // Constant power: mid-fade both are at cos/sin(π/4) ≈ 0.707.
         let (va, vb) = (16_000.0 / 32_768.0, 8_000.0 / 32_768.0);
-        let mid = (0.6 + 0.2) * 48_000.0 * 2.0;
+        let mid = (2.6 + 0.2) * 48_000.0 * 2.0;
         let s = audible[mid as usize];
         let expected = (va + vb) * std::f32::consts::FRAC_1_SQRT_2;
         assert!((s - expected).abs() < 0.01, "{s} vs {expected}");

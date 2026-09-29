@@ -129,6 +129,15 @@ pub fn run() {
     ipc::export_if_changed(&ipc);
 
     let result = tauri::Builder::default()
+        // Must be first: a second launch focuses this window instead of
+        // starting another engine and opening the database twice.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.unminimize();
+                let _ = w.show();
+                let _ = w.set_focus();
+            }
+        }))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())

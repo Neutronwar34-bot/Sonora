@@ -366,6 +366,9 @@ pub(crate) struct Engine {
     mix: Vec<f32>,
     eq: crate::eq::Equalizer,
     speed: f64,
+    /// Underruns already reported in the log.
+    underruns_seen: u64,
+    last_underrun_check: Instant,
 }
 
 impl Engine {
@@ -397,6 +400,8 @@ impl Engine {
             mix: Vec::with_capacity(8192),
             eq: crate::eq::Equalizer::new(48_000, 2),
             speed: 1.0,
+            underruns_seen: 0,
+            last_underrun_check: Instant::now(),
         }
     }
 
@@ -418,6 +423,26 @@ impl Engine {
             message: e.to_string(),
             recoverable: e.is_source(),
         });
+    }
+
+    /// Logs dropouts (the ring ran dry while playing) with the track and
+    /// position, at most once a second, so stutter can be diagnosed later.
+    fn log_underruns(&mut self) {
+        if self.last_underrun_check.elapsed() < Duration::from_secs(1) {
+            return;
+        }
+        self.last_underrun_check = Instant::now();
+        let total = self.shared.underruns.load(Ordering::Relaxed);
+        if total > self.underruns_seen {
+            let track = self.playing.as_ref().map(|t| t.id.clone());
+            tracing::warn!(
+                ?track,
+                new = total - self.underruns_seen,
+                total,
+                "audio underrun (the decoder fell behind)"
+            );
+            self.underruns_seen = total;
+        }
     }
 
     fn frames_played(&self) -> u64 {
@@ -450,6 +475,7 @@ impl Engine {
             }
             self.advance();
             self.report_position(false);
+            self.log_underruns();
         }
         self.shared.running.store(false, Ordering::Relaxed);
     }
