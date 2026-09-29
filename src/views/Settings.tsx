@@ -1669,6 +1669,9 @@ function MirrorRow(p: { s: Settings }) {
             >
               {t("mirror.running")}
             </Show>
+            <Show when={(status()?.pending ?? 0) > 0}>
+              {` · ${t("mirror.pending", { n: status()?.pending ?? 0 })}`}
+            </Show>
             <Show when={(status()?.unmatched ?? 0) > 0}>
               {` · ${t("mirror.unmatched", { n: status()?.unmatched ?? 0 })}`}
             </Show>

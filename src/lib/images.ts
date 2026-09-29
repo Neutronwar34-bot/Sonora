@@ -1,9 +1,10 @@
 // URLs for the `sonora://` image protocol (see docs/specs/cache.md). Images are
 // downloaded, resized and cached by Rust; the WebView only sees local URLs.
 
-const isWindows = typeof navigator !== "undefined" && /windows/i.test(navigator.userAgent);
-/** Custom protocols are exposed as http://<scheme>.localhost on Windows. */
-const BASE = isWindows ? "http://sonora.localhost/" : "sonora://localhost/";
+/** Custom protocols are exposed as http://<scheme>.localhost on Windows and
+ *  Android (WebView2 and Android's WebView don't load unknown schemes). */
+const httpScheme = typeof navigator !== "undefined" && /windows|android/i.test(navigator.userAgent);
+export const BASE = httpScheme ? "http://sonora.localhost/" : "sonora://localhost/";
 
 const SIZES = [64, 128, 256, 512, 1024] as const;
 /** Thumbnail URLs of local files (see `crates/library/src/local.rs`). */

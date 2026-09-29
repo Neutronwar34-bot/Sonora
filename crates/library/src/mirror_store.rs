@@ -63,6 +63,19 @@ pub fn local_for(conn: &Connection, provider: &str, remote_id: &str) -> Result<O
         .optional()?)
 }
 
+/// When `remote_id` was last searched without finding an equivalent, if
+/// that is the stored decision.
+pub fn missed_at(conn: &Connection, provider: &str, remote_id: &str) -> Result<Option<i64>> {
+    Ok(conn
+        .prepare_cached(
+            "SELECT decided_at FROM sync_matches
+              WHERE source_provider = ?1 AND source_id = ?2 AND target_provider = ?3
+                AND target_id IS NULL",
+        )?
+        .query_row((provider, remote_id, LIBRARY), |r| r.get(0))
+        .optional()?)
+}
+
 /// The remote track a library track became (export decision) or came from
 /// (import decision).
 pub fn remote_for(conn: &Connection, provider: &str, video_id: &str) -> Result<Option<String>> {

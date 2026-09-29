@@ -41,7 +41,13 @@ const EVERY: Duration = Duration::from_secs(5 * 60);
 /// Wait after a local change before mirroring it (groups quick edits).
 const DEBOUNCE: Duration = Duration::from_secs(20);
 /// New songs searched per run (each costs one or two searches).
-const MATCH_BUDGET: usize = 60;
+const MATCH_BUDGET: usize = 1500;
+/// Songs searched at the same time.
+const MATCH_CONCURRENCY: usize = 4;
+/// A doubtful match (0.70–0.90) is taken without asking from this score.
+const ACCEPT_DOUBTFUL: f64 = 0.80;
+/// Songs without an equivalent are searched again after this long.
+const RETRY_MISSES: i64 = 14 * 24 * 3600;
 const MAX_LIKES: usize = 10_000;
 /// Largest cover Spotify accepts.
 const MAX_COVER: usize = 256 * 1024;
@@ -58,8 +64,10 @@ pub struct MirrorChanged {
     pub pushed: u32,
     /// Changes brought from the base in the last run.
     pub pulled: u32,
-    /// Songs without an equivalent on the other side (yet).
+    /// Songs searched without finding an equivalent on the other side.
     pub unmatched: u32,
+    /// Songs not searched yet (the next runs continue).
+    pub pending: u32,
     pub error: Option<String>,
 }
 
@@ -86,9 +94,22 @@ struct Ctx {
     sp: SpotifyProvider,
     ytm: Ytm,
     budget: AtomicUsize,
+    /// YouTube Music refused a search: stop searching for this run.
+    throttled: AtomicBool,
     pushed: AtomicUsize,
     pulled: AtomicUsize,
-    unmatched: AtomicUsize,
+    /// Distinct songs without an equivalent, and not searched yet.
+    unmatched: std::sync::Mutex<HashSet<String>>,
+    pending: std::sync::Mutex<HashSet<String>>,
+}
+
+/// What a Spotify track is in the library.
+enum Local {
+    Found(Track),
+    /// Searched, no equivalent.
+    Missing,
+    /// Not searched yet (budget used up or searches refused).
+    Pending,
 }
 
 fn err(e: impl std::fmt::Display) -> String {
@@ -144,8 +165,9 @@ impl Ctx {
             .await;
     }
 
-    /// The library track a Spotify track corresponds to (searched once).
-    async fn to_local(&self, r: &RemoteTrack) -> Option<Track> {
+    /// The library track a Spotify track corresponds to. Each song is
+    /// searched once: matches and misses are both remembered.
+    async fn to_local(&self, r: &RemoteTrack) -> Local {
         let id = r.id.clone();
         let known = self
             .db
@@ -155,35 +177,72 @@ impl Ctx {
         if let Some(video) = known {
             let v = video.clone();
             if let Some(t) = self.db.read(move |c| tracks::get(c, &v)).ok().flatten() {
-                return Some(t);
+                return Local::Found(t);
+            }
+        } else {
+            let id = r.id.clone();
+            let missed = self
+                .db
+                .read(move |c| mirror_store::missed_at(c, PROVIDER, &id))
+                .ok()
+                .flatten();
+            if missed.is_some_and(|at| sonora_common::cache::unix_now() - at < RETRY_MISSES) {
+                return Local::Missing;
             }
         }
-        if !self.spend() {
-            return None;
+        if self.throttled.load(Ordering::Relaxed) || !self.spend() {
+            return Local::Pending;
         }
         let song = Song::from(r);
         let query = matcher::query_for(&song, r.isrc.as_deref());
         let text = matcher::search_text(&query);
-        let mut found = Vec::new();
+        let mut found: Vec<Track> = Vec::new();
         for (filter, n) in [(SearchFilter::Songs, 6), (SearchFilter::Videos, 3)] {
-            let Ok(page) = self.ytm.search(&text, Some(filter), None).await else {
-                continue;
-            };
-            found.extend(
-                page.items
-                    .into_iter()
-                    .filter_map(|i| match i {
-                        ShelfItem::Track(t) => Some(t),
-                        _ => None,
-                    })
-                    .take(n),
-            );
+            match self.ytm.search(&text, Some(filter), None).await {
+                Ok(page) => found.extend(
+                    page.items
+                        .into_iter()
+                        .filter_map(|i| match i {
+                            ShelfItem::Track(t) => Some(t),
+                            _ => None,
+                        })
+                        .take(n),
+                ),
+                Err(e) => {
+                    // Not a miss: try again on a later run.
+                    tracing::debug!("match search failed: {e}");
+                    self.throttled.store(true, Ordering::Relaxed);
+                    return Local::Pending;
+                }
+            }
+            // Videos only when the songs are not a sure match.
+            let songs: Vec<Song> = found.iter().map(Song::from).collect();
+            if matches!(
+                matcher::decide(&matcher::rank(&song, &songs)),
+                Decision::Auto(_)
+            ) {
+                break;
+            }
         }
         let songs: Vec<Song> = found.iter().map(Song::from).collect();
-        let Decision::Auto(best) = matcher::decide(&matcher::rank(&song, &songs)) else {
-            return None;
+        let best = match matcher::decide(&matcher::rank(&song, &songs)) {
+            Decision::Auto(best) => Some(best),
+            Decision::Review(top) => top.first().copied().filter(|b| b.score >= ACCEPT_DOUBTFUL),
+            Decision::NotFound(_) => None,
         };
-        let track = found.get(best.index)?.clone();
+        let Some(track) = best.and_then(|b| found.get(b.index).cloned()) else {
+            let miss = StoredMatch {
+                target_id: None,
+                score: None,
+                manual: false,
+            };
+            let id = r.id.clone();
+            let _ = self
+                .db
+                .write(move |c| sync_store::save_match(c, PROVIDER, &id, LIBRARY, &miss))
+                .await;
+            return Local::Missing;
+        };
         let t = track.clone();
         let _ = self
             .db
@@ -191,7 +250,32 @@ impl Ctx {
             .await;
         self.remember(PROVIDER, &r.id, LIBRARY, &track.video_id)
             .await;
-        Some(track)
+        Local::Found(track)
+    }
+
+    /// Searches the unknown songs of `tracks` a few at a time, so the
+    /// loops that follow find them already decided.
+    async fn prematch(&self, tracks: &[RemoteTrack]) {
+        use futures_util::StreamExt;
+        let mut seen = HashSet::new();
+        let todo: Vec<&RemoteTrack> = tracks.iter().filter(|t| seen.insert(&t.id)).collect();
+        futures_util::stream::iter(todo)
+            .for_each_concurrent(MATCH_CONCURRENCY, |r| async move {
+                let _ = self.to_local(r).await;
+            })
+            .await;
+    }
+
+    /// Notes a song that could not be brought over (yet).
+    fn note(&self, r: &RemoteTrack, local: &Local) {
+        let set = match local {
+            Local::Found(_) => return,
+            Local::Missing => &self.unmatched,
+            Local::Pending => &self.pending,
+        };
+        set.lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .insert(r.id.clone());
     }
 
     /// The Spotify track a library track corresponds to (searched once).
@@ -232,15 +316,16 @@ impl Ctx {
 
 async fn mirror_likes(ctx: &Ctx) -> Res<()> {
     let remote = ctx.sp.saved_tracks(MAX_LIKES).await.map_err(err)?;
+    ctx.prematch(&remote).await;
     let mut remote_keys = Vec::new();
     let mut by_key: HashMap<String, Track> = HashMap::new();
     for r in &remote {
         match ctx.to_local(r).await {
-            Some(t) => {
+            Local::Found(t) => {
                 remote_keys.push(r.id.clone());
                 by_key.insert(r.id.clone(), t);
             }
-            None => ctx.count(&ctx.unmatched, 1),
+            other => ctx.note(r, &other),
         }
     }
     let liked = ctx
@@ -253,12 +338,9 @@ async fn mirror_likes(ctx: &Ctx) -> Res<()> {
         let Some(t) = ctx.db.read(move |c| tracks::get(c, &v)).ok().flatten() else {
             continue;
         };
-        match ctx.to_remote(&t).await {
-            Some(sid) => {
-                local_keys.push(sid.clone());
-                by_key.entry(sid).or_insert(t);
-            }
-            None => ctx.count(&ctx.unmatched, 1),
+        if let Some(sid) = ctx.to_remote(&t).await {
+            local_keys.push(sid.clone());
+            by_key.entry(sid).or_insert(t);
         }
     }
     let base: SetState = ctx.read_state("likes", "");
@@ -344,17 +426,20 @@ async fn mirror_playlist(
     };
     // Remote side.
     let remote_tracks = ctx.sp.get_playlist_tracks(&remote.id).await.map_err(err)?;
+    ctx.prematch(&remote_tracks).await;
     let mut by_key: HashMap<String, Track> = HashMap::new();
     let mut remote_keys = Vec::new();
     for r in &remote_tracks {
         match ctx.to_local(r).await {
-            Some(t) => {
+            Local::Found(t) => {
                 remote_keys.push(r.id.clone());
                 by_key.insert(r.id.clone(), t);
             }
-            None => ctx.count(&ctx.unmatched, 1),
+            other => ctx.note(r, &other),
         }
     }
+    // Songs the library can't hold yet must never be dropped from Spotify.
+    let remote_complete = remote_keys.len() == remote_tracks.len();
     // Local side: songs without an equivalent stay here, at the end.
     let l = local_id.to_owned();
     let local_tracks = ctx
@@ -374,7 +459,13 @@ async fn mirror_playlist(
     }
     let m = merge_list(&base.items, &local_keys, &remote_keys);
     if writable {
-        if m.remote_reordered {
+        if m.remote_reordered && !remote_complete {
+            tracing::info!(
+                playlist = remote.title,
+                "order not sent: some of its songs have no equivalent here yet"
+            );
+        }
+        if m.remote_reordered && remote_complete {
             ctx.sp
                 .replace_tracks(&remote.id, &m.merged)
                 .await
@@ -851,7 +942,7 @@ static RUNNING: AtomicBool = AtomicBool::new(false);
 /// The last run used its whole search budget: there is more to match.
 static MORE: AtomicBool = AtomicBool::new(false);
 /// Wait before the next run while a big library is still being matched.
-const CATCH_UP: Duration = Duration::from_secs(60);
+const CATCH_UP: Duration = Duration::from_secs(15);
 
 pub struct Mirror {
     kick: Notify,
@@ -909,9 +1000,11 @@ pub async fn run_once(app: &AppHandle) -> Res<()> {
             sp: crate::spotify_account::provider(app)?,
             ytm,
             budget: AtomicUsize::new(MATCH_BUDGET),
+            throttled: AtomicBool::new(false),
             pushed: AtomicUsize::new(0),
             pulled: AtomicUsize::new(0),
-            unmatched: AtomicUsize::new(0),
+            unmatched: std::sync::Mutex::default(),
+            pending: std::sync::Mutex::default(),
         };
         let mut errors = Vec::new();
         if let Err(e) = mirror_likes(&ctx).await {
@@ -926,11 +1019,16 @@ pub async fn run_once(app: &AppHandle) -> Res<()> {
         if let Err(e) = mirror_artists(&ctx).await {
             errors.push(format!("artists: {e}"));
         }
-        MORE.store(ctx.budget.load(Ordering::Relaxed) == 0, Ordering::Relaxed);
+        let size = |set: &std::sync::Mutex<HashSet<String>>| {
+            set.lock().unwrap_or_else(|p| p.into_inner()).len() as u32
+        };
+        let pending = size(&ctx.pending);
+        MORE.store(pending > 0, Ordering::Relaxed);
         let counts = (
             ctx.pushed.load(Ordering::Relaxed) as u32,
             ctx.pulled.load(Ordering::Relaxed) as u32,
-            ctx.unmatched.load(Ordering::Relaxed) as u32,
+            size(&ctx.unmatched),
+            pending,
         );
         Ok::<_, String>((counts, errors))
     }
@@ -945,10 +1043,11 @@ pub async fn run_once(app: &AppHandle) -> Res<()> {
         m.set(app, |s| {
             s.running = false;
             s.last_run = Some(sonora_common::cache::unix_now());
-            if let Some((pushed, pulled, unmatched)) = outcome {
+            if let Some((pushed, pulled, unmatched, pending)) = outcome {
                 s.pushed = pushed;
                 s.pulled = pulled;
                 s.unmatched = unmatched;
+                s.pending = pending;
             }
             s.error.clone_from(&error);
         });

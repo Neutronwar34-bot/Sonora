@@ -90,15 +90,16 @@ fn codec_of(mime: &str) -> Codec {
     }
 }
 
-/// Itag preference: F1 AAC (140 → 141); with `prefer_opus`, 251 → 141 → 140;
-/// data saver: 139 (AAC 48 kbps) → 140.
+/// Itag preference: AAC 256 kbps (141, offered to YouTube Premium accounts)
+/// → AAC 128 kbps (140); with `prefer_opus`, 251 → 141 → 140; data saver:
+/// 139 (AAC 48 kbps) → 140.
 pub fn itag_order(prefs: &AudioPrefs) -> &'static [u64] {
     if prefs.low_bitrate {
         &[139, 140]
     } else if prefs.prefer_opus {
         &[251, 141, 140]
     } else {
-        &[140, 141]
+        &[141, 140]
     }
 }
 
@@ -347,7 +348,7 @@ mod tests {
             prefer_opus,
             low_bitrate,
         };
-        assert_eq!(itag_order(&prefs(false, false)), &[140, 141]);
+        assert_eq!(itag_order(&prefs(false, false)), &[141, 140]);
         assert_eq!(itag_order(&prefs(true, false))[0], 251);
         assert_eq!(itag_order(&prefs(false, true))[0], 139);
         assert_ne!(prefs(false, true).family(), prefs(false, false).family());

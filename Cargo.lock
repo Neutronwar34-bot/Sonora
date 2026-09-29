@@ -4895,6 +4895,7 @@ name = "sonora"
 version = "0.2.2"
 dependencies = [
  "base64 0.22.1",
+ "futures-util",
  "image",
  "jni 0.21.1",
  "keyring",

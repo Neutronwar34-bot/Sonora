@@ -917,8 +917,10 @@ export type MirrorChanged = {
 	pushed: number,
 	/**  Changes brought from the base in the last run. */
 	pulled: number,
-	/**  Songs without an equivalent on the other side (yet). */
+	/**  Songs searched without finding an equivalent on the other side. */
 	unmatched: number,
+	/**  Songs not searched yet (the next runs continue). */
+	pending: number,
 	error: string | null,
 };
 
