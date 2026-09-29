@@ -92,7 +92,13 @@ fn probe_bridge(app: &AppHandle) {
         match sp.list_playlists().await {
             Ok(lists) => {
                 tracing::warn!(count = lists.len(), first = ?lists.first().map(|p| (&p.title, &p.owner, p.thumbnail.is_some())), "BRIDGE playlists");
-                if let Some(p) = lists.first() {
+                // One of the user's own (Spotify's DJ has no songs).
+                let own = lists
+                    .iter()
+                    .find(|p| p.owner.as_deref() != Some("Spotify"))
+                    .or(lists.first());
+                if let Some(p) = own {
+                    tracing::warn!(title = p.title, owner = ?p.owner, "BRIDGE reading playlist");
                     match sp.get_playlist_tracks(&p.id).await {
                         Ok(tr) => {
                             tracing::warn!(count = tr.len(), first = ?tr.first().map(|x| &x.title), "BRIDGE playlist tracks")

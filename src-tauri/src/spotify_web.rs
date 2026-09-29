@@ -211,7 +211,7 @@ impl WebSession {
     /// Opens the hidden web player and waits for the token it gets.
     async fn fetch_token(self: &Arc<Self>) -> ProviderResult<Reported> {
         let _guard = self.opening.lock().await;
-        if let Some(t) = self.valid() {
+        if let Some(t) = self.valid().filter(|t| !t.anonymous) {
             return Ok(t);
         }
         // Keep the client token of an expired session.
@@ -290,13 +290,14 @@ pub struct WebTokens(Arc<WebSession>);
 impl TokenSource for WebTokens {
     fn token(&self, refresh: bool) -> BoxFuture<'_, ProviderResult<String>> {
         Box::pin(async move {
-            if !refresh && let Some(t) = self.0.valid() {
-                if t.anonymous {
-                    return Err(ProviderError::NotSignedIn);
-                }
+            // An anonymous token may predate a sign-in: ask the page again.
+            if !refresh
+                && let Some(t) = self.0.valid()
+                && !t.anonymous
+            {
                 return Ok(t.access_token);
             }
-            if refresh
+            if (refresh || self.0.valid().is_some_and(|t| t.anonymous))
                 && let Some(t) = self
                     .0
                     .current
