@@ -104,8 +104,15 @@ fn web_provider(app: &AppHandle) -> SpotifyProvider {
 /// Connects through the Spotify web player (free accounts included, no
 /// developer app). Returns the account name.
 pub async fn sign_in_web(app: &AppHandle) -> Result<String, String> {
-    crate::spotify_web::sign_in_window(app).await?;
-    let name = web_provider(app).account_name().await.map_err(explain)?;
+    crate::spotify_web::sign_in_window(app)
+        .await
+        .inspect_err(|e| tracing::warn!("Spotify sign-in window: {e}"))?;
+    tracing::info!("Spotify session found; getting the web player token");
+    let name = web_provider(app)
+        .account_name()
+        .await
+        .map_err(explain)
+        .inspect_err(|e| tracing::warn!("Spotify account check failed: {e}"))?;
     save_account(app, Some(name.clone()), true).await?;
     tracing::info!("Spotify connected through the web player");
     Ok(name)

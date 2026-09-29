@@ -8,7 +8,9 @@ rust-version.workspace = true
 [dependencies]
 audioadapter-buffers = "5.1"
 base64 = "0.22"
-cpal = "0.18"
+# `realtime`: the device thread runs at real-time (MMCSS) priority, so a
+# busy PC doesn't make it late (stutter without an engine underrun).
+cpal = { version = "0.18", features = ["realtime"] }
 crossbeam-channel = "0.5"
 ebur128 = "0.1.10"
 ogg = "0.9"

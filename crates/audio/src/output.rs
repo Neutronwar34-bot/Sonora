@@ -34,6 +34,9 @@ pub struct Shared {
     /// Callback echoes the request once it has dropped the queue.
     pub flush_ack: AtomicU64,
     pub underruns: AtomicU64,
+    /// Callbacks that came much later than the device period while playing:
+    /// the device thread was starved (a glitch the ring can't prevent).
+    pub late_callbacks: AtomicU64,
     /// Set by the stream error callback (device unplugged, format changed...).
     pub device_lost: AtomicBool,
     /// Measure output levels (only while a theme shows them).
@@ -52,6 +55,7 @@ impl Default for Shared {
             flush_request: AtomicU64::new(0),
             flush_ack: AtomicU64::new(0),
             underruns: AtomicU64::new(0),
+            late_callbacks: AtomicU64::new(0),
             device_lost: AtomicBool::new(false),
             levels_on: AtomicBool::new(false),
             level_l: AtomicF32::new(0.0),
@@ -88,6 +92,8 @@ pub struct Renderer {
     ramp: Ramp,
     channels: usize,
     seen_flush: u64,
+    rate: u32,
+    last_call: Option<std::time::Instant>,
 }
 
 impl Renderer {
@@ -98,11 +104,29 @@ impl Renderer {
             ramp: Ramp::new(rate),
             channels,
             seen_flush: 0,
+            rate,
+            last_call: None,
         }
+    }
+
+    /// Counts a callback that arrived over three periods late while playing.
+    fn check_lateness(&mut self, frames: usize) {
+        let now = std::time::Instant::now();
+        if let Some(prev) = self.last_call
+            && self.shared.running.load(Ordering::Relaxed)
+            && self.rate > 0
+        {
+            let period = std::time::Duration::from_secs_f64(frames as f64 / f64::from(self.rate));
+            if now.duration_since(prev) > period * 3 + std::time::Duration::from_millis(5) {
+                self.shared.late_callbacks.fetch_add(1, Ordering::Relaxed);
+            }
+        }
+        self.last_call = Some(now);
     }
 
     /// Fills `out` (interleaved f32). Real-time safe.
     pub fn render(&mut self, out: &mut [f32]) {
+        self.check_lateness(out.len() / self.channels.max(1));
         let flush = self.shared.flush_request.load(Ordering::Acquire);
         if flush != self.seen_flush {
             let n = self.consumer.slots();
@@ -371,25 +395,63 @@ mod device {
             .default_output_config()
             .map_err(|e| AudioError::Output(e.to_string()))?;
         let format = supported.sample_format();
-        let config: cpal::StreamConfig = supported.into();
-        let (rate, channels) = (config.sample_rate, config.channels);
-        let (producer, consumer) = ring(rate, channels);
-        let renderer = Renderer::new(consumer, shared.clone(), rate, channels as usize);
-        let stream = match format {
-            SampleFormat::F32 => stream_for::<f32>(&device, config, renderer, shared)?,
-            SampleFormat::I16 => stream_for::<i16>(&device, config, renderer, shared)?,
-            SampleFormat::I32 => stream_for::<i32>(&device, config, renderer, shared)?,
-            SampleFormat::U16 => stream_for::<u16>(&device, config, renderer, shared)?,
-            other => {
-                return Err(AudioError::Output(format!(
-                    "unsupported sample format {other}"
-                )));
+        let range = *supported.buffer_size();
+        let base: cpal::StreamConfig = supported.into();
+        // A device buffer of ~40 ms instead of the ~10 ms default: the device
+        // thread may then be late by that much (a busy PC, a slow disk)
+        // without an audible glitch. Falls back to the default if refused.
+        let attempts = [
+            Some(cpal::BufferSize::Fixed(device_buffer_frames(
+                base.sample_rate,
+                &range,
+            ))),
+            Some(cpal::BufferSize::Default),
+        ];
+        let mut last = None;
+        for buffer in attempts.into_iter().flatten() {
+            let mut config = base;
+            config.buffer_size = buffer;
+            let (rate, channels) = (config.sample_rate, config.channels);
+            let (producer, consumer) = ring(rate, channels);
+            let renderer = Renderer::new(consumer, shared.clone(), rate, channels as usize);
+            let built = match format {
+                SampleFormat::F32 => stream_for::<f32>(&device, config, renderer, shared.clone()),
+                SampleFormat::I16 => stream_for::<i16>(&device, config, renderer, shared.clone()),
+                SampleFormat::I32 => stream_for::<i32>(&device, config, renderer, shared.clone()),
+                SampleFormat::U16 => stream_for::<u16>(&device, config, renderer, shared.clone()),
+                other => {
+                    return Err(AudioError::Output(format!(
+                        "unsupported sample format {other}"
+                    )));
+                }
+            };
+            let started = built.and_then(|stream| {
+                stream
+                    .play()
+                    .map_err(|e| AudioError::Output(e.to_string()))
+                    .map(|()| stream)
+            });
+            match started {
+                Ok(stream) => {
+                    tracing::info!(?buffer, rate, "audio output opened");
+                    return Ok((stream, rate, channels, producer));
+                }
+                Err(e) => {
+                    tracing::warn!(?buffer, "audio output refused this buffer: {e}");
+                    last = Some(e);
+                }
             }
-        };
-        stream
-            .play()
-            .map_err(|e| AudioError::Output(e.to_string()))?;
-        Ok((stream, rate, channels, producer))
+        }
+        Err(last.unwrap_or_else(|| AudioError::Output("no output configuration".into())))
+    }
+
+    /// ~40 ms of frames, within what the device supports.
+    fn device_buffer_frames(rate: u32, range: &cpal::SupportedBufferSize) -> u32 {
+        let wanted = (rate / 25).max(256);
+        match range {
+            cpal::SupportedBufferSize::Range { min, max } => wanted.clamp(*min, (*max).max(*min)),
+            cpal::SupportedBufferSize::Unknown => wanted,
+        }
     }
 }
 

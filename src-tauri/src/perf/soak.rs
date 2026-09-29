@@ -57,11 +57,28 @@ fn probe_bridge(app: &AppHandle) {
         let tokens = crate::spotify_web::tokens(&app);
         let result = sonora_sync::spotify::TokenSource::token(tokens.as_ref(), false).await;
         match result {
-            Ok(tok) => tracing::warn!(
-                ms = t.elapsed().as_millis() as u64,
-                prefix = &tok[..tok.len().min(6)],
-                "BRIDGE token captured (signed in)"
-            ),
+            Ok(tok) => {
+                tracing::warn!(
+                    ms = t.elapsed().as_millis() as u64,
+                    prefix = &tok[..tok.len().min(6)],
+                    "BRIDGE token captured"
+                );
+                // Does the public Web API accept the web player's token?
+                let http = reqwest::Client::new();
+                for url in [
+                    "https://api.spotify.com/v1/search?q=queen&type=track&limit=1",
+                    "https://api.spotify.com/v1/me",
+                ] {
+                    match http.get(url).bearer_auth(&tok).send().await {
+                        Ok(r) => {
+                            let status = r.status();
+                            let body = r.text().await.unwrap_or_default();
+                            tracing::warn!(url, %status, body = &body[..body.len().min(200)], "BRIDGE api");
+                        }
+                        Err(e) => tracing::warn!(url, "BRIDGE api error: {e}"),
+                    }
+                }
+            }
             Err(e) => tracing::warn!(ms = t.elapsed().as_millis() as u64, "BRIDGE result: {e}"),
         }
     });

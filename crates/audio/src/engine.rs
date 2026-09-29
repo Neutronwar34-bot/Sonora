@@ -371,6 +371,8 @@ pub(crate) struct Engine {
     speed: f64,
     /// Underruns already reported in the log.
     underruns_seen: u64,
+    /// Late device callbacks already reported in the log.
+    late_seen: u64,
     last_underrun_check: Instant,
 }
 
@@ -404,6 +406,7 @@ impl Engine {
             eq: crate::eq::Equalizer::new(48_000, 2),
             speed: 1.0,
             underruns_seen: 0,
+            late_seen: 0,
             last_underrun_check: Instant::now(),
         }
     }
@@ -445,6 +448,17 @@ impl Engine {
                 "audio underrun (the decoder fell behind)"
             );
             self.underruns_seen = total;
+        }
+        let late = self.shared.late_callbacks.load(Ordering::Relaxed);
+        if late > self.late_seen {
+            let track = self.playing.as_ref().map(|t| t.id.clone());
+            tracing::warn!(
+                ?track,
+                new = late - self.late_seen,
+                total = late,
+                "audio device thread was late (the system starved it)"
+            );
+            self.late_seen = late;
         }
     }
 
