@@ -7,6 +7,7 @@ import { defaultPlaylistName, readDraggedTracks, TRACKS_MIME } from "../hooks/tr
 import { t } from "../i18n";
 import { ipc, type PlaylistFolder, type PlaylistInfo } from "../ipc";
 import { addToPlaylist, createPlaylist, library } from "../stores/library";
+import { settings } from "../stores/settings";
 import {
   type MenuItem,
   openContextMenu,
@@ -15,6 +16,7 @@ import {
   showToast,
 } from "../stores/ui";
 import { Icon } from "./Icon";
+import { originLabel } from "./LibrarySourceSwitch";
 
 const PLAYLIST_MIME = "application/x-sonora-playlist";
 const COLLAPSED_KEY = "sonora.collapsedFolders";
@@ -71,6 +73,33 @@ function folderMenu(e: MouseEvent, f: PlaylistFolder) {
       },
     },
   ]);
+}
+
+/** "Upload to YouTube Music / Spotify" entries for a playlist's menu. */
+function uploads(p: PlaylistInfo): MenuItem[] {
+  const accounts = settings.value?.accounts;
+  if (!accounts || p.smart || p.system) return [];
+  const connected = [
+    ["ytm", accounts.ytm_user],
+    ["spotify", accounts.spotify_user],
+  ] as const;
+  return connected
+    .filter(([platform, user]) => user && !p.origins.includes(platform))
+    .map(([platform]) => ({
+      id: `upload:${platform}`,
+      label: t("playlist.uploadTo", { platform: originLabel(platform) }),
+      run: async () => {
+        try {
+          await ipc.libPlaylistUpload(p.id, platform);
+          showToast(
+            t("playlist.uploading", { name: p.name, platform: originLabel(platform) }),
+            "success",
+          );
+        } catch {
+          showToast(t("playlist.uploadFailed"), "error");
+        }
+      },
+    }));
 }
 
 /** "Move to folder" entries for a playlist's menu. */
@@ -133,6 +162,7 @@ export function playlistMenu(
       },
     },
     ...folderMoves(p),
+    ...uploads(p),
     ...(p.smart
       ? []
       : [

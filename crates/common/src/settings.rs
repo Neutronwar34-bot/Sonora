@@ -268,8 +268,9 @@ impl Default for PlaybackSettings {
     }
 }
 
-/// Where the user's library lives (docs/specs/base-platform.md): the base
-/// is imported whole and kept in sync both ways.
+/// Former choice of a single "base platform". Kept so older settings still
+/// load; Spotify is now mirrored whenever it is connected and the views
+/// follow [`LibrarySource`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum BasePlatform {
@@ -427,9 +428,24 @@ impl Default for StorageSettings {
     }
 }
 
+/// What the library views show (docs/specs/base-platform.md, "Library
+/// sources"): everything, or only what is on one platform. New likes,
+/// saves and playlists go where the view is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum LibrarySource {
+    /// Sonora, YouTube Music and Spotify together.
+    #[default]
+    All,
+    Ytm,
+    Spotify,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type, Default)]
 pub struct LibrarySettings {
     pub local_folders: Vec<String>,
+    #[serde(default)]
+    pub source: LibrarySource,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type, Default)]

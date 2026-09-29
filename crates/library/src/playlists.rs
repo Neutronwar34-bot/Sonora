@@ -40,6 +40,9 @@ pub struct PlaylistInfo {
     pub folder_id: Option<String>,
     /// Rules of a smart playlist (its tracks are computed, not stored).
     pub smart: Option<crate::smart::SmartRules>,
+    /// Where it lives: `ytm` / `spotify` when linked there (or waiting to be
+    /// uploaded), `sonora` when only here.
+    pub origins: Vec<String>,
     pub created_at: i64,
     pub updated_at: i64,
 }
@@ -94,8 +97,29 @@ const INFO_SQL: &str = "SELECT p.id, p.name, p.description, p.cover_path,
        (SELECT coalesce(sum(t.duration_ms), 0) FROM playlist_items i
           JOIN tracks t ON t.id = i.track_id WHERE i.playlist_id = p.id),
        p.remote_ytm_id, p.created_at, p.updated_at, p.keep_downloaded, p.system_kind,
-       p.folder_id, p.smart_rules
+       p.folder_id, p.smart_rules, p.remote_spotify_id,
+       (SELECT group_concat(o.origin) FROM library_origins o
+         WHERE o.kind = 'playlist' AND o.id = p.id)
   FROM playlists p";
+
+/// `origins` of a playlist from its remote ids and upload targets.
+fn playlist_origins(ytm: bool, spotify: bool, targets: Option<String>) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let targets = targets.unwrap_or_default();
+    let targets: Vec<&str> = targets.split(',').filter(|t| !t.is_empty()).collect();
+    for (origin, linked) in [
+        (crate::origins::YTM, ytm),
+        (crate::origins::SPOTIFY, spotify),
+    ] {
+        if linked || targets.contains(&origin) {
+            out.push(origin.to_owned());
+        }
+    }
+    if out.is_empty() {
+        out.push(crate::origins::SONORA.to_owned());
+    }
+    out
+}
 
 fn info_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<PlaylistInfo> {
     Ok(PlaylistInfo {
@@ -116,6 +140,11 @@ fn info_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<PlaylistInfo> {
         smart: r
             .get::<_, Option<String>>(14)?
             .and_then(|j| serde_json::from_str(&j).ok()),
+        origins: playlist_origins(
+            r.get::<_, Option<String>>(8)?.is_some(),
+            r.get::<_, Option<String>>(15)?.is_some(),
+            r.get(16)?,
+        ),
     })
 }
 
@@ -899,6 +928,22 @@ pub fn merge(conn: &mut Connection, ids: &[String], name: &str) -> Result<String
 #[cfg(test)]
 mod tests {
     use sonora_common::{ArtistRef, TrackKind};
+
+    use super::playlist_origins;
+
+    #[test]
+    fn playlists_know_where_they_live() {
+        assert_eq!(playlist_origins(false, false, None), vec!["sonora"]);
+        assert_eq!(playlist_origins(true, false, None), vec!["ytm"]);
+        assert_eq!(
+            playlist_origins(true, false, Some("spotify".into())),
+            vec!["ytm", "spotify"]
+        );
+        assert_eq!(
+            playlist_origins(false, true, Some(String::new())),
+            vec!["spotify"]
+        );
+    }
 
     use super::*;
     use crate::Database;

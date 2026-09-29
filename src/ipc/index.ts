@@ -39,6 +39,7 @@ export type {
   Levels,
   LibraryChanged,
   LibraryScope,
+  LibrarySource,
   LyricLineView,
   LyricsView,
   MirrorChanged,
@@ -137,6 +138,9 @@ export const ipc = {
   libFollowedArtists: () => call(commands.libFollowedArtists()),
 
   libLikedIds: () => call(commands.libLikedIds()),
+  libCopyLikes: (from: string, to: string) => call(commands.libCopyLikes(from, to)),
+  libPlaylistUpload: (id: string, platform: string) =>
+    call(commands.libPlaylistUpload(id, platform)),
   libSetLiked: (...a: Args<typeof commands.libSetLiked>) => call(commands.libSetLiked(...a)),
   libTracksCount: (...a: Args<typeof commands.libTracksCount>) =>
     call(commands.libTracksCount(...a)),

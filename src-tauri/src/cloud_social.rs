@@ -589,14 +589,14 @@ pub async fn start_jam(app: &AppHandle) -> AppResult<String> {
         .ok_or_else(|| AppError::new(ErrorCode::NotReady, "player unavailable"))?;
     let state = serde_json::to_value(state_of(&view, &me))
         .map_err(|e| AppError::internal(e.to_string()))?;
-    let created = cloud
-        .insert("jam_sessions", &json!({ "host_id": me, "state": state }))
+    let id = sonora_library::playlists::new_id();
+    cloud
+        .insert(
+            "jam_sessions",
+            &json!({ "id": id, "host_id": me, "state": state }),
+        )
         .await
         .map_err(cloud_err)?;
-    let id = created[0]["id"]
-        .as_str()
-        .map(str::to_owned)
-        .ok_or_else(|| AppError::internal("no jam id"))?;
     enter(app, &id);
     Ok(id)
 }

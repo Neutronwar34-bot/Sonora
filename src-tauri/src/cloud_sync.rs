@@ -509,15 +509,14 @@ async fn sync_playlists(ctx: &Ctx) -> Res<()> {
         if p.system.is_some() || p.smart.is_some() || links.iter().any(|l| l.local_id == p.id) {
             continue;
         }
+        let cid = sonora_library::playlists::new_id();
         let row = json!({
+            "id": cid,
             "owner_id": ctx.me,
             "name": p.name,
             "description": p.description.clone().unwrap_or_default(),
         });
-        let created = ctx.cloud.insert("playlists", &row).await.map_err(err)?;
-        let Some(cid) = created[0]["id"].as_str().map(str::to_owned) else {
-            continue;
-        };
+        ctx.cloud.insert("playlists", &row).await.map_err(err)?;
         let (l, c2) = (p.id.clone(), cid.clone());
         ctx.db
             .write(move |c| cloud_store::link(c, &l, &c2, None, None))

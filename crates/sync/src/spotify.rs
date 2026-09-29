@@ -7,7 +7,9 @@
 //!
 //! Tokens come from a [`TokenSource`]: the OAuth flow of the user's own app,
 //! or the session of the Spotify web player (`src-tauri/src/spotify_web.rs`),
-//! which needs neither a developer app nor Premium.
+//! which needs neither a developer app nor Premium. The Web API refuses
+//! web-player tokens, so with those every call goes to the web player's own
+//! API instead ([`crate::pathfinder`]).
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -16,6 +18,7 @@ use serde::Deserialize;
 use serde_json::json;
 
 use crate::oauth::{self, Pkce, Tokens};
+use crate::pathfinder::{self as pf, PATHFINDER, SPCLIENT};
 use crate::provider::{
     BoxFuture, MusicProvider, ProviderError, ProviderId, ProviderResult, RemoteKind,
     RemotePlaylist, RemoteTrack, TrackQuery,
@@ -348,6 +351,17 @@ pub type TokenSink = Arc<dyn Fn(&Tokens) + Send + Sync>;
 pub trait TokenSource: Send + Sync {
     /// A valid access token; `refresh` asks for a new one (after a 401).
     fn token(&self, refresh: bool) -> BoxFuture<'_, ProviderResult<String>>;
+
+    /// Extra headers sent with every request (the web player's client token).
+    fn headers(&self) -> Vec<(String, String)> {
+        Vec::new()
+    }
+
+    /// Whether the tokens belong to the web player, which the Web API
+    /// refuses: calls then go to the web player's own API.
+    fn web_player(&self) -> bool {
+        false
+    }
 }
 
 /// OAuth tokens of the user's own Spotify app, refreshed when stale.
@@ -404,6 +418,8 @@ impl TokenSource for OAuthSource {
 pub struct SpotifyProvider {
     http: reqwest::Client,
     source: Arc<dyn TokenSource>,
+    /// The account's username, needed by some web player calls.
+    username: Mutex<Option<String>>,
 }
 
 /// A saved album or followed artist.
@@ -420,7 +436,12 @@ enum Body {
     Json(serde_json::Value),
     /// Base64 of a JPEG (playlist covers).
     Jpeg(String),
+    /// Raw JPEG bytes (web player cover uploads).
+    JpegBytes(Vec<u8>),
 }
+
+/// Items per web player page.
+const WEB_PAGE: usize = 100;
 
 impl SpotifyProvider {
     /// With the OAuth tokens of the user's own Spotify app.
@@ -436,15 +457,20 @@ impl SpotifyProvider {
             tokens: Mutex::new(tokens),
             on_tokens,
         };
-        Self {
-            http,
-            source: Arc::new(source),
-        }
+        Self::with_source(http, Arc::new(source))
     }
 
     /// With any token source (the web player session).
     pub fn with_source(http: reqwest::Client, source: Arc<dyn TokenSource>) -> Self {
-        Self { http, source }
+        Self {
+            http,
+            source,
+            username: Mutex::new(None),
+        }
+    }
+
+    fn web(&self) -> bool {
+        self.source.web_player()
     }
 
     /// One API call: refreshes the token once on 401, reports 429 and 403.
@@ -452,6 +478,9 @@ impl SpotifyProvider {
         let mut token = self.source.token(false).await?;
         for attempt in 0..2 {
             let mut req = self.http.request(method.clone(), url).bearer_auth(&token);
+            for (name, value) in self.source.headers() {
+                req = req.header(name, value);
+            }
             match &body {
                 Body::None => {}
                 Body::Json(v) => req = req.json(v),
@@ -459,6 +488,11 @@ impl SpotifyProvider {
                     req = req
                         .header(reqwest::header::CONTENT_TYPE, "image/jpeg")
                         .body(b64.clone());
+                }
+                Body::JpegBytes(bytes) => {
+                    req = req
+                        .header(reqwest::header::CONTENT_TYPE, "image/jpeg")
+                        .body(bytes.clone());
                 }
             }
             let res = req
@@ -503,8 +537,238 @@ impl SpotifyProvider {
         self.call(reqwest::Method::GET, url, Body::None).await
     }
 
+    // ------------------------------------------------ web player API
+
+    /// One pathfinder query; returns its `data`.
+    async fn gql(
+        &self,
+        op: pf::Op,
+        variables: serde_json::Value,
+    ) -> ProviderResult<serde_json::Value> {
+        let body = self
+            .call(
+                reqwest::Method::POST,
+                PATHFINDER,
+                Body::Json(pf::request(op, variables)),
+            )
+            .await?;
+        pf::data(&body)
+    }
+
+    /// (username, display name), cached.
+    async fn web_profile(&self) -> ProviderResult<(String, String)> {
+        let (username, name) = pf::profile(&self.gql(pf::PROFILE, json!({})).await?)?;
+        *self
+            .username
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(username.clone());
+        Ok((username, name))
+    }
+
+    async fn web_username(&self) -> ProviderResult<String> {
+        let cached = self
+            .username
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        match cached {
+            Some(u) => Ok(u),
+            None => Ok(self.web_profile().await?.0),
+        }
+    }
+
+    async fn web_saved_tracks(&self, max: usize) -> ProviderResult<Vec<RemoteTrack>> {
+        let mut out = Vec::new();
+        let mut offset = 0;
+        loop {
+            let data = self
+                .gql(
+                    pf::LIBRARY_TRACKS,
+                    json!({ "offset": offset, "limit": WEB_PAGE }),
+                )
+                .await?;
+            let page = pf::library_tracks(&data);
+            out.extend(page.items);
+            offset += WEB_PAGE;
+            // Unavailable tracks are skipped, so pages may be short: page
+            // by offset, not by what came back.
+            if offset >= page.total || out.len() >= max {
+                break;
+            }
+        }
+        out.truncate(max);
+        Ok(out)
+    }
+
+    /// Every library item behind `filter`, parsed with `parse`.
+    async fn web_library<T>(
+        &self,
+        filter: &str,
+        parse: impl Fn(&serde_json::Value) -> pf::Page<T>,
+    ) -> ProviderResult<Vec<T>> {
+        let mut out = Vec::new();
+        let mut offset = 0;
+        loop {
+            let data = self
+                .gql(pf::LIBRARY, pf::library_vars(filter, offset, WEB_PAGE))
+                .await?;
+            let page = parse(&data);
+            out.extend(page.items);
+            offset += WEB_PAGE;
+            if offset >= page.total {
+                break;
+            }
+        }
+        Ok(out)
+    }
+
+    async fn web_playlists(&self) -> ProviderResult<Vec<RemotePlaylist>> {
+        self.web_library("Playlists", pf::library_playlists).await
+    }
+
+    async fn web_library_entities(
+        &self,
+        filter: &str,
+        kind: &str,
+    ) -> ProviderResult<Vec<RemoteItem>> {
+        self.web_library(filter, |d| pf::library_entities(d, kind))
+            .await
+    }
+
+    /// Every item of a playlist, with the uids edits need.
+    async fn web_entries(&self, playlist_id: &str) -> ProviderResult<Vec<pf::Entry>> {
+        let uri = format!("spotify:playlist:{playlist_id}");
+        let mut out = Vec::new();
+        let mut offset = 0;
+        loop {
+            let data = self
+                .gql(
+                    pf::PLAYLIST_CONTENTS,
+                    json!({ "uri": uri, "offset": offset, "limit": WEB_PAGE }),
+                )
+                .await?;
+            let page = pf::playlist_entries(&data)?;
+            out.extend(page.items);
+            offset += WEB_PAGE;
+            if offset >= page.total || out.len() >= MAX_PLAYLIST_TRACKS {
+                break;
+            }
+        }
+        Ok(out)
+    }
+
+    async fn web_add(&self, playlist_id: &str, ids: &[String]) -> ProviderResult<()> {
+        for batch in ids.chunks(ADD_BATCH) {
+            let uris: Vec<String> = batch
+                .iter()
+                .map(|id| format!("spotify:track:{id}"))
+                .collect();
+            self.gql(
+                pf::ADD_TO_PLAYLIST,
+                json!({
+                    "playlistUri": format!("spotify:playlist:{playlist_id}"),
+                    "playlistItemUris": uris,
+                    "newPosition": pf::position_bottom(),
+                }),
+            )
+            .await?;
+            tokio::time::sleep(Duration::from_millis(250)).await;
+        }
+        Ok(())
+    }
+
+    async fn web_remove_uids(&self, playlist_id: &str, uids: &[String]) -> ProviderResult<()> {
+        for batch in uids.chunks(ADD_BATCH) {
+            self.gql(
+                pf::REMOVE_FROM_PLAYLIST,
+                json!({
+                    "playlistUri": format!("spotify:playlist:{playlist_id}"),
+                    "uids": batch,
+                }),
+            )
+            .await?;
+        }
+        Ok(())
+    }
+
+    /// Applies a change (attributes) to a playlist through spclient.
+    async fn playlist_change(&self, id: &str, change: serde_json::Value) -> ProviderResult<()> {
+        self.call(
+            reqwest::Method::POST,
+            &format!("{SPCLIENT}/playlist/v2/playlist/{id}/changes"),
+            Body::Json(change),
+        )
+        .await?;
+        Ok(())
+    }
+
+    /// Creates a playlist and adds it to the user's list; returns its id.
+    async fn web_create(&self, name: &str, description: &str) -> ProviderResult<String> {
+        let answer = self
+            .call(
+                reqwest::Method::POST,
+                &format!("{SPCLIENT}/playlist/v2/playlist"),
+                Body::Json(pf::create_body(name, description)),
+            )
+            .await?;
+        let uri = pf::created_uri(&answer)?;
+        let username = self.web_username().await?;
+        let now_ms = sonora_common::cache::unix_now().max(0) as u64 * 1000;
+        self.call(
+            reqwest::Method::POST,
+            &format!(
+                "{SPCLIENT}/playlist/v2/user/{}/rootlist/changes",
+                url::form_urlencoded::byte_serialize(username.as_bytes()).collect::<String>()
+            ),
+            Body::Json(pf::rootlist_add(&uri, now_ms)),
+        )
+        .await?;
+        Ok(pf::id_of(&uri).to_owned())
+    }
+
+    /// Uploads a cover, registers it and sets it on the playlist.
+    async fn web_set_cover(&self, id: &str, jpeg: &[u8]) -> ProviderResult<()> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Upload {
+            upload_token: String,
+        }
+        #[derive(Deserialize)]
+        struct Registered {
+            picture: String,
+        }
+        let upload: Upload = serde_json::from_str(
+            &self
+                .call(
+                    reqwest::Method::POST,
+                    pf::IMAGE_UPLOAD,
+                    Body::JpegBytes(jpeg.to_vec()),
+                )
+                .await?,
+        )
+        .map_err(parse_err)?;
+        let registered: Registered = serde_json::from_str(
+            &self
+                .call(
+                    reqwest::Method::POST,
+                    &format!("{SPCLIENT}/playlist/v2/playlist/{id}/register-image"),
+                    Body::Json(json!({ "uploadToken": upload.upload_token })),
+                )
+                .await?,
+        )
+        .map_err(parse_err)?;
+        self.playlist_change(
+            id,
+            pf::attributes_change(json!({ "picture": registered.picture })),
+        )
+        .await
+    }
+
     /// Display name of the signed-in user (checks the connection).
     pub async fn account_name(&self) -> ProviderResult<String> {
+        if self.web() {
+            return Ok(self.web_profile().await?.1);
+        }
         #[derive(Deserialize)]
         struct Me {
             display_name: Option<String>,
@@ -517,6 +781,9 @@ impl SpotifyProvider {
 
     /// Every liked song ("Liked Songs"), newest first.
     pub async fn saved_tracks(&self, max: usize) -> ProviderResult<Vec<RemoteTrack>> {
+        if self.web() {
+            return self.web_saved_tracks(max).await;
+        }
         let mut out = Vec::new();
         let mut next = Some(format!("{API}/me/tracks?limit=50"));
         while let Some(url) = next {
@@ -529,6 +796,9 @@ impl SpotifyProvider {
 
     /// Saved albums.
     pub async fn saved_albums(&self) -> ProviderResult<Vec<RemoteItem>> {
+        if self.web() {
+            return self.web_library_entities("Albums", "Album").await;
+        }
         let mut out = Vec::new();
         let mut next = Some(format!("{API}/me/albums?limit=50"));
         while let Some(url) = next {
@@ -541,6 +811,9 @@ impl SpotifyProvider {
 
     /// Followed artists (cursor paging).
     pub async fn followed_artists(&self) -> ProviderResult<Vec<RemoteItem>> {
+        if self.web() {
+            return self.web_library_entities("Artists", "Artist").await;
+        }
         let mut out = Vec::new();
         let mut next = Some(format!("{API}/me/following?type=artist&limit=50"));
         while let Some(url) = next {
@@ -554,6 +827,17 @@ impl SpotifyProvider {
     /// Saves (`true`) or removes items from the library: tracks, albums,
     /// artists or playlists, as `spotify:<kind>:<id>` URIs.
     pub async fn set_saved(&self, uris: &[String], saved: bool) -> ProviderResult<()> {
+        if self.web() {
+            let op = if saved {
+                pf::ADD_TO_LIBRARY
+            } else {
+                pf::REMOVE_FROM_LIBRARY
+            };
+            for batch in uris.chunks(LIBRARY_BATCH) {
+                self.gql(op, json!({ "libraryItemUris": batch })).await?;
+            }
+            return Ok(());
+        }
         let method = if saved {
             reqwest::Method::PUT
         } else {
@@ -580,6 +864,10 @@ impl SpotifyProvider {
         name: &str,
         description: &str,
     ) -> ProviderResult<()> {
+        if self.web() {
+            let change = pf::attributes_change(json!({ "name": name, "description": description }));
+            return self.playlist_change(id, change).await;
+        }
         self.call(
             reqwest::Method::PUT,
             &format!("{API}/playlists/{id}"),
@@ -595,6 +883,9 @@ impl SpotifyProvider {
         if jpeg.len() > MAX_COVER_BYTES {
             return Err(ProviderError::Other("cover larger than 256 KB".into()));
         }
+        if self.web() {
+            return self.web_set_cover(id, jpeg).await;
+        }
         let b64 = base64::engine::general_purpose::STANDARD.encode(jpeg);
         self.call(
             reqwest::Method::PUT,
@@ -607,6 +898,21 @@ impl SpotifyProvider {
 
     /// Removes every occurrence of the tracks from a playlist.
     pub async fn remove_tracks(&self, playlist_id: &str, ids: &[String]) -> ProviderResult<()> {
+        if self.web() {
+            let wanted: std::collections::HashSet<&str> = ids.iter().map(String::as_str).collect();
+            let uids: Vec<String> = self
+                .web_entries(playlist_id)
+                .await?
+                .into_iter()
+                .filter(|e| {
+                    e.track
+                        .as_ref()
+                        .is_some_and(|t| wanted.contains(t.id.as_str()))
+                })
+                .map(|e| e.uid)
+                .collect();
+            return self.web_remove_uids(playlist_id, &uids).await;
+        }
         for batch in ids.chunks(ADD_BATCH) {
             let items: Vec<_> = batch
                 .iter()
@@ -630,6 +936,26 @@ impl SpotifyProvider {
         length: usize,
         to: usize,
     ) -> ProviderResult<()> {
+        if self.web() {
+            let entries = self.web_entries(playlist_id).await?;
+            let uids: Vec<&str> = entries
+                .iter()
+                .skip(from)
+                .take(length)
+                .map(|e| e.uid.as_str())
+                .collect();
+            let before = entries.get(to).map(|e| e.uid.as_str());
+            self.gql(
+                pf::MOVE_IN_PLAYLIST,
+                json!({
+                    "playlistUri": format!("spotify:playlist:{playlist_id}"),
+                    "uids": uids,
+                    "newPosition": pf::position_before(before),
+                }),
+            )
+            .await?;
+            return Ok(());
+        }
         self.call(
             reqwest::Method::PUT,
             &format!("{API}/playlists/{playlist_id}/items"),
@@ -641,6 +967,16 @@ impl SpotifyProvider {
 
     /// Replaces the whole contents of a playlist, in this order.
     pub async fn replace_tracks(&self, playlist_id: &str, ids: &[String]) -> ProviderResult<()> {
+        if self.web() {
+            let uids: Vec<String> = self
+                .web_entries(playlist_id)
+                .await?
+                .into_iter()
+                .map(|e| e.uid)
+                .collect();
+            self.web_remove_uids(playlist_id, &uids).await?;
+            return self.web_add(playlist_id, ids).await;
+        }
         let uris: Vec<String> = ids.iter().map(|id| format!("spotify:track:{id}")).collect();
         let (first, rest) = uris.split_at(uris.len().min(ADD_BATCH));
         self.call(
@@ -662,6 +998,14 @@ impl SpotifyProvider {
 
     /// Albums (`kind = "album"`) or artists (`"artist"`) matching `q`.
     pub async fn search_items(&self, kind: &str, q: &str) -> ProviderResult<Vec<RemoteItem>> {
+        if self.web() {
+            let vars = pf::search_vars(q, SEARCH_LIMIT);
+            return Ok(if kind == "album" {
+                pf::search_albums(&self.gql(pf::SEARCH_ALBUMS, vars).await?)
+            } else {
+                pf::search_artists(&self.gql(pf::SEARCH_ARTISTS, vars).await?)
+            });
+        }
         let query = url::form_urlencoded::Serializer::new(String::new())
             .append_pair("q", q)
             .append_pair("type", kind)
@@ -678,6 +1022,16 @@ impl SpotifyProvider {
 
     /// The playlist's `snapshot_id`: it changes with every edit.
     pub async fn playlist_snapshot(&self, id: &str) -> ProviderResult<String> {
+        if self.web() {
+            // Item uids change with every edit.
+            let uids: Vec<String> = self
+                .web_entries(id)
+                .await?
+                .into_iter()
+                .map(|e| e.uid)
+                .collect();
+            return Ok(uids.join(","));
+        }
         #[derive(Deserialize)]
         struct Snap {
             snapshot_id: String,
@@ -692,6 +1046,10 @@ impl SpotifyProvider {
     }
 
     async fn search_once(&self, q: &str) -> ProviderResult<Vec<RemoteTrack>> {
+        if self.web() {
+            let vars = pf::search_vars(q, SEARCH_LIMIT);
+            return Ok(pf::search_tracks(&self.gql(pf::SEARCH_TRACKS, vars).await?));
+        }
         let query = url::form_urlencoded::Serializer::new(String::new())
             .append_pair("q", q)
             .append_pair("type", "track")
@@ -709,6 +1067,9 @@ impl MusicProvider for SpotifyProvider {
 
     fn list_playlists(&self) -> BoxFuture<'_, ProviderResult<Vec<RemotePlaylist>>> {
         Box::pin(async move {
+            if self.web() {
+                return self.web_playlists().await;
+            }
             let mut out = Vec::new();
             let mut next = Some(format!("{API}/me/playlists?limit=50"));
             while let Some(url) = next {
@@ -725,6 +1086,14 @@ impl MusicProvider for SpotifyProvider {
         id: &'a str,
     ) -> BoxFuture<'a, ProviderResult<Vec<RemoteTrack>>> {
         Box::pin(async move {
+            if self.web() {
+                return Ok(self
+                    .web_entries(id)
+                    .await?
+                    .into_iter()
+                    .filter_map(|e| e.track)
+                    .collect());
+            }
             let mut out = Vec::new();
             let mut next = Some(format!("{API}/playlists/{id}/items?limit={PAGE}"));
             while let Some(url) = next {
@@ -742,7 +1111,8 @@ impl MusicProvider for SpotifyProvider {
         limit: usize,
     ) -> BoxFuture<'a, ProviderResult<Vec<RemoteTrack>>> {
         Box::pin(async move {
-            if let Some(isrc) = &query.isrc {
+            // The web player's search has no `isrc:` filter.
+            if let Some(isrc) = query.isrc.as_ref().filter(|_| !self.web()) {
                 let found = self.search_once(&format!("isrc:{isrc}")).await?;
                 if !found.is_empty() {
                     return Ok(found);
@@ -767,6 +1137,9 @@ impl MusicProvider for SpotifyProvider {
         public: bool,
     ) -> BoxFuture<'a, ProviderResult<String>> {
         Box::pin(async move {
+            if self.web() {
+                return self.web_create(name, description).await;
+            }
             let body = json!({ "name": name, "description": description, "public": public });
             let answer = self
                 .call(
@@ -786,6 +1159,9 @@ impl MusicProvider for SpotifyProvider {
         ids: &'a [String],
     ) -> BoxFuture<'a, ProviderResult<()>> {
         Box::pin(async move {
+            if self.web() {
+                return self.web_add(playlist_id, ids).await;
+            }
             for batch in ids.chunks(ADD_BATCH) {
                 let uris: Vec<String> = batch
                     .iter()

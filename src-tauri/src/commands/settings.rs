@@ -29,10 +29,11 @@ pub async fn settings_set(
     patch: SettingsPatch,
 ) -> AppResult<Settings> {
     let db = state.db().await?;
-    let (settings, changed) = {
+    let (settings, changed, before) = {
         let mut current = state.settings.lock().map_err(lock_err)?;
+        let before = current.library.clone();
         let changed = current.apply(patch);
-        (current.clone(), changed)
+        (current.clone(), changed, before)
     };
     if changed.is_empty() {
         return Ok(settings);
@@ -49,7 +50,7 @@ pub async fn settings_set(
         player.set_output_device(settings.playback.output_device.clone());
         player.apply_audio_settings(&settings);
     }
-    if changed.contains(&"library")
+    if settings.library.local_folders != before.local_folders
         && let Some(local) = app.try_state::<std::sync::Arc<crate::local_files::LocalLibrary>>()
     {
         local.request_scan();
@@ -69,5 +70,21 @@ pub async fn settings_set(
         sections: changed.into_iter().map(String::from).collect(),
     }
     .emit(&app)?;
+    // Another library source: every library view reloads.
+    if settings.library.source != before.source {
+        use crate::events::{LibraryChanged, LibraryScope};
+        for scope in [
+            LibraryScope::Likes,
+            LibraryScope::Playlists,
+            LibraryScope::Albums,
+            LibraryScope::Artists,
+        ] {
+            LibraryChanged {
+                scope,
+                playlist_id: None,
+            }
+            .emit(&app)?;
+        }
+    }
     Ok(settings)
 }

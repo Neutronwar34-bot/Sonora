@@ -101,6 +101,8 @@ pub fn builder() -> Builder<tauri::Wry> {
             library::lib_playlists,
             library::lib_playlist_get,
             library::lib_playlist_create,
+            library::lib_playlist_upload,
+            library::lib_copy_likes,
             library::lib_playlist_update,
             library::lib_playlist_set_cover,
             library::lib_playlist_set_pinned,

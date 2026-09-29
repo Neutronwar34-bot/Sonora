@@ -44,43 +44,130 @@ async fn until(
     None
 }
 
-/// `SONORA_BRIDGE_PROBE=1`: checks that the hidden Spotify web player hands
-/// over a token (an anonymous one is enough to prove the capture works).
+/// `SONORA_BRIDGE_PROBE=1`: reads the Spotify account through the web player
+/// session (profile, liked songs, playlists, albums, artists, search) and
+/// logs what came back. With `SONORA_BRIDGE_WRITE=1` it also likes a song
+/// and unlikes it again.
 fn probe_bridge(app: &AppHandle) {
     if std::env::var_os("SONORA_BRIDGE_PROBE").is_none() {
         return;
     }
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
+        use sonora_sync::provider::{MusicProvider, TrackQuery};
         tokio::time::sleep(Duration::from_secs(5)).await;
+        let sp = sonora_sync::spotify::SpotifyProvider::with_source(
+            sonora_common::http::client(),
+            crate::spotify_web::tokens(&app),
+        );
         let t = Instant::now();
-        let tokens = crate::spotify_web::tokens(&app);
-        let result = sonora_sync::spotify::TokenSource::token(tokens.as_ref(), false).await;
-        match result {
-            Ok(tok) => {
-                tracing::warn!(
-                    ms = t.elapsed().as_millis() as u64,
-                    prefix = &tok[..tok.len().min(6)],
-                    "BRIDGE token captured"
-                );
-                // Does the public Web API accept the web player's token?
-                let http = sonora_common::http::client();
-                for url in [
-                    "https://api.spotify.com/v1/search?q=queen&type=track&limit=1",
-                    "https://api.spotify.com/v1/me",
-                ] {
-                    match http.get(url).bearer_auth(&tok).send().await {
-                        Ok(r) => {
-                            let status = r.status();
-                            let body = r.text().await.unwrap_or_default();
-                            tracing::warn!(url, %status, body = &body[..body.len().min(200)], "BRIDGE api");
+        let mut account = sp.account_name().await;
+        if account.is_err() {
+            // Not signed in on this profile yet: the user signs in once.
+            tracing::warn!("BRIDGE waiting for the user to sign in");
+            if let Err(e) = crate::spotify_web::sign_in_window(&app).await {
+                tracing::warn!("BRIDGE sign-in failed: {e}");
+                return;
+            }
+            account = sp.account_name().await;
+        }
+        match account {
+            Ok(name) => tracing::warn!(ms = t.elapsed().as_millis() as u64, name, "BRIDGE account"),
+            Err(e) => {
+                tracing::warn!("BRIDGE account failed: {e}");
+                return;
+            }
+        }
+        let t = Instant::now();
+        let likes = sp.saved_tracks(10_000).await;
+        match &likes {
+            Ok(l) => tracing::warn!(
+                count = l.len(),
+                ms = t.elapsed().as_millis() as u64,
+                first = ?l.first().map(|x| (&x.title, &x.artists)),
+                "BRIDGE liked songs"
+            ),
+            Err(e) => tracing::warn!("BRIDGE liked songs failed: {e}"),
+        }
+        match sp.list_playlists().await {
+            Ok(lists) => {
+                tracing::warn!(count = lists.len(), first = ?lists.first().map(|p| (&p.title, &p.owner, p.thumbnail.is_some())), "BRIDGE playlists");
+                if let Some(p) = lists.first() {
+                    match sp.get_playlist_tracks(&p.id).await {
+                        Ok(tr) => {
+                            tracing::warn!(count = tr.len(), first = ?tr.first().map(|x| &x.title), "BRIDGE playlist tracks")
                         }
-                        Err(e) => tracing::warn!(url, "BRIDGE api error: {e}"),
+                        Err(e) => tracing::warn!("BRIDGE playlist tracks failed: {e}"),
                     }
                 }
             }
-            Err(e) => tracing::warn!(ms = t.elapsed().as_millis() as u64, "BRIDGE result: {e}"),
+            Err(e) => tracing::warn!("BRIDGE playlists failed: {e}"),
         }
+        match sp.saved_albums().await {
+            Ok(a) => {
+                tracing::warn!(count = a.len(), first = ?a.first().map(|x| &x.name), "BRIDGE albums")
+            }
+            Err(e) => tracing::warn!("BRIDGE albums failed: {e}"),
+        }
+        match sp.followed_artists().await {
+            Ok(a) => {
+                tracing::warn!(count = a.len(), first = ?a.first().map(|x| &x.name), "BRIDGE artists")
+            }
+            Err(e) => tracing::warn!("BRIDGE artists failed: {e}"),
+        }
+        let query = TrackQuery {
+            title: "Bohemian Rhapsody".into(),
+            artists: vec!["Queen".into()],
+            album: None,
+            duration_ms: None,
+            isrc: None,
+        };
+        let found = sp.search_tracks(&query, 5).await;
+        match &found {
+            Ok(f) => {
+                tracing::warn!(count = f.len(), first = ?f.first().map(|x| (&x.id, &x.title, &x.artists)), "BRIDGE search")
+            }
+            Err(e) => tracing::warn!("BRIDGE search failed: {e}"),
+        }
+        match sp.search_items("album", "A Night at the Opera").await {
+            Ok(f) => {
+                tracing::warn!(count = f.len(), first = ?f.first().map(|x| &x.name), "BRIDGE album search")
+            }
+            Err(e) => tracing::warn!("BRIDGE album search failed: {e}"),
+        }
+        // One reversible write, only when asked: like a song that isn't
+        // liked yet, check it shows up, then unlike it.
+        if std::env::var_os("SONORA_BRIDGE_WRITE").is_none() {
+            return;
+        }
+        let (Ok(likes), Ok(found)) = (likes, found) else {
+            return;
+        };
+        let Some(pick) = found.iter().find(|f| !likes.iter().any(|l| l.id == f.id)) else {
+            tracing::warn!("BRIDGE write skipped: every result is already liked");
+            return;
+        };
+        let uri = vec![format!("spotify:track:{}", pick.id)];
+        let liked = sp.set_saved(&uri, true).await;
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        let seen = sp
+            .saved_tracks(20)
+            .await
+            .map(|l| l.iter().any(|x| x.id == pick.id));
+        let unliked = sp.set_saved(&uri, false).await;
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        let gone = sp
+            .saved_tracks(20)
+            .await
+            .map(|l| !l.iter().any(|x| x.id == pick.id));
+        tracing::warn!(
+            track = pick.title,
+            liked = ?liked.map_err(|e| e.to_string()),
+            seen = ?seen.map_err(|e| e.to_string()),
+            unliked = ?unliked.map_err(|e| e.to_string()),
+            gone = ?gone.map_err(|e| e.to_string()),
+            "BRIDGE like round trip"
+        );
     });
 }
 

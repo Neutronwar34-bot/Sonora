@@ -2,10 +2,10 @@
 // shortcuts and advanced. Every change applies immediately (no restart).
 import { createResource, createSignal, For, type JSX, onCleanup, onMount, Show } from "solid-js";
 import { Dynamic } from "solid-js/web";
+import LibrarySourceSwitch, { originLabel } from "../components/LibrarySourceSwitch";
 import { DEFAULT_SHORTCUTS, type ShortcutAction } from "../hooks/shortcuts";
 import { type LanguagePref, locale, type MessageKey, t } from "../i18n";
 import {
-  type BasePlatform,
   type DiscordState,
   type DownloadFormat,
   events,
@@ -1566,7 +1566,57 @@ function CloudAccount() {
   );
 }
 
-function BasePlatformRow(p: { s: Settings }) {
+function LibrarySourceRow() {
+  return (
+    <Row label={t("source.label")} hint={t("source.hint")}>
+      <LibrarySourceSwitch />
+    </Row>
+  );
+}
+
+/** Buttons that copy the likes of one platform to another. */
+function CopyLikes(p: { s: Settings }) {
+  const [busy, setBusy] = createSignal(false);
+  const pairs = () => {
+    const out: [string, string][] = [];
+    const ytm = !!p.s.accounts.ytm_user;
+    const spotify = !!p.s.accounts.spotify_user;
+    if (ytm && spotify) out.push(["ytm", "spotify"], ["spotify", "ytm"]);
+    if (spotify) out.push(["sonora", "spotify"]);
+    if (ytm) out.push(["sonora", "ytm"]);
+    return out;
+  };
+  const copy = async (from: string, to: string) => {
+    setBusy(true);
+    try {
+      const n = await ipc.libCopyLikes(from, to);
+      showToast(
+        n > 0 ? t("likes.copying", { n, platform: originLabel(to) }) : t("likes.copyNone"),
+        "success",
+      );
+    } catch {
+      showToast(t("likes.copyFailed"), "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <For each={pairs()}>
+      {([from, to]) => (
+        <Dynamic
+          component={slot("Button")}
+          variant="ghost"
+          disabled={busy()}
+          onClick={() => void copy(from, to)}
+        >
+          {t("likes.copyTo", { from: originLabel(from), to: originLabel(to) })}
+        </Dynamic>
+      )}
+    </For>
+  );
+}
+
+function MirrorRow(p: { s: Settings }) {
   const [status, setStatus] = createSignal<MirrorChanged | null>(null);
   onMount(() => {
     void ipc
@@ -1583,9 +1633,6 @@ function BasePlatformRow(p: { s: Settings }) {
       .catch(() => undefined);
     onCleanup(() => unlisten?.());
   });
-  const base = () => p.s.accounts.base_platform ?? "sonora";
-  const needsSpotify = () => base() === "spotify" && !p.s.accounts.spotify_user;
-  const needsYtm = () => base() === "ytm" && !p.s.accounts.ytm_user;
   const runNow = async () => {
     try {
       await ipc.mirrorRunNow();
@@ -1595,29 +1642,16 @@ function BasePlatformRow(p: { s: Settings }) {
   };
   const when = (s: number) => new Date(s * 1000).toLocaleTimeString();
   return (
-    <Row label={t("mirror.base")} hint={t("mirror.baseHint")}>
+    <Row label={t("mirror.title")} hint={t("mirror.hint")}>
       <div data-ui="account-form">
-        <Select<BasePlatform>
-          label={t("mirror.base")}
-          value={base()}
-          options={[
-            { value: "sonora", label: t("mirror.base.sonora") },
-            { value: "spotify", label: "Spotify" },
-            { value: "ytm", label: "YouTube Music" },
-          ]}
-          onChange={(base_platform) => patch("accounts", { base_platform })}
-        />
-        <Show when={needsSpotify()}>
-          <p data-ui="setting-hint" role="alert">
-            {t("mirror.connectSpotify")}
-          </p>
-        </Show>
-        <Show when={needsYtm()}>
-          <p data-ui="setting-hint" role="alert">
-            {t("mirror.connectYtm")}
-          </p>
-        </Show>
-        <Show when={base() === "spotify" && p.s.accounts.spotify_user}>
+        <Show
+          when={p.s.accounts.spotify_user}
+          fallback={
+            <p data-ui="setting-hint" role="status">
+              {t("mirror.connectSpotify")}
+            </p>
+          }
+        >
           <p data-ui="setting-hint" role="status">
             <Show
               when={status()?.running}
@@ -1654,6 +1688,7 @@ function BasePlatformRow(p: { s: Settings }) {
             {t("mirror.runNow")}
           </Dynamic>
         </Show>
+        <CopyLikes s={p.s} />
       </div>
     </Row>
   );
@@ -1682,7 +1717,8 @@ function Accounts(p: { s: Settings }) {
           </Row>
         }
       >
-        <BasePlatformRow s={p.s} />
+        <LibrarySourceRow />
+        <MirrorRow s={p.s} />
         <Row label="YouTube Music" hint={t("ytm.recommendation")}>
           <YouTubeMusic s={p.s} />
         </Row>

@@ -22,6 +22,9 @@ pub struct TrackFilter {
     pub album_id: Option<String>,
     /// Free text, matched with FTS5 prefixes.
     pub text: Option<String>,
+    /// With `liked`: only likes from this origin (`origins::YTM`, …).
+    #[serde(default)]
+    pub origin: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -50,6 +53,14 @@ fn where_clause(filter: &TrackFilter) -> (String, Vec<SqlValue>) {
     let mut params = Vec::new();
     if filter.liked {
         conds.push("t.liked_at IS NOT NULL".to_owned());
+        if let Some(origin) = &filter.origin {
+            params.push(SqlValue::Text(origin.clone()));
+            conds.push(crate::origins::condition(
+                crate::origins::LIKE,
+                "t.id",
+                params.len(),
+            ));
+        }
     }
     if filter.downloaded {
         conds.push("t.download_path IS NOT NULL".to_owned());

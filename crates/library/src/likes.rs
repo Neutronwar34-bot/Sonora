@@ -7,15 +7,46 @@ use sonora_common::cache::unix_now;
 use specta::Type;
 
 use crate::Result;
+use crate::origins::{self, LIKE};
 use crate::search::{TRACK_COLUMNS, track_from_row};
 use crate::tracks::upsert_tracks;
 
-/// Likes or unlikes `track` (storing it in the library first).
+/// Likes or unlikes `track` (storing it in the library first). A like with
+/// no known origin is Sonora's own; unliking removes it from every origin.
 pub fn set_liked(conn: &mut Connection, track: &Track, liked: bool) -> Result<()> {
     upsert_tracks(conn, std::slice::from_ref(track))?;
     conn.prepare_cached("UPDATE tracks SET liked_at = ?2 WHERE id = ?1")?
         .execute((&track.video_id, liked.then(unix_now)))?;
+    if !liked {
+        origins::clear(conn, LIKE, &track.video_id)?;
+    } else if origins::of(conn, LIKE, &track.video_id)?.is_empty() {
+        origins::add(conn, LIKE, &track.video_id, origins::SONORA)?;
+    }
     Ok(())
+}
+
+/// Likes `track` on `origin` (keeping the date of an earlier like), or
+/// removes that origin; the like goes away with its last origin. Returns
+/// whether the track is still liked.
+pub fn set_liked_on(
+    conn: &mut Connection,
+    track: &Track,
+    origin: &str,
+    liked: bool,
+) -> Result<bool> {
+    if liked {
+        upsert_tracks(conn, std::slice::from_ref(track))?;
+        conn.prepare_cached("UPDATE tracks SET liked_at = COALESCE(liked_at, ?2) WHERE id = ?1")?
+            .execute((&track.video_id, unix_now()))?;
+        origins::add(conn, LIKE, &track.video_id, origin)?;
+        return Ok(true);
+    }
+    if origins::remove(conn, LIKE, &track.video_id, origin)? > 0 {
+        return Ok(true);
+    }
+    conn.prepare_cached("UPDATE tracks SET liked_at = NULL WHERE id = ?1")?
+        .execute([&track.video_id])?;
+    Ok(false)
 }
 
 /// Ids of every liked track (the interface keeps them in a set for hearts).
@@ -23,6 +54,22 @@ pub fn liked_ids(conn: &Connection) -> Result<Vec<String>> {
     let mut stmt = conn.prepare_cached("SELECT id FROM tracks WHERE liked_at IS NOT NULL")?;
     let rows = stmt.query_map([], |r| r.get(0))?;
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
+/// Ids of the tracks liked on `origin`, or every liked track.
+pub fn liked_ids_on(conn: &Connection, origin: Option<&str>) -> Result<Vec<String>> {
+    match origin {
+        None => liked_ids(conn),
+        Some(o) => {
+            let mut stmt = conn.prepare_cached(
+                "SELECT t.id FROM tracks t JOIN library_origins o
+                   ON o.kind = 'like' AND o.id = t.id AND o.origin = ?1
+                 WHERE t.liked_at IS NOT NULL",
+            )?;
+            let rows = stmt.query_map([o], |r| r.get(0))?;
+            Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]

@@ -5,6 +5,7 @@ use sonora_common::cache::unix_now;
 use sonora_common::{AlbumKind, AlbumSummary, ArtistRef, ArtistSummary, Thumb};
 
 use crate::Result;
+use crate::origins::{self, ALBUM, ARTIST};
 
 fn kind_str(kind: Option<AlbumKind>) -> Option<&'static str> {
     kind.map(|k| match k {
@@ -52,7 +53,35 @@ pub fn set_album_saved(
         saved.then_some(now),
         now,
     ))?;
+    if !saved {
+        origins::clear(conn, ALBUM, &album.id)?;
+    } else if origins::of(conn, ALBUM, &album.id)?.is_empty() {
+        origins::add(conn, ALBUM, &album.id, origins::SONORA)?;
+    }
     Ok(())
+}
+
+/// Saves an album on `origin`, or removes that origin (the album leaves the
+/// library with its last one). Returns whether it is still saved.
+pub fn set_album_saved_on(
+    conn: &Connection,
+    album: &AlbumSummary,
+    origin: &str,
+    saved: bool,
+) -> Result<bool> {
+    if saved {
+        if !is_album_saved(conn, &album.id)? {
+            set_album_saved(conn, album, None, true)?;
+            origins::clear(conn, ALBUM, &album.id)?;
+        }
+        origins::add(conn, ALBUM, &album.id, origin)?;
+        return Ok(true);
+    }
+    if origins::remove(conn, ALBUM, &album.id, origin)? > 0 {
+        return Ok(true);
+    }
+    set_album_saved(conn, album, None, false)?;
+    Ok(false)
 }
 
 pub fn is_album_saved(conn: &Connection, id: &str) -> Result<bool> {
@@ -84,7 +113,35 @@ pub fn set_artist_followed(
         followed.then_some(now),
         now,
     ))?;
+    if !followed {
+        origins::clear(conn, ARTIST, &artist.id)?;
+    } else if origins::of(conn, ARTIST, &artist.id)?.is_empty() {
+        origins::add(conn, ARTIST, &artist.id, origins::SONORA)?;
+    }
     Ok(())
+}
+
+/// Follows an artist on `origin`, or removes that origin. Returns whether
+/// the artist is still followed.
+pub fn set_artist_followed_on(
+    conn: &Connection,
+    artist: &ArtistSummary,
+    origin: &str,
+    followed: bool,
+) -> Result<bool> {
+    if followed {
+        if !is_artist_followed(conn, &artist.id)? {
+            set_artist_followed(conn, artist, true)?;
+            origins::clear(conn, ARTIST, &artist.id)?;
+        }
+        origins::add(conn, ARTIST, &artist.id, origin)?;
+        return Ok(true);
+    }
+    if origins::remove(conn, ARTIST, &artist.id, origin)? > 0 {
+        return Ok(true);
+    }
+    set_artist_followed(conn, artist, false)?;
+    Ok(false)
 }
 
 pub fn is_artist_followed(conn: &Connection, id: &str) -> Result<bool> {
@@ -114,11 +171,22 @@ fn kind_from(s: Option<String>) -> Option<AlbumKind> {
 
 /// Saved albums, most recently saved first.
 pub fn saved_albums(conn: &Connection) -> Result<Vec<AlbumSummary>> {
-    let mut stmt = conn.prepare_cached(
+    saved_albums_on(conn, None)
+}
+
+/// Saved albums from `origin` (or all of them).
+pub fn saved_albums_on(conn: &Connection, origin: Option<&str>) -> Result<Vec<AlbumSummary>> {
+    let filter = if origin.is_some() {
+        format!("AND {}", origins::condition(ALBUM, "albums.id", 1))
+    } else {
+        String::new()
+    };
+    let mut stmt = conn.prepare_cached(&format!(
         "SELECT id, title, artist_names, year, kind, thumb_url FROM albums
-         WHERE saved_at IS NOT NULL ORDER BY saved_at DESC",
-    )?;
-    let rows = stmt.query_map([], |r| {
+         WHERE saved_at IS NOT NULL {filter} ORDER BY saved_at DESC"
+    ))?;
+    let params: Vec<&str> = origin.into_iter().collect();
+    let rows = stmt.query_map(rusqlite::params_from_iter(params), |r| {
         let names: String = r.get(2)?;
         Ok(AlbumSummary {
             id: r.get(0)?,
@@ -141,11 +209,22 @@ pub fn saved_albums(conn: &Connection) -> Result<Vec<AlbumSummary>> {
 
 /// Followed artists, alphabetically.
 pub fn followed_artists(conn: &Connection) -> Result<Vec<ArtistSummary>> {
-    let mut stmt = conn.prepare_cached(
+    followed_artists_on(conn, None)
+}
+
+/// Followed artists from `origin` (or all of them).
+pub fn followed_artists_on(conn: &Connection, origin: Option<&str>) -> Result<Vec<ArtistSummary>> {
+    let filter = if origin.is_some() {
+        format!("AND {}", origins::condition(ARTIST, "artists.id", 1))
+    } else {
+        String::new()
+    };
+    let mut stmt = conn.prepare_cached(&format!(
         "SELECT id, name, thumb_url FROM artists
-         WHERE followed_at IS NOT NULL ORDER BY name COLLATE NOCASE",
-    )?;
-    let rows = stmt.query_map([], |r| {
+         WHERE followed_at IS NOT NULL {filter} ORDER BY name COLLATE NOCASE"
+    ))?;
+    let params: Vec<&str> = origin.into_iter().collect();
+    let rows = stmt.query_map(rusqlite::params_from_iter(params), |r| {
         Ok(ArtistSummary {
             id: r.get(0)?,
             name: r.get(1)?,

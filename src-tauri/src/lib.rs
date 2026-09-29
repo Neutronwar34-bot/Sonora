@@ -13,6 +13,7 @@ mod enrich;
 mod error;
 mod events;
 pub mod ipc;
+mod library_source;
 mod local_files;
 mod lyrics;
 #[cfg(not(target_os = "android"))]
@@ -137,18 +138,27 @@ pub fn run() {
     ipc::export_if_changed(&ipc);
 
     let builder = tauri::Builder::default();
-    // Desktop only: one instance, global shortcuts and the updater.
+    // A development build with its own data folder runs next to an
+    // installed Sonora instead of handing over to it.
     #[cfg(desktop)]
-    let builder = builder
+    let separate = cfg!(debug_assertions) && std::env::var_os("SONORA_DATA_DIR").is_some();
+    #[cfg(desktop)]
+    let builder = if separate {
+        builder
+    } else {
         // Must be first: a second launch focuses this window instead of
         // starting another engine and opening the database twice.
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+        builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             if let Some(w) = app.get_webview_window("main") {
                 let _ = w.unminimize();
                 let _ = w.show();
                 let _ = w.set_focus();
             }
         }))
+    };
+    // Desktop only: global shortcuts and the updater.
+    #[cfg(desktop)]
+    let builder = builder
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_updater::Builder::new().build());
     let result = builder

@@ -198,7 +198,7 @@ mod tests {
                 ))
             })
             .unwrap();
-        assert_eq!((version, title.as_str()), (10, "Luna"));
+        assert_eq!((version, title.as_str()), (11, "Luna"));
         // FTS still finds the old row after migrating.
         assert_eq!(
             db.read(|c| crate::search::search_local(c, "lun", 5))
@@ -214,7 +214,7 @@ mod tests {
         let version: i64 = db
             .read(|c| Ok(c.query_row("PRAGMA user_version", [], |r| r.get(0))?))
             .unwrap();
-        assert_eq!(version, 10);
+        assert_eq!(version, 11);
         let tables: i64 = db
             .read(|c| {
                 Ok(c.query_row(

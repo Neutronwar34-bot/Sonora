@@ -1,11 +1,14 @@
-//! Two-way mirror with Spotify as the base platform
-//! (docs/specs/base-platform.md). Every few minutes, and shortly after a
-//! change in the library, each collection is merged three ways against the
-//! state after the last sync (`sonora_sync::mirror`), then the differences
-//! are applied on both sides: likes, playlists (tracks, order, name,
+//! Two-way mirror of the Spotify library (docs/specs/base-platform.md),
+//! while Spotify is connected. Every few minutes, and shortly after a change
+//! in the library, each collection is merged three ways against the state
+//! after the last sync (`sonora_sync::mirror`), then the differences are
+//! applied on both sides: likes, playlists (tracks, order, name,
 //! description, cover, created and deleted ones), saved albums and followed
-//! artists. Tracks are translated with the matcher; decisions are kept in
-//! `sync_matches`, so each song is searched once.
+//! artists. Only what comes from Spotify (or was added for it) takes part:
+//! the YouTube Music and Sonora parts of the library never leak into
+//! Spotify unless the user uploads them. Tracks are translated with the
+//! matcher; decisions are kept in `sync_matches`, so each song is searched
+//! once.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -13,8 +16,8 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use sonora_common::settings::BasePlatform;
 use sonora_common::{AlbumSummary, ArtistSummary, ShelfItem, Track, TrackKind};
+use sonora_library::origins::SPOTIFY;
 use sonora_library::playlists::{self, RemoteService};
 use sonora_library::sync_store::{self, StoredMatch};
 use sonora_library::{Database, collection, likes, mirror_store, tracks};
@@ -240,7 +243,10 @@ async fn mirror_likes(ctx: &Ctx) -> Res<()> {
             None => ctx.count(&ctx.unmatched, 1),
         }
     }
-    let liked = ctx.db.read(likes::liked_ids).map_err(err)?;
+    let liked = ctx
+        .db
+        .read(|c| likes::liked_ids_on(c, Some(SPOTIFY)))
+        .map_err(err)?;
     let mut local_keys = Vec::new();
     for vid in liked {
         let v = vid.clone();
@@ -285,7 +291,7 @@ async fn mirror_likes(ctx: &Ctx) -> Res<()> {
         ctx.db
             .write(move |c| {
                 for (t, liked) in &changes {
-                    likes::set_liked(c, t, *liked)?;
+                    likes::set_liked_on(c, t, SPOTIFY, *liked)?;
                 }
                 Ok(())
             })
@@ -559,10 +565,11 @@ async fn mirror_playlists(ctx: &Ctx, me: Option<&str>) -> Res<()> {
             tracing::warn!(playlist = rp.title, "mirror failed: {e}");
         }
     }
-    // Playlists made in Sonora: create them in the base.
+    // Playlists uploaded to Spotify from Sonora: create them there.
     for p in &local {
         let linked = p.system.is_some()
             || p.smart.is_some()
+            || !p.origins.iter().any(|o| o == SPOTIFY)
             || states.contains(&p.id)
             || ctx
                 .db
@@ -691,7 +698,10 @@ async fn mirror_albums(ctx: &Ctx) -> Res<()> {
             from_remote.insert(r.id.clone(), item);
         }
     }
-    let saved = ctx.db.read(collection::saved_albums).map_err(err)?;
+    let saved = ctx
+        .db
+        .read(|c| collection::saved_albums_on(c, Some(SPOTIFY)))
+        .map_err(err)?;
     let mut local_keys = Vec::new();
     let mut from_local: HashMap<String, AlbumSummary> = HashMap::new();
     for a in saved {
@@ -739,7 +749,7 @@ async fn mirror_albums(ctx: &Ctx) -> Res<()> {
         ctx.db
             .write(move |c| {
                 for (a, saved) in &writes {
-                    collection::set_album_saved(c, a, None, *saved)?;
+                    collection::set_album_saved_on(c, a, SPOTIFY, *saved)?;
                 }
                 Ok(())
             })
@@ -761,7 +771,10 @@ async fn mirror_artists(ctx: &Ctx) -> Res<()> {
             from_remote.insert(r.id.clone(), item);
         }
     }
-    let followed = ctx.db.read(collection::followed_artists).map_err(err)?;
+    let followed = ctx
+        .db
+        .read(|c| collection::followed_artists_on(c, Some(SPOTIFY)))
+        .map_err(err)?;
     let mut local_keys = Vec::new();
     let mut from_local: HashMap<String, ArtistSummary> = HashMap::new();
     for a in followed {
@@ -804,7 +817,7 @@ async fn mirror_artists(ctx: &Ctx) -> Res<()> {
         ctx.db
             .write(move |c| {
                 for (a, followed) in &writes {
-                    collection::set_artist_followed(c, a, *followed)?;
+                    collection::set_artist_followed_on(c, a, SPOTIFY, *followed)?;
                 }
                 Ok(())
             })
@@ -824,10 +837,13 @@ fn changed(app: &AppHandle, scope: LibraryScope, playlist_id: Option<String>) {
     }
 }
 
-fn base_is_spotify(app: &AppHandle) -> Option<Option<String>> {
+/// The connected Spotify account's name, if any.
+fn spotify_user(app: &AppHandle) -> Option<Option<String>> {
     let state = app.try_state::<AppState>()?;
     let s = state.settings.lock().ok()?;
-    (s.accounts.base_platform == BasePlatform::Spotify && s.accounts.spotify_user.is_some())
+    s.accounts
+        .spotify_user
+        .is_some()
         .then(|| s.accounts.spotify_user.clone())
 }
 
@@ -867,7 +883,7 @@ impl Mirror {
 
 /// One full mirror run. Returns an error message if a collection failed.
 pub async fn run_once(app: &AppHandle) -> Res<()> {
-    let Some(me) = base_is_spotify(app) else {
+    let Some(me) = spotify_user(app) else {
         return Ok(());
     };
     if RUNNING.swap(true, Ordering::SeqCst) {

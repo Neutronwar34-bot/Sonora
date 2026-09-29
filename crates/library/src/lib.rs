@@ -14,6 +14,7 @@ pub mod lyrics;
 mod migrations;
 pub mod mirror_store;
 pub mod mixes;
+pub mod origins;
 pub mod playlists;
 pub mod query;
 pub mod releases;

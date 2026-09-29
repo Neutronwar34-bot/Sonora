@@ -24,11 +24,13 @@ const PLAYER_URL: &str = "https://open.spotify.com/";
 const BRIDGE_HOST: &str = "sonora-bridge.invalid";
 const LOGIN_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 const TOKEN_TIMEOUT: Duration = Duration::from_secs(45);
+/// How long to wait for the client token once the access token is known.
+const CLIENT_TOKEN_WAIT: Duration = Duration::from_secs(12);
 /// A token is renewed when it has less than this left.
 const MARGIN_MS: i64 = 5 * 60 * 1000;
 
 /// Injected before the web player's scripts: reports the access token the
-/// page uses. Since 2026 the page embeds its first token (the "session"
+/// page uses, with its client token (Spotify's own API wants both). Since 2026 the page embeds its first token (the "session"
 /// element) and only calls `/api/token` to renew it, so the token is taken
 /// from (1) that element, (2) the `Authorization: Bearer` header of the
 /// page's own API requests, and (3) `/api/token` answers.
@@ -36,21 +38,41 @@ const BRIDGE_JS: &str = r#"(() => {
   if (window.__sonoraBridge) return;
   window.__sonoraBridge = true;
   let last = "";
-  const send = (token, expiresAt, anonymous) => {
-    if (!token || token === last) return;
-    last = token;
-    const data = { accessToken: token, expiresAt: expiresAt || 0, anonymous: !!anonymous };
+  let tok = null;
+  let clientToken = "";
+  let appVersion = "";
+  const flush = () => {
+    if (!tok) return;
+    const key = tok.accessToken + "|" + clientToken;
+    if (key === last) return;
+    last = key;
+    const data = { ...tok, clientToken: clientToken || null, appVersion: appVersion || null };
     try {
       location.assign("https://sonora-bridge.invalid/token#" + encodeURIComponent(JSON.stringify(data)));
     } catch (_) {}
   };
+  const send = (token, expiresAt, anonymous) => {
+    if (!token) return;
+    tok = { accessToken: token, expiresAt: expiresAt || 0, anonymous: !!anonymous };
+    flush();
+  };
   const report = (j) => {
     if (j && j.accessToken) send(j.accessToken, j.accessTokenExpirationTimestampMs, j.isAnonymous);
   };
-  // Tokens seen only in headers: assume the usual hour, minus a margin.
-  const fromHeader = (value) => {
-    const m = /^Bearer\s+(\S+)/i.exec(String(value || ""));
-    if (m) send(m[1], Date.now() + 50 * 60 * 1000, false);
+  // Headers of the page's own API requests: the token (when seen only
+  // there, assume the usual hour minus a margin) and the client token.
+  const sawHeader = (name, value) => {
+    const n = String(name).toLowerCase();
+    const v = String(value || "");
+    if (n === "authorization") {
+      const m = /^Bearer\s+(\S+)/i.exec(v);
+      if (m && (!tok || tok.accessToken !== m[1])) send(m[1], Date.now() + 50 * 60 * 1000, false);
+    } else if (n === "client-token" && v) {
+      clientToken = v;
+      flush();
+    } else if (n === "spotify-app-version" && v) {
+      appVersion = v;
+    }
   };
   const spotifyApi = (u) => /(^|\.)(spotify\.com|spotifycdn\.com)/.test(new URL(u, location.href).hostname);
   const isToken = (u) => typeof u === "string" && /\/api\/token\b|get_access_token/.test(u);
@@ -70,8 +92,15 @@ const BRIDGE_JS: &str = r#"(() => {
   window.fetch = function (input, init) {
     try {
       const url = typeof input === "string" ? input : (input && input.url) || "";
-      const headers = new Headers((init && init.headers) || (input && input.headers) || {});
-      if (url && spotifyApi(url)) fromHeader(headers.get("authorization"));
+      if (url && spotifyApi(url)) {
+        // Headers named in the init win over the request's own; the
+        // "authorization" one is seen last so the client token is known.
+        const all = new Headers((input && input.headers) || {});
+        new Headers((init && init.headers) || {}).forEach((v, k) => all.set(k, v));
+        const auth = all.get("authorization");
+        all.forEach((v, k) => { if (k !== "authorization") sawHeader(k, v); });
+        if (auth) sawHeader("authorization", auth);
+      }
       const p = origFetch.apply(this, arguments);
       if (isToken(url)) p.then((r) => r.clone().json()).then(report).catch(() => {});
       return p;
@@ -90,7 +119,7 @@ const BRIDGE_JS: &str = r#"(() => {
   };
   const setHeader = XMLHttpRequest.prototype.setRequestHeader;
   XMLHttpRequest.prototype.setRequestHeader = function (name, value) {
-    if (String(name).toLowerCase() === "authorization") fromHeader(value);
+    sawHeader(name, value);
     return setHeader.apply(this, arguments);
   };
 })();"#;
@@ -101,6 +130,10 @@ struct Reported {
     access_token: String,
     expires_at: i64,
     anonymous: bool,
+    #[serde(default)]
+    client_token: Option<String>,
+    #[serde(default)]
+    app_version: Option<String>,
 }
 
 #[derive(Default)]
@@ -151,9 +184,28 @@ impl WebSession {
             .filter(|t| t.expires_at - now_ms() > MARGIN_MS)
     }
 
-    fn store(&self, token: Reported) {
-        self.current.lock().unwrap_or_else(|p| p.into_inner()).token = Some(token);
+    fn store(&self, mut token: Reported) {
+        let mut current = self.current.lock().unwrap_or_else(|p| p.into_inner());
+        // The client token outlives access tokens: keep the last one seen.
+        if let Some(old) = &current.token {
+            if token.client_token.is_none() {
+                token.client_token = old.client_token.clone();
+            }
+            if token.app_version.is_none() {
+                token.app_version = old.app_version.clone();
+            }
+        }
+        current.token = Some(token);
+        drop(current);
         self.arrived.notify_waiters();
+    }
+
+    fn snapshot(&self) -> Option<Reported> {
+        self.current
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .token
+            .clone()
     }
 
     /// Opens the hidden web player and waits for the token it gets.
@@ -162,10 +214,16 @@ impl WebSession {
         if let Some(t) = self.valid() {
             return Ok(t);
         }
-        self.current.lock().unwrap_or_else(|p| p.into_inner()).token = None;
-        let waiter = self.arrived.notified();
-        tokio::pin!(waiter);
-        waiter.as_mut().enable();
+        // Keep the client token of an expired session.
+        if let Some(t) = self
+            .current
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .token
+            .as_mut()
+        {
+            t.expires_at = 0;
+        }
         if let Some(w) = self.app.get_webview_window(BRIDGE_WINDOW) {
             let _ = w.close();
         }
@@ -187,21 +245,38 @@ impl WebSession {
             })
             .build()
             .map_err(|e| ProviderError::Other(e.to_string()))?;
-        let got = tokio::time::timeout(TOKEN_TIMEOUT, waiter).await;
+        let started = tokio::time::Instant::now();
+        let deadline = started + TOKEN_TIMEOUT;
+        let mut until = deadline;
+        loop {
+            let waiter = self.arrived.notified();
+            tokio::pin!(waiter);
+            waiter.as_mut().enable();
+            if let Some(t) = self.snapshot().filter(|t| t.expires_at > now_ms()) {
+                if t.anonymous || t.client_token.is_some() {
+                    break;
+                }
+                // A token without its client token: give the page a moment
+                // to make an API request that carries both.
+                until = until.min(tokio::time::Instant::now() + CLIENT_TOKEN_WAIT);
+            }
+            if tokio::time::Instant::now() >= until {
+                break;
+            }
+            let _ = tokio::time::timeout_at(until, waiter).await;
+        }
         // The window is only needed to get the token.
         let _ = window.close();
-        if got.is_err() {
+        let Some(token) = self.snapshot().filter(|t| t.expires_at > now_ms()) else {
             return Err(ProviderError::Other(
                 "the Spotify web player did not answer".into(),
             ));
-        }
-        let token = self
-            .current
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .token
-            .clone()
-            .ok_or(ProviderError::NotSignedIn)?;
+        };
+        tracing::info!(
+            client_token = token.client_token.is_some(),
+            ms = started.elapsed().as_millis() as u64,
+            "Spotify web player token"
+        );
         if token.anonymous {
             return Err(ProviderError::NotSignedIn);
         }
@@ -221,15 +296,40 @@ impl TokenSource for WebTokens {
                 }
                 return Ok(t.access_token);
             }
-            if refresh {
-                self.0
+            if refresh
+                && let Some(t) = self
+                    .0
                     .current
                     .lock()
                     .unwrap_or_else(|p| p.into_inner())
-                    .token = None;
+                    .token
+                    .as_mut()
+            {
+                // Expired, but its client token stays usable.
+                t.expires_at = 0;
             }
             Ok(self.0.fetch_token().await?.access_token)
         })
+    }
+
+    fn headers(&self) -> Vec<(String, String)> {
+        let mut out = vec![
+            ("app-platform".to_owned(), "WebPlayer".to_owned()),
+            ("accept".to_owned(), "application/json".to_owned()),
+        ];
+        if let Some(t) = self.0.snapshot() {
+            if let Some(ct) = t.client_token {
+                out.push(("client-token".to_owned(), ct));
+            }
+            if let Some(v) = t.app_version {
+                out.push(("spotify-app-version".to_owned(), v));
+            }
+        }
+        out
+    }
+
+    fn web_player(&self) -> bool {
+        true
     }
 }
 
@@ -315,6 +415,16 @@ mod tests {
         assert_eq!(t.access_token, "BQ-abc");
         assert_eq!(t.expires_at, 1_790_000_000_000);
         assert!(!t.anonymous);
+        assert_eq!(t.client_token, None);
+
+        let data = r#"{"accessToken":"BQ","expiresAt":1,"anonymous":false,"clientToken":"AAC","appVersion":"1.2.3"}"#;
+        let encoded: String = url::form_urlencoded::byte_serialize(data.as_bytes()).collect();
+        let url: tauri::Url = format!("https://sonora-bridge.invalid/token#{encoded}")
+            .parse()
+            .unwrap();
+        let t = bridge_payload(&url).unwrap();
+        assert_eq!(t.client_token.as_deref(), Some("AAC"));
+        assert_eq!(t.app_version.as_deref(), Some("1.2.3"));
 
         let other: tauri::Url = "https://open.spotify.com/#x".parse().unwrap();
         assert!(bridge_payload(&other).is_none());
@@ -326,5 +436,6 @@ mod tests {
     fn the_script_reports_through_the_bridge_host() {
         assert!(BRIDGE_JS.contains(BRIDGE_HOST));
         assert!(BRIDGE_JS.contains("accessTokenExpirationTimestampMs"));
+        assert!(BRIDGE_JS.contains("client-token"));
     }
 }

@@ -4,6 +4,7 @@ import { useNavigate, useSearchParams } from "@solidjs/router";
 import { createEffect, createSignal, For, on, onCleanup, Show } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { AlbumCard, ArtistCard } from "../components/Cards";
+import LibrarySourceSwitch, { originLabel } from "../components/LibrarySourceSwitch";
 import { exportAllPlaylists, importPlaylistFile } from "../components/PlaylistTools";
 import TrackList from "../components/TrackList";
 import { createRangeList } from "../hooks/rangeList";
@@ -65,7 +66,10 @@ function Playlists() {
               component={slot("PlaylistCard")}
               id={p.id}
               title={p.name}
-              subtitle={t("page.songs", { count: p.track_count })}
+              subtitle={[
+                t("page.songs", { count: p.track_count }),
+                ...p.origins.filter((o) => o !== "sonora").map(originLabel),
+              ].join(" · ")}
               thumbUrl={coverUrl(p.cover_path) ?? p.thumb_url}
               onOpen={() => navigate(`/playlist/${p.id}`)}
               onPlay={() => void playPlaylist(p.id)}
@@ -186,7 +190,10 @@ export default function LibraryView() {
     (TABS as readonly string[]).includes(params.tab ?? "") ? (params.tab as Tab) : "playlists";
   return (
     <section data-ui="view" data-view="library">
-      <Dynamic component={slot("PageTitle")} text={t("nav.library")} />
+      <div data-ui="view-heading">
+        <Dynamic component={slot("PageTitle")} text={t("nav.library")} />
+        <LibrarySourceSwitch />
+      </div>
       <Dynamic
         component={slot("Tabs")}
         tabs={TABS.map((id) => ({ id, label: t(`library.tab.${id}`) }))}

@@ -5,12 +5,13 @@ use sonora_common::{AlbumSummary, ArtistSummary, Track};
 use sonora_library::likes::PlayEntry;
 use sonora_library::playlists::{self, PlaylistFolder, PlaylistInfo, PlaylistItem};
 use sonora_library::query::{self, TrackFilter, TrackSort};
-use sonora_library::{Connection, collection, likes};
-use tauri::{AppHandle, State};
+use sonora_library::{Connection, collection, likes, origins};
+use tauri::{AppHandle, Manager, State};
 use tauri_specta::Event;
 
 use crate::error::{AppError, AppResult, ErrorCode};
 use crate::events::{LibraryChanged, LibraryScope};
+use crate::library_source;
 use crate::state::AppState;
 
 /// Liked tracks stay in the audio cache much longer than the rest.
@@ -76,7 +77,8 @@ pub async fn lib_search(
 #[tauri::command]
 #[specta::specta]
 pub async fn lib_liked_ids(state: State<'_, AppState>) -> AppResult<Vec<String>> {
-    read(&state, likes::liked_ids).await
+    let origin = library_source::origin(&state);
+    read(&state, move |c| likes::liked_ids_on(c, origin)).await
 }
 
 #[tauri::command]
@@ -88,8 +90,26 @@ pub async fn lib_set_liked(
     liked: bool,
 ) -> AppResult<()> {
     let id = track.video_id.clone();
-    write(&state, move |c| likes::set_liked(c, &track, liked)).await?;
-    crate::ytm_account::push_like(&app, id.clone(), liked);
+    let targets = library_source::targets(&state);
+    let everywhere = library_source::origin(&state).is_none();
+    let to_ytm = targets.contains(&origins::YTM);
+    let kept = write(&state, move |c| {
+        if everywhere && !liked {
+            likes::set_liked(c, &track, false)?;
+            return Ok(false);
+        }
+        let mut kept = false;
+        for origin in &targets {
+            kept = likes::set_liked_on(c, &track, origin, liked)?;
+        }
+        Ok(kept)
+    })
+    .await?;
+    // YouTube Music hears about likes of its own view (and of the "all" view).
+    if to_ytm || (everywhere && !liked) {
+        crate::ytm_account::push_like(&app, id.clone(), liked);
+    }
+    let liked = liked || kept;
     if let Some(cache) = &state.audio_cache {
         cache.set_bonus(&id, if liked { LIKED_CACHE_BONUS_S } else { 0 });
     }
@@ -100,7 +120,16 @@ pub async fn lib_set_liked(
 #[tauri::command]
 #[specta::specta]
 pub async fn lib_tracks_count(state: State<'_, AppState>, filter: TrackFilter) -> AppResult<u32> {
+    let filter = scoped(&state, filter);
     read(&state, move |c| query::tracks_count(c, &filter)).await
+}
+
+/// Liked songs follow the library source.
+fn scoped(state: &AppState, mut filter: TrackFilter) -> TrackFilter {
+    if filter.liked && filter.origin.is_none() {
+        filter.origin = library_source::origin(state).map(str::to_owned);
+    }
+    filter
 }
 
 /// Rows `offset..offset + limit` of the filtered library (for virtualized lists).
@@ -113,6 +142,7 @@ pub async fn lib_tracks_range(
     offset: u32,
     limit: u32,
 ) -> AppResult<Vec<Track>> {
+    let filter = scoped(&state, filter);
     read(&state, move |c| {
         query::tracks_range(c, &filter, sort, offset, limit)
     })
@@ -157,8 +187,20 @@ pub async fn lib_album_set_saved(
     playlist_id: Option<String>,
     saved: bool,
 ) -> AppResult<()> {
+    let targets = library_source::targets(&state);
+    let everywhere = library_source::origin(&state).is_none();
     write(&state, move |c| {
-        collection::set_album_saved(c, &album, playlist_id.as_deref(), saved)
+        if everywhere && !saved {
+            return collection::set_album_saved(c, &album, playlist_id.as_deref(), false);
+        }
+        if saved && !collection::is_album_saved(c, &album.id)? {
+            collection::set_album_saved(c, &album, playlist_id.as_deref(), true)?;
+            origins::clear(c, origins::ALBUM, &album.id)?;
+        }
+        for origin in &targets {
+            collection::set_album_saved_on(c, &album, origin, saved)?;
+        }
+        Ok(())
     })
     .await?;
     changed(&app, LibraryScope::Albums, None);
@@ -174,7 +216,8 @@ pub async fn lib_album_is_saved(state: State<'_, AppState>, id: String) -> AppRe
 #[tauri::command]
 #[specta::specta]
 pub async fn lib_saved_albums(state: State<'_, AppState>) -> AppResult<Vec<AlbumSummary>> {
-    read(&state, collection::saved_albums).await
+    let origin = library_source::origin(&state);
+    read(&state, move |c| collection::saved_albums_on(c, origin)).await
 }
 
 /// Follows or unfollows an artist.
@@ -186,8 +229,16 @@ pub async fn lib_artist_set_followed(
     artist: ArtistSummary,
     followed: bool,
 ) -> AppResult<()> {
+    let targets = library_source::targets(&state);
+    let everywhere = library_source::origin(&state).is_none();
     write(&state, move |c| {
-        collection::set_artist_followed(c, &artist, followed)
+        if everywhere && !followed {
+            return collection::set_artist_followed(c, &artist, false);
+        }
+        for origin in &targets {
+            collection::set_artist_followed_on(c, &artist, origin, followed)?;
+        }
+        Ok(())
     })
     .await?;
     changed(&app, LibraryScope::Artists, None);
@@ -203,7 +254,8 @@ pub async fn lib_artist_is_followed(state: State<'_, AppState>, id: String) -> A
 #[tauri::command]
 #[specta::specta]
 pub async fn lib_followed_artists(state: State<'_, AppState>) -> AppResult<Vec<ArtistSummary>> {
-    read(&state, collection::followed_artists).await
+    let origin = library_source::origin(&state);
+    read(&state, move |c| collection::followed_artists_on(c, origin)).await
 }
 
 // --- Playlists ---------------------------------------------------------------
@@ -211,7 +263,125 @@ pub async fn lib_followed_artists(state: State<'_, AppState>) -> AppResult<Vec<A
 #[tauri::command]
 #[specta::specta]
 pub async fn lib_playlists(state: State<'_, AppState>) -> AppResult<Vec<PlaylistInfo>> {
-    read(&state, playlists::list).await
+    let origin = library_source::origin(&state);
+    let all = read(&state, playlists::list).await?;
+    Ok(match origin {
+        None => all,
+        Some(o) => all
+            .into_iter()
+            .filter(|p| p.origins.iter().any(|x| x == o))
+            .collect(),
+    })
+}
+
+/// Copies the likes of one platform to another: Spotify receives them
+/// through the mirror, YouTube Music one by one in the background. Returns
+/// how many are copied.
+#[tauri::command]
+#[specta::specta]
+pub async fn lib_copy_likes(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    from: String,
+    to: String,
+) -> AppResult<u32> {
+    let known = [origins::SONORA, origins::YTM, origins::SPOTIFY];
+    if !known.contains(&from.as_str()) || !known.contains(&to.as_str()) || from == to {
+        return Err(AppError::new(ErrorCode::InvalidInput, "unknown platform"));
+    }
+    if !library_source::connected(&state).contains(&to.as_str()) {
+        return Err(AppError::new(
+            ErrorCode::InvalidInput,
+            "platform not connected",
+        ));
+    }
+    let target = to.clone();
+    let ids = write(&state, move |c| {
+        let have: std::collections::HashSet<String> = origins::ids(c, origins::LIKE, &target)?
+            .into_iter()
+            .collect();
+        let liked: std::collections::HashSet<String> = likes::liked_ids(c)?.into_iter().collect();
+        let todo: Vec<String> = origins::ids(c, origins::LIKE, &from)?
+            .into_iter()
+            .filter(|id| !have.contains(id) && liked.contains(id) && !id.starts_with("local:"))
+            .collect();
+        for id in &todo {
+            origins::add(c, origins::LIKE, id, &target)?;
+        }
+        Ok(todo)
+    })
+    .await?;
+    if ids.is_empty() {
+        return Ok(0);
+    }
+    let n = ids.len() as u32;
+    if to == origins::YTM {
+        crate::ytm_account::push_likes(&app, ids);
+    } else if let Some(m) = app.try_state::<std::sync::Arc<crate::mirror::Mirror>>() {
+        m.kick();
+    }
+    changed(&app, LibraryScope::Likes, None);
+    Ok(n)
+}
+
+/// Uploads a playlist to YouTube Music or Spotify: Spotify keeps it in
+/// sync from then on (the mirror creates it there); YouTube Music gets a
+/// copy through an export job, which links the two.
+#[tauri::command]
+#[specta::specta]
+pub async fn lib_playlist_upload(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+    platform: String,
+) -> AppResult<()> {
+    let pid = id.clone();
+    let info = read(&state, move |c| playlists::get(c, &pid))
+        .await?
+        .ok_or_else(|| AppError::new(ErrorCode::NotFound, "no such playlist"))?;
+    upload(&app, &state, &info, &platform).await?;
+    changed(&app, LibraryScope::Playlists, Some(&id));
+    Ok(())
+}
+
+async fn upload(
+    app: &AppHandle,
+    state: &AppState,
+    info: &PlaylistInfo,
+    platform: &str,
+) -> AppResult<()> {
+    if info.origins.iter().any(|o| o == platform) {
+        return Ok(());
+    }
+    match platform {
+        origins::SPOTIFY => {
+            let pid = info.id.clone();
+            write(state, move |c| {
+                origins::add(c, origins::PLAYLIST, &pid, origins::SPOTIFY)
+            })
+            .await?;
+            if let Some(m) = app.try_state::<std::sync::Arc<crate::mirror::Mirror>>() {
+                m.kick();
+            }
+        }
+        origins::YTM => {
+            let pid = info.id.clone();
+            write(state, move |c| {
+                origins::add(c, origins::PLAYLIST, &pid, origins::YTM)
+            })
+            .await?;
+            crate::sync_jobs::start(app, "export", "ytm", &info.id, &info.name, false)
+                .await
+                .map_err(|e| AppError::new(ErrorCode::Network, e))?;
+        }
+        other => {
+            return Err(AppError::new(
+                ErrorCode::InvalidInput,
+                format!("unknown platform {other}"),
+            ));
+        }
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -241,6 +411,12 @@ pub async fn lib_playlist_create(
             .ok_or_else(|| sonora_library::Error::Other("playlist vanished".into()))
     })
     .await?;
+    // A playlist made in a platform's view lives on that platform too.
+    if let Some(platform) = library_source::origin(&state)
+        && let Err(e) = upload(&app, &state, &info, platform).await
+    {
+        tracing::warn!("new playlist not uploaded: {}", e.message);
+    }
     changed(&app, LibraryScope::Playlists, Some(&info.id));
     Ok(info)
 }

@@ -390,6 +390,39 @@ button:disabled {
   color: var(--bg);
 }
 
+/* Library source: everything / YouTube Music / Spotify */
+[data-ui="source-switch"] {
+  min-width: 0;
+  margin: 0;
+  border: 0;
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--radius-lg);
+  background: var(--bg-elevated);
+}
+
+[data-ui="source-option"] {
+  padding: 6px 12px;
+  border-radius: var(--radius-lg);
+  color: var(--fg-muted);
+  font-size: 13px;
+}
+
+[data-ui="source-option"][aria-pressed="true"] {
+  background: var(--fg);
+  color: var(--bg);
+}
+
+[data-ui="view-heading"] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(var(--space-unit) * 3);
+}
+
 /* Context menu */
 [data-ui="context-menu"] {
   position: fixed;

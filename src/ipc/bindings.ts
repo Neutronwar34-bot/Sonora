@@ -195,11 +195,28 @@ export const commands = {
 	folder_id: string | null,
 	/**  Rules of a smart playlist (its tracks are computed, not stored). */
 	smart: SmartRules | null,
+	/**
+	 *  Where it lives: `ytm` / `spotify` when linked there (or waiting to be
+	 *  uploaded), `sonora` when only here.
+	 */
+	origins: string[],
 	created_at: number,
 	updated_at: number,
 } | null, AppError>(__TAURI_INVOKE("lib_playlist_get", { id })),
 	/**  Creates a playlist, optionally with initial tracks, and returns it. */
 	libPlaylistCreate: (name: string, description: string | null, tracks: Track[]) => typedError<PlaylistInfo, AppError>(__TAURI_INVOKE("lib_playlist_create", { name, description, tracks })),
+	/**
+	 *  Uploads a playlist to YouTube Music or Spotify: Spotify keeps it in
+	 *  sync from then on (the mirror creates it there); YouTube Music gets a
+	 *  copy through an export job, which links the two.
+	 */
+	libPlaylistUpload: (id: string, platform: string) => typedError<null, AppError>(__TAURI_INVOKE("lib_playlist_upload", { id, platform })),
+	/**
+	 *  Copies the likes of one platform to another: Spotify receives them
+	 *  through the mirror, YouTube Music one by one in the background. Returns
+	 *  how many are copied.
+	 */
+	libCopyLikes: (from: string, to: string) => typedError<number, AppError>(__TAURI_INVOKE("lib_copy_likes", { from, to })),
 	/**  Renames and/or changes the description (empty description clears it). */
 	libPlaylistUpdate: (id: string, name: string | null, description: string | null) => typedError<null, AppError>(__TAURI_INVOKE("lib_playlist_update", { id, name, description })),
 	/**
@@ -536,8 +553,9 @@ export type ArtistSummary = {
 };
 
 /**
- *  Where the user's library lives (docs/specs/base-platform.md): the base
- *  is imported whole and kept in sync both ways.
+ *  Former choice of a single "base platform". Kept so older settings still
+ *  load; Spotify is now mirrored whenever it is connected and the views
+ *  follow [`LibrarySource`].
  */
 export type BasePlatform = 
 /**  Only Sonora (no mirror). */
@@ -841,7 +859,17 @@ export type LibraryScope = "likes" |
 
 export type LibrarySettings = {
 	local_folders: string[],
+	source?: LibrarySource,
 };
+
+/**
+ *  What the library views show (docs/specs/base-platform.md, "Library
+ *  sources"): everything, or only what is on one platform. New likes,
+ *  saves and playlists go where the view is.
+ */
+export type LibrarySource = 
+/**  Sonora, YouTube Music and Spotify together. */
+"all" | "ytm" | "spotify";
 
 export type LocalScanStatus = {
 	scanning: boolean,
@@ -1031,6 +1059,11 @@ export type PlaylistInfo = {
 	folder_id: string | null,
 	/**  Rules of a smart playlist (its tracks are computed, not stored). */
 	smart: SmartRules | null,
+	/**
+	 *  Where it lives: `ytm` / `spotify` when linked there (or waiting to be
+	 *  uploaded), `sonora` when only here.
+	 */
+	origins: string[],
 	created_at: number,
 	updated_at: number,
 };
@@ -1387,6 +1420,8 @@ export type TrackFilter = {
 	album_id: string | null,
 	/**  Free text, matched with FTS5 prefixes. */
 	text: string | null,
+	/**  With `liked`: only likes from this origin (`origins::YTM`, …). */
+	origin?: string | null,
 };
 
 /**  Where a track comes from. Derived from `musicVideoType` for YouTube Music items. */

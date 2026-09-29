@@ -341,14 +341,17 @@ impl Cloud {
     }
 
     /// Inserts rows and returns them.
-    pub async fn insert(&self, table: &str, rows: &Value) -> Result<Value> {
+    /// `POST` rows. Nothing is read back: returning the new row also needs the
+    /// table's read policy to accept it, so callers choose ids themselves.
+    pub async fn insert(&self, table: &str, rows: &Value) -> Result<()> {
         self.rest(
             reqwest::Method::POST,
             &format!("rest/v1/{table}"),
             Some(rows),
-            Some("return=representation"),
+            Some("return=minimal"),
         )
         .await
+        .map(drop)
     }
 
     /// `PATCH` rows matching `filter` (e.g. `id=eq.<uuid>`).

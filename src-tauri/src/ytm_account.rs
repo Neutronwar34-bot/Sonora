@@ -221,16 +221,28 @@ async fn sync_inner(app: &AppHandle, ytm: &Ytm) -> Result<YtmSyncReport, String>
         .map_err(|e| e.to_string())?
         .into_iter()
         .collect();
+    // Likes already known as YouTube Music's own need nothing.
+    let marked: std::collections::HashSet<String> = db
+        .read(|c| {
+            sonora_library::origins::ids(
+                c,
+                sonora_library::origins::LIKE,
+                sonora_library::origins::YTM,
+            )
+        })
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .collect();
     let new: Vec<Track> = liked
         .into_iter()
-        .filter(|t| !have.contains(&t.video_id))
+        .filter(|t| !marked.contains(&t.video_id))
         .collect();
-    report.likes_added = new.len() as u32;
+    report.likes_added = new.iter().filter(|t| !have.contains(&t.video_id)).count() as u32;
     if !new.is_empty() {
         // Oldest first, so the newest like ends up on top.
         db.write(move |c| {
             for t in new.iter().rev() {
-                sonora_library::likes::set_liked(c, t, true)?;
+                sonora_library::likes::set_liked_on(c, t, sonora_library::origins::YTM, true)?;
             }
             Ok(())
         })
@@ -336,6 +348,29 @@ pub fn push_like(app: &AppHandle, video_id: String, liked: bool) {
         if let Err(e) = ytm.rate_song(&video_id, rating).await {
             tracing::warn!(video_id, "like not sent to YouTube Music: {e}");
         }
+    });
+}
+
+/// Likes many songs on YouTube Music in the background, gently paced.
+pub fn push_likes(app: &AppHandle, video_ids: Vec<String>) {
+    let Ok(ytm) = ytm(app) else { return };
+    if !ytm.client().has_session() {
+        return;
+    }
+    tauri::async_runtime::spawn(async move {
+        let mut failed = 0usize;
+        for id in video_ids.iter().filter(|v| !v.starts_with("local:")) {
+            if let Err(e) = ytm.rate_song(id, Rating::Like).await {
+                failed += 1;
+                tracing::debug!(video_id = id, "like not sent to YouTube Music: {e}");
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+        }
+        tracing::info!(
+            sent = video_ids.len() - failed,
+            failed,
+            "likes copied to YouTube Music"
+        );
     });
 }
 

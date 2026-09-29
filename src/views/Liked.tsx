@@ -1,6 +1,7 @@
 // "Me gusta": liked tracks, loaded by ranges, newest first.
 import { onCleanup, onMount, Show } from "solid-js";
 import { Dynamic } from "solid-js/web";
+import LibrarySourceSwitch from "../components/LibrarySourceSwitch";
 import TrackList from "../components/TrackList";
 import { createRangeList } from "../hooks/rangeList";
 import { playFromSlice } from "../hooks/trackActions";
@@ -56,6 +57,7 @@ export default function LikedView() {
         >
           {t("page.shuffle")}
         </Dynamic>
+        <LibrarySourceSwitch />
       </Dynamic>
       <Show
         when={!list.loaded() || list.count() > 0}
