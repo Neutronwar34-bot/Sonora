@@ -8,6 +8,7 @@ import {
   type Levels,
   type PositionUpdate,
   type SmartRules,
+  type Track,
 } from "./bindings";
 
 export type {
@@ -18,6 +19,7 @@ export type {
   AppearanceSettings,
   Artist,
   ArtistSummary,
+  BasePlatform,
   BrowseLink,
   Candidate,
   DiscordState,
@@ -38,6 +40,7 @@ export type {
   LibraryScope,
   LyricLineView,
   LyricsView,
+  MirrorChanged,
   MoodCategory,
   MoodSection,
   NewDownload,
@@ -59,6 +62,7 @@ export type {
   SearchPage,
   Settings,
   SettingsPatch,
+  ShareLinks,
   ShelfItem,
   SmartRules,
   StreamFormat,
@@ -71,6 +75,7 @@ export type {
   TrackFilter,
   TrackSort,
   TrackSortKey,
+  UpdateInfo,
   WatchPlaylist,
   WatchSeed,
 } from "./bindings";
@@ -137,9 +142,19 @@ export const ipc = {
   libTracksRange: (...a: Args<typeof commands.libTracksRange>) =>
     call(commands.libTracksRange(...a)),
   libRecentPlays: (offset: number, limit: number) => call(commands.libRecentPlays(offset, limit)),
+  videoSource: (track: Track) => call(commands.videoSource(track)),
+  shareLinks: (track: Track) => call(commands.shareLinks(track)),
   statsSummary: (from: number, to: number, offsetMin: number) =>
     call(commands.statsSummary(from, to, offsetMin)),
   savePng: (name: string, data: string) => call(commands.savePng(name, data)),
+  backupCreate: () => call(commands.backupCreate()),
+  backupRestore: () => call(commands.backupRestore()),
+  appRestart: () => commands.appRestart(),
+  spotifyWebSignIn: () => call(commands.spotifyWebSignIn()),
+  mirrorStatus: () => commands.mirrorStatus(),
+  mirrorRunNow: () => call(commands.mirrorRunNow()),
+  updateCheck: (url: string) => call(commands.updateCheck(url)),
+  updateInstall: (url: string) => call(commands.updateInstall(url)),
 
   libPlaylists: () => call(commands.libPlaylists()),
   libPlaylistGet: (id: string) => call(commands.libPlaylistGet(id)),

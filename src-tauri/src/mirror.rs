@@ -1,0 +1,1019 @@
+//! Two-way mirror with Spotify as the base platform
+//! (docs/specs/base-platform.md). Every few minutes, and shortly after a
+//! change in the library, each collection is merged three ways against the
+//! state after the last sync (`sonora_sync::mirror`), then the differences
+//! are applied on both sides: likes, playlists (tracks, order, name,
+//! description, cover, created and deleted ones), saved albums and followed
+//! artists. Tracks are translated with the matcher; decisions are kept in
+//! `sync_matches`, so each song is searched once.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+use sonora_common::settings::BasePlatform;
+use sonora_common::{AlbumSummary, ArtistSummary, ShelfItem, Track, TrackKind};
+use sonora_library::playlists::{self, RemoteService};
+use sonora_library::sync_store::{self, StoredMatch};
+use sonora_library::{Database, collection, likes, mirror_store, tracks};
+use sonora_sync::matcher::{self, Decision, Song};
+use sonora_sync::mirror::{merge_list, merge_set, merge_text};
+use sonora_sync::provider::{MusicProvider, RemotePlaylist, RemoteTrack};
+use sonora_sync::spotify::{RemoteItem, SpotifyProvider};
+use sonora_ytm::Ytm;
+use sonora_ytm::search::SearchFilter;
+use specta::Type;
+use tauri::{AppHandle, Manager};
+use tauri_specta::Event;
+use tokio::sync::Notify;
+
+use crate::events::{LibraryChanged, LibraryScope};
+use crate::state::AppState;
+
+const PROVIDER: &str = "spotify";
+const LIBRARY: &str = "sonora";
+const EVERY: Duration = Duration::from_secs(5 * 60);
+/// Wait after a local change before mirroring it (groups quick edits).
+const DEBOUNCE: Duration = Duration::from_secs(20);
+/// New songs searched per run (each costs one or two searches).
+const MATCH_BUDGET: usize = 60;
+const MAX_LIKES: usize = 10_000;
+/// Largest cover Spotify accepts.
+const MAX_COVER: usize = 256 * 1024;
+
+type Res<T> = Result<T, String>;
+
+/// Progress and result of the mirror, for Settings.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, Type, tauri_specta::Event)]
+pub struct MirrorChanged {
+    pub running: bool,
+    /// Unix seconds of the last finished run.
+    pub last_run: Option<i64>,
+    /// Changes sent to the base in the last run.
+    pub pushed: u32,
+    /// Changes brought from the base in the last run.
+    pub pulled: u32,
+    /// Songs without an equivalent on the other side (yet).
+    pub unmatched: u32,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+struct SetState {
+    items: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+struct PlaylistState {
+    remote_id: String,
+    items: Vec<String>,
+    name: String,
+    description: String,
+    /// Hash of the custom cover last sent.
+    cover: Option<String>,
+}
+
+struct Ctx {
+    app: AppHandle,
+    db: Arc<Database>,
+    sp: SpotifyProvider,
+    ytm: Ytm,
+    budget: AtomicUsize,
+    pushed: AtomicUsize,
+    pulled: AtomicUsize,
+    unmatched: AtomicUsize,
+}
+
+fn err(e: impl std::fmt::Display) -> String {
+    e.to_string()
+}
+
+impl Ctx {
+    fn spend(&self) -> bool {
+        self.budget
+            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |b| b.checked_sub(1))
+            .is_ok()
+    }
+
+    fn read_state<T: for<'de> Deserialize<'de> + Default>(&self, kind: &str, key: &str) -> T {
+        let (k, key) = (kind.to_owned(), key.to_owned());
+        self.db
+            .read(move |c| mirror_store::get(c, &k, &key))
+            .ok()
+            .flatten()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default()
+    }
+
+    async fn write_state<T: Serialize>(&self, kind: &str, key: &str, value: &T) -> Res<()> {
+        let data = serde_json::to_string(value).map_err(err)?;
+        let (k, key) = (kind.to_owned(), key.to_owned());
+        self.db
+            .write(move |c| mirror_store::set(c, &k, &key, &data))
+            .await
+            .map_err(err)
+    }
+
+    async fn remember(
+        &self,
+        source_provider: &str,
+        source: &str,
+        target_provider: &str,
+        target: &str,
+    ) {
+        let decision = StoredMatch {
+            target_id: Some(target.to_owned()),
+            score: Some(1.0),
+            manual: false,
+        };
+        let (sp, s, tp) = (
+            source_provider.to_owned(),
+            source.to_owned(),
+            target_provider.to_owned(),
+        );
+        let _ = self
+            .db
+            .write(move |c| sync_store::save_match(c, &sp, &s, &tp, &decision))
+            .await;
+    }
+
+    /// The library track a Spotify track corresponds to (searched once).
+    async fn to_local(&self, r: &RemoteTrack) -> Option<Track> {
+        let id = r.id.clone();
+        let known = self
+            .db
+            .read(move |c| mirror_store::local_for(c, PROVIDER, &id))
+            .ok()
+            .flatten();
+        if let Some(video) = known {
+            let v = video.clone();
+            if let Some(t) = self.db.read(move |c| tracks::get(c, &v)).ok().flatten() {
+                return Some(t);
+            }
+        }
+        if !self.spend() {
+            return None;
+        }
+        let song = Song::from(r);
+        let query = matcher::query_for(&song, r.isrc.as_deref());
+        let text = matcher::search_text(&query);
+        let mut found = Vec::new();
+        for (filter, n) in [(SearchFilter::Songs, 6), (SearchFilter::Videos, 3)] {
+            let Ok(page) = self.ytm.search(&text, Some(filter), None).await else {
+                continue;
+            };
+            found.extend(
+                page.items
+                    .into_iter()
+                    .filter_map(|i| match i {
+                        ShelfItem::Track(t) => Some(t),
+                        _ => None,
+                    })
+                    .take(n),
+            );
+        }
+        let songs: Vec<Song> = found.iter().map(Song::from).collect();
+        let Decision::Auto(best) = matcher::decide(&matcher::rank(&song, &songs)) else {
+            return None;
+        };
+        let track = found.get(best.index)?.clone();
+        let t = track.clone();
+        let _ = self
+            .db
+            .write(move |c| tracks::upsert_tracks(c, std::slice::from_ref(&t)))
+            .await;
+        self.remember(PROVIDER, &r.id, LIBRARY, &track.video_id)
+            .await;
+        Some(track)
+    }
+
+    /// The Spotify track a library track corresponds to (searched once).
+    async fn to_remote(&self, t: &Track) -> Option<String> {
+        if t.kind == TrackKind::Local {
+            return None;
+        }
+        let vid = t.video_id.clone();
+        let known = self
+            .db
+            .read(move |c| mirror_store::remote_for(c, PROVIDER, &vid))
+            .ok()
+            .flatten();
+        if known.is_some() {
+            return known;
+        }
+        if !self.spend() {
+            return None;
+        }
+        let song = Song::from(t);
+        let query = matcher::query_for(&song, None);
+        let found = self.sp.search_tracks(&query, 8).await.ok()?;
+        let songs: Vec<Song> = found.iter().map(Song::from).collect();
+        let Decision::Auto(best) = matcher::decide(&matcher::rank(&song, &songs)) else {
+            return None;
+        };
+        let id = found.get(best.index)?.id.clone();
+        self.remember(LIBRARY, &t.video_id, PROVIDER, &id).await;
+        Some(id)
+    }
+
+    fn count(&self, counter: &AtomicUsize, n: usize) {
+        counter.fetch_add(n, Ordering::Relaxed);
+    }
+}
+
+// ------------------------------------------------------------------- likes
+
+async fn mirror_likes(ctx: &Ctx) -> Res<()> {
+    let remote = ctx.sp.saved_tracks(MAX_LIKES).await.map_err(err)?;
+    let mut remote_keys = Vec::new();
+    let mut by_key: HashMap<String, Track> = HashMap::new();
+    for r in &remote {
+        match ctx.to_local(r).await {
+            Some(t) => {
+                remote_keys.push(r.id.clone());
+                by_key.insert(r.id.clone(), t);
+            }
+            None => ctx.count(&ctx.unmatched, 1),
+        }
+    }
+    let liked = ctx.db.read(likes::liked_ids).map_err(err)?;
+    let mut local_keys = Vec::new();
+    for vid in liked {
+        let v = vid.clone();
+        let Some(t) = ctx.db.read(move |c| tracks::get(c, &v)).ok().flatten() else {
+            continue;
+        };
+        match ctx.to_remote(&t).await {
+            Some(sid) => {
+                local_keys.push(sid.clone());
+                by_key.entry(sid).or_insert(t);
+            }
+            None => ctx.count(&ctx.unmatched, 1),
+        }
+    }
+    let base: SetState = ctx.read_state("likes", "");
+    let m = merge_set(&base.items, &local_keys, &remote_keys);
+    let uris = |ids: &[String]| -> Vec<String> {
+        ids.iter().map(|id| format!("spotify:track:{id}")).collect()
+    };
+    if !m.push_add.is_empty() {
+        ctx.sp
+            .set_saved(&uris(&m.push_add), true)
+            .await
+            .map_err(err)?;
+    }
+    if !m.push_remove.is_empty() {
+        ctx.sp
+            .set_saved(&uris(&m.push_remove), false)
+            .await
+            .map_err(err)?;
+    }
+    ctx.count(&ctx.pushed, m.push_add.len() + m.push_remove.len());
+    let changes: Vec<(Track, bool)> = m
+        .pull_add
+        .iter()
+        .map(|k| (k, true))
+        .chain(m.pull_remove.iter().map(|k| (k, false)))
+        .filter_map(|(k, liked)| by_key.get(k).map(|t| (t.clone(), liked)))
+        .collect();
+    if !changes.is_empty() {
+        ctx.count(&ctx.pulled, changes.len());
+        ctx.db
+            .write(move |c| {
+                for (t, liked) in &changes {
+                    likes::set_liked(c, t, *liked)?;
+                }
+                Ok(())
+            })
+            .await
+            .map_err(err)?;
+        changed(&ctx.app, LibraryScope::Likes, None);
+    }
+    ctx.write_state("likes", "", &SetState { items: m.merged })
+        .await
+}
+
+// --------------------------------------------------------------- playlists
+
+fn cover_hash(path: &str) -> Option<String> {
+    use sha2::{Digest, Sha256};
+    let bytes = std::fs::read(path).ok()?;
+    Some(
+        Sha256::digest(&bytes)
+            .iter()
+            .take(12)
+            .map(|b| format!("{b:02x}"))
+            .collect(),
+    )
+}
+
+/// The custom cover as a JPEG small enough for Spotify.
+fn cover_jpeg(path: &str) -> Option<Vec<u8>> {
+    let img = image::open(path).ok()?.thumbnail(640, 640).to_rgb8();
+    for quality in [85u8, 70, 55, 40] {
+        let mut out = Vec::new();
+        let enc = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, quality);
+        if img.write_with_encoder(enc).is_ok() && out.len() <= MAX_COVER {
+            return Some(out);
+        }
+    }
+    None
+}
+
+async fn mirror_playlist(
+    ctx: &Ctx,
+    local_id: &str,
+    remote: &RemotePlaylist,
+    writable: bool,
+) -> Res<()> {
+    let base: PlaylistState = ctx.read_state("playlist", local_id);
+    let base = if base.remote_id == remote.id {
+        base
+    } else {
+        PlaylistState::default()
+    };
+    // Remote side.
+    let remote_tracks = ctx.sp.get_playlist_tracks(&remote.id).await.map_err(err)?;
+    let mut by_key: HashMap<String, Track> = HashMap::new();
+    let mut remote_keys = Vec::new();
+    for r in &remote_tracks {
+        match ctx.to_local(r).await {
+            Some(t) => {
+                remote_keys.push(r.id.clone());
+                by_key.insert(r.id.clone(), t);
+            }
+            None => ctx.count(&ctx.unmatched, 1),
+        }
+    }
+    // Local side: songs without an equivalent stay here, at the end.
+    let l = local_id.to_owned();
+    let local_tracks = ctx
+        .db
+        .read(move |c| playlists::all_tracks(c, &l))
+        .map_err(err)?;
+    let mut local_keys = Vec::new();
+    let mut local_only = Vec::new();
+    for t in local_tracks {
+        match ctx.to_remote(&t).await {
+            Some(sid) => {
+                local_keys.push(sid.clone());
+                by_key.entry(sid).or_insert(t);
+            }
+            None => local_only.push(t),
+        }
+    }
+    let m = merge_list(&base.items, &local_keys, &remote_keys);
+    if writable {
+        if m.remote_reordered {
+            ctx.sp
+                .replace_tracks(&remote.id, &m.merged)
+                .await
+                .map_err(err)?;
+            ctx.count(&ctx.pushed, 1);
+        } else {
+            if !m.push_remove.is_empty() {
+                ctx.sp
+                    .remove_tracks(&remote.id, &m.push_remove)
+                    .await
+                    .map_err(err)?;
+            }
+            if !m.push_add.is_empty() {
+                ctx.sp
+                    .add_tracks(&remote.id, &m.push_add)
+                    .await
+                    .map_err(err)?;
+            }
+            ctx.count(&ctx.pushed, m.push_add.len() + m.push_remove.len());
+        }
+    }
+    // What the remote really has if it can't be written: its own list.
+    let final_keys = if writable {
+        m.merged.clone()
+    } else {
+        remote_keys.clone()
+    };
+    let local_now: Vec<String> = local_keys.clone();
+    if final_keys != local_now {
+        let mut ordered: Vec<Track> = final_keys
+            .iter()
+            .filter_map(|k| by_key.get(k).cloned())
+            .collect();
+        ordered.extend(local_only);
+        let l = local_id.to_owned();
+        ctx.db
+            .write(move |c| playlists::set_items(c, &l, &ordered))
+            .await
+            .map_err(err)?;
+        ctx.count(&ctx.pulled, 1);
+        changed(
+            &ctx.app,
+            LibraryScope::PlaylistItems,
+            Some(local_id.to_owned()),
+        );
+    }
+
+    // Name, description and cover.
+    let l = local_id.to_owned();
+    let info = ctx
+        .db
+        .read(move |c| playlists::get(c, &l))
+        .map_err(err)?
+        .ok_or("playlist vanished")?;
+    let local_desc = info.description.clone().unwrap_or_default();
+    let remote_desc = remote.description.clone().unwrap_or_default();
+    let base_name = if base.remote_id.is_empty() {
+        remote.title.clone()
+    } else {
+        base.name.clone()
+    };
+    let base_desc = if base.remote_id.is_empty() {
+        remote_desc.clone()
+    } else {
+        base.description.clone()
+    };
+    let name = merge_text(&base_name, &info.name, &remote.title).to_owned();
+    let description = merge_text(&base_desc, &local_desc, &remote_desc).to_owned();
+    if writable && (name != remote.title || description != remote_desc) {
+        ctx.sp
+            .update_playlist(&remote.id, &name, &description)
+            .await
+            .map_err(err)?;
+        ctx.count(&ctx.pushed, 1);
+    }
+    if name != info.name || description != local_desc {
+        let (l, n, d) = (local_id.to_owned(), name.clone(), description.clone());
+        ctx.db
+            .write(move |c| playlists::update(c, &l, Some(&n), Some(&d)))
+            .await
+            .map_err(err)?;
+        ctx.count(&ctx.pulled, 1);
+        changed(&ctx.app, LibraryScope::Playlists, Some(local_id.to_owned()));
+    }
+    let mut cover = base.cover.clone();
+    if writable && let Some(path) = &info.cover_path {
+        let hash = cover_hash(path);
+        if hash.is_some() && hash != base.cover {
+            let p = path.clone();
+            let jpeg = tauri::async_runtime::spawn_blocking(move || cover_jpeg(&p))
+                .await
+                .ok()
+                .flatten();
+            if let Some(jpeg) = jpeg {
+                match ctx.sp.set_playlist_cover(&remote.id, &jpeg).await {
+                    Ok(()) => {
+                        cover = hash;
+                        ctx.count(&ctx.pushed, 1);
+                    }
+                    Err(e) => tracing::debug!("cover not sent: {e}"),
+                }
+            }
+        }
+    }
+    ctx.write_state(
+        "playlist",
+        local_id,
+        &PlaylistState {
+            remote_id: remote.id.clone(),
+            items: final_keys,
+            name,
+            description,
+            cover,
+        },
+    )
+    .await
+}
+
+async fn mirror_playlists(ctx: &Ctx, me: Option<&str>) -> Res<()> {
+    let remote = ctx.sp.list_playlists().await.map_err(err)?;
+    let remote_ids: HashSet<String> = remote.iter().map(|p| p.id.clone()).collect();
+    let owned = |p: &RemotePlaylist| match (me, p.owner.as_deref()) {
+        (Some(me), Some(owner)) => me == owner,
+        _ => true,
+    };
+    let local = ctx.db.read(playlists::list).map_err(err)?;
+    let local_ids: HashSet<String> = local.iter().map(|p| p.id.clone()).collect();
+    let states = ctx
+        .db
+        .read(|c| mirror_store::keys(c, "playlist"))
+        .map_err(err)?;
+
+    // Deleted here since the last sync: delete (unfollow) there too.
+    for key in &states {
+        if local_ids.contains(key) {
+            continue;
+        }
+        let state: PlaylistState = ctx.read_state("playlist", key);
+        if remote_ids.contains(&state.remote_id) {
+            if let Err(e) = ctx.sp.delete_playlist(&state.remote_id).await {
+                tracing::debug!("remote playlist not deleted: {e}");
+                continue;
+            }
+            ctx.count(&ctx.pushed, 1);
+        }
+        let k = key.clone();
+        ctx.db
+            .write(move |c| mirror_store::remove(c, "playlist", &k))
+            .await
+            .map_err(err)?;
+    }
+    // Gone from the base (deleted on the phone): keep the local copy, unlinked.
+    for p in &local {
+        let Some(state) = states
+            .contains(&p.id)
+            .then(|| ctx.read_state::<PlaylistState>("playlist", &p.id))
+        else {
+            continue;
+        };
+        if !state.remote_id.is_empty() && !remote_ids.contains(&state.remote_id) {
+            let id = p.id.clone();
+            ctx.db
+                .write(move |c| {
+                    playlists::clear_remote_id(c, &id, RemoteService::Spotify)?;
+                    mirror_store::remove(c, "playlist", &id)
+                })
+                .await
+                .map_err(err)?;
+            changed(&ctx.app, LibraryScope::Playlists, None);
+        }
+    }
+    // Every playlist of the base, linked to (or created as) a local one.
+    for rp in &remote {
+        let (rid, title, desc) = (rp.id.clone(), rp.title.clone(), rp.description.clone());
+        let local_id = ctx
+            .db
+            .write(move |c| {
+                if let Some(l) = playlists::find_linked(c, RemoteService::Spotify, &rid)? {
+                    return Ok(l);
+                }
+                let l = playlists::create(c, &title, desc.as_deref())?;
+                playlists::set_remote_id(c, &l, RemoteService::Spotify, &rid)?;
+                Ok(l)
+            })
+            .await
+            .map_err(err)?;
+        if let Err(e) = mirror_playlist(ctx, &local_id, rp, owned(rp)).await {
+            tracing::warn!(playlist = rp.title, "mirror failed: {e}");
+        }
+    }
+    // Playlists made in Sonora: create them in the base.
+    for p in &local {
+        let linked = p.system.is_some()
+            || p.smart.is_some()
+            || states.contains(&p.id)
+            || ctx
+                .db
+                .read({
+                    let id = p.id.clone();
+                    move |c| playlists::remote_id(c, &id, RemoteService::Spotify)
+                })
+                .ok()
+                .flatten()
+                .is_some();
+        if linked {
+            continue;
+        }
+        let description = p.description.clone().unwrap_or_default();
+        let rid = ctx
+            .sp
+            .create_playlist(&p.name, &description, false)
+            .await
+            .map_err(err)?;
+        let (id, r) = (p.id.clone(), rid.clone());
+        ctx.db
+            .write(move |c| playlists::set_remote_id(c, &id, RemoteService::Spotify, &r))
+            .await
+            .map_err(err)?;
+        ctx.count(&ctx.pushed, 1);
+        let rp = RemotePlaylist {
+            id: rid,
+            title: p.name.clone(),
+            description: p.description.clone(),
+            track_count: Some(0),
+            thumbnail: None,
+            owner: me.map(str::to_owned),
+        };
+        if let Err(e) = mirror_playlist(ctx, &p.id, &rp, true).await {
+            tracing::warn!(playlist = p.name, "mirror failed: {e}");
+        }
+    }
+    Ok(())
+}
+
+// --------------------------------------------------- albums and artists
+
+/// YouTube Music album or artist for a Spotify one (searched once).
+async fn catalog_for(ctx: &Ctx, kind: &str, item: &RemoteItem) -> Option<ShelfItem> {
+    let provider = format!("{PROVIDER}_{kind}");
+    let text = if item.artists.is_empty() {
+        item.name.clone()
+    } else {
+        format!("{} {}", item.name, item.artists.join(" "))
+    };
+    let known = {
+        let (p, id) = (provider.clone(), item.id.clone());
+        ctx.db
+            .read(move |c| mirror_store::local_for(c, &p, &id))
+            .ok()
+            .flatten()
+    };
+    if known.is_none() && !ctx.spend() {
+        return None;
+    }
+    let filter = if kind == "album" {
+        SearchFilter::Albums
+    } else {
+        SearchFilter::Artists
+    };
+    let page = ctx.ytm.search(&text, Some(filter), None).await.ok()?;
+    let found = page.items.into_iter().find(|i| match (i, &known) {
+        (ShelfItem::Album(a), Some(k)) => &a.id == k,
+        (ShelfItem::Artist(a), Some(k)) => &a.id == k,
+        (ShelfItem::Album(a), None) => matcher::sim(&a.title, &item.name) >= 0.85,
+        (ShelfItem::Artist(a), None) => matcher::sim(&a.name, &item.name) >= 0.9,
+        _ => false,
+    })?;
+    let id = match &found {
+        ShelfItem::Album(a) => a.id.clone(),
+        ShelfItem::Artist(a) => a.id.clone(),
+        _ => return None,
+    };
+    if known.is_none() {
+        ctx.remember(&provider, &item.id, LIBRARY, &id).await;
+    }
+    Some(found)
+}
+
+/// Spotify album or artist for a library one (searched once).
+async fn remote_item_for(
+    ctx: &Ctx,
+    kind: &str,
+    id: &str,
+    name: &str,
+    artist: &str,
+) -> Option<String> {
+    let provider = format!("{PROVIDER}_{kind}");
+    let (p, i) = (provider.clone(), id.to_owned());
+    if let Some(found) = ctx
+        .db
+        .read(move |c| mirror_store::remote_for(c, &p, &i))
+        .ok()
+        .flatten()
+    {
+        return Some(found);
+    }
+    if !ctx.spend() {
+        return None;
+    }
+    let q = if artist.is_empty() {
+        name.to_owned()
+    } else {
+        format!("{name} {artist}")
+    };
+    let found = ctx.sp.search_items(kind, &q).await.ok()?;
+    let best = found
+        .into_iter()
+        .find(|x| matcher::sim(&x.name, name) >= 0.85)?;
+    ctx.remember(LIBRARY, id, &provider, &best.id).await;
+    Some(best.id)
+}
+
+async fn mirror_albums(ctx: &Ctx) -> Res<()> {
+    let remote = ctx.sp.saved_albums().await.map_err(err)?;
+    let mut remote_keys = Vec::new();
+    let mut from_remote: HashMap<String, ShelfItem> = HashMap::new();
+    for r in &remote {
+        if let Some(item) = catalog_for(ctx, "album", r).await {
+            remote_keys.push(r.id.clone());
+            from_remote.insert(r.id.clone(), item);
+        }
+    }
+    let saved = ctx.db.read(collection::saved_albums).map_err(err)?;
+    let mut local_keys = Vec::new();
+    let mut from_local: HashMap<String, AlbumSummary> = HashMap::new();
+    for a in saved {
+        let artist = a
+            .artists
+            .first()
+            .map(|x| x.name.clone())
+            .unwrap_or_default();
+        if let Some(sid) = remote_item_for(ctx, "album", &a.id, &a.title, &artist).await {
+            local_keys.push(sid.clone());
+            from_local.insert(sid, a);
+        }
+    }
+    let base: SetState = ctx.read_state("albums", "");
+    let m = merge_set(&base.items, &local_keys, &remote_keys);
+    let uris = |ids: &[String]| -> Vec<String> {
+        ids.iter().map(|i| format!("spotify:album:{i}")).collect()
+    };
+    if !m.push_add.is_empty() {
+        ctx.sp
+            .set_saved(&uris(&m.push_add), true)
+            .await
+            .map_err(err)?;
+    }
+    if !m.push_remove.is_empty() {
+        ctx.sp
+            .set_saved(&uris(&m.push_remove), false)
+            .await
+            .map_err(err)?;
+    }
+    ctx.count(&ctx.pushed, m.push_add.len() + m.push_remove.len());
+    let mut writes: Vec<(AlbumSummary, bool)> = Vec::new();
+    for k in &m.pull_add {
+        if let Some(ShelfItem::Album(a)) = from_remote.get(k) {
+            writes.push((a.clone(), true));
+        }
+    }
+    for k in &m.pull_remove {
+        if let Some(a) = from_local.get(k) {
+            writes.push((a.clone(), false));
+        }
+    }
+    if !writes.is_empty() {
+        ctx.count(&ctx.pulled, writes.len());
+        ctx.db
+            .write(move |c| {
+                for (a, saved) in &writes {
+                    collection::set_album_saved(c, a, None, *saved)?;
+                }
+                Ok(())
+            })
+            .await
+            .map_err(err)?;
+        changed(&ctx.app, LibraryScope::Albums, None);
+    }
+    ctx.write_state("albums", "", &SetState { items: m.merged })
+        .await
+}
+
+async fn mirror_artists(ctx: &Ctx) -> Res<()> {
+    let remote = ctx.sp.followed_artists().await.map_err(err)?;
+    let mut remote_keys = Vec::new();
+    let mut from_remote: HashMap<String, ShelfItem> = HashMap::new();
+    for r in &remote {
+        if let Some(item) = catalog_for(ctx, "artist", r).await {
+            remote_keys.push(r.id.clone());
+            from_remote.insert(r.id.clone(), item);
+        }
+    }
+    let followed = ctx.db.read(collection::followed_artists).map_err(err)?;
+    let mut local_keys = Vec::new();
+    let mut from_local: HashMap<String, ArtistSummary> = HashMap::new();
+    for a in followed {
+        if let Some(sid) = remote_item_for(ctx, "artist", &a.id, &a.name, "").await {
+            local_keys.push(sid.clone());
+            from_local.insert(sid, a);
+        }
+    }
+    let base: SetState = ctx.read_state("artists", "");
+    let m = merge_set(&base.items, &local_keys, &remote_keys);
+    let uris = |ids: &[String]| -> Vec<String> {
+        ids.iter().map(|i| format!("spotify:artist:{i}")).collect()
+    };
+    if !m.push_add.is_empty() {
+        ctx.sp
+            .set_saved(&uris(&m.push_add), true)
+            .await
+            .map_err(err)?;
+    }
+    if !m.push_remove.is_empty() {
+        ctx.sp
+            .set_saved(&uris(&m.push_remove), false)
+            .await
+            .map_err(err)?;
+    }
+    ctx.count(&ctx.pushed, m.push_add.len() + m.push_remove.len());
+    let mut writes: Vec<(ArtistSummary, bool)> = Vec::new();
+    for k in &m.pull_add {
+        if let Some(ShelfItem::Artist(a)) = from_remote.get(k) {
+            writes.push((a.clone(), true));
+        }
+    }
+    for k in &m.pull_remove {
+        if let Some(a) = from_local.get(k) {
+            writes.push((a.clone(), false));
+        }
+    }
+    if !writes.is_empty() {
+        ctx.count(&ctx.pulled, writes.len());
+        ctx.db
+            .write(move |c| {
+                for (a, followed) in &writes {
+                    collection::set_artist_followed(c, a, *followed)?;
+                }
+                Ok(())
+            })
+            .await
+            .map_err(err)?;
+        changed(&ctx.app, LibraryScope::Artists, None);
+    }
+    ctx.write_state("artists", "", &SetState { items: m.merged })
+        .await
+}
+
+// ------------------------------------------------------------------ runner
+
+fn changed(app: &AppHandle, scope: LibraryScope, playlist_id: Option<String>) {
+    if let Err(e) = (LibraryChanged { scope, playlist_id }).emit(app) {
+        tracing::debug!("cannot emit library change: {e}");
+    }
+}
+
+fn base_is_spotify(app: &AppHandle) -> Option<Option<String>> {
+    let state = app.try_state::<AppState>()?;
+    let s = state.settings.lock().ok()?;
+    (s.accounts.base_platform == BasePlatform::Spotify && s.accounts.spotify_user.is_some())
+        .then(|| s.accounts.spotify_user.clone())
+}
+
+static RUNNING: AtomicBool = AtomicBool::new(false);
+/// The last run used its whole search budget: there is more to match.
+static MORE: AtomicBool = AtomicBool::new(false);
+/// Wait before the next run while a big library is still being matched.
+const CATCH_UP: Duration = Duration::from_secs(60);
+
+pub struct Mirror {
+    kick: Notify,
+    status: std::sync::Mutex<MirrorChanged>,
+}
+
+impl Mirror {
+    pub fn status(&self) -> MirrorChanged {
+        self.status
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone()
+    }
+
+    fn set(&self, app: &AppHandle, f: impl FnOnce(&mut MirrorChanged)) {
+        let s = {
+            let mut s = self.status.lock().unwrap_or_else(|p| p.into_inner());
+            f(&mut s);
+            s.clone()
+        };
+        let _ = s.emit(app);
+    }
+
+    /// Asks for a run soon (after a local change).
+    pub fn kick(&self) {
+        self.kick.notify_one();
+    }
+}
+
+/// One full mirror run. Returns an error message if a collection failed.
+pub async fn run_once(app: &AppHandle) -> Res<()> {
+    let Some(me) = base_is_spotify(app) else {
+        return Ok(());
+    };
+    if RUNNING.swap(true, Ordering::SeqCst) {
+        return Ok(());
+    }
+    let mirror = app.try_state::<Arc<Mirror>>().map(|m| m.inner().clone());
+    if let Some(m) = &mirror {
+        m.set(app, |s| {
+            s.running = true;
+            s.error = None;
+        });
+    }
+    let result = async {
+        let db = app.state::<AppState>().db().await.map_err(|e| e.message)?;
+        let ytm = app
+            .state::<AppState>()
+            .ytm
+            .clone()
+            .ok_or("catalog client unavailable")?;
+        let ctx = Ctx {
+            app: app.clone(),
+            db,
+            sp: crate::spotify_account::provider(app)?,
+            ytm,
+            budget: AtomicUsize::new(MATCH_BUDGET),
+            pushed: AtomicUsize::new(0),
+            pulled: AtomicUsize::new(0),
+            unmatched: AtomicUsize::new(0),
+        };
+        let mut errors = Vec::new();
+        if let Err(e) = mirror_likes(&ctx).await {
+            errors.push(format!("likes: {e}"));
+        }
+        if let Err(e) = mirror_playlists(&ctx, me.as_deref()).await {
+            errors.push(format!("playlists: {e}"));
+        }
+        if let Err(e) = mirror_albums(&ctx).await {
+            errors.push(format!("albums: {e}"));
+        }
+        if let Err(e) = mirror_artists(&ctx).await {
+            errors.push(format!("artists: {e}"));
+        }
+        MORE.store(ctx.budget.load(Ordering::Relaxed) == 0, Ordering::Relaxed);
+        let counts = (
+            ctx.pushed.load(Ordering::Relaxed) as u32,
+            ctx.pulled.load(Ordering::Relaxed) as u32,
+            ctx.unmatched.load(Ordering::Relaxed) as u32,
+        );
+        Ok::<_, String>((counts, errors))
+    }
+    .await;
+    RUNNING.store(false, Ordering::SeqCst);
+    let (outcome, error) = match result {
+        Ok((counts, errors)) if errors.is_empty() => (Some(counts), None),
+        Ok((counts, errors)) => (Some(counts), Some(errors.join("; "))),
+        Err(e) => (None, Some(e)),
+    };
+    if let Some(m) = &mirror {
+        m.set(app, |s| {
+            s.running = false;
+            s.last_run = Some(sonora_common::cache::unix_now());
+            if let Some((pushed, pulled, unmatched)) = outcome {
+                s.pushed = pushed;
+                s.pulled = pulled;
+                s.unmatched = unmatched;
+            }
+            s.error.clone_from(&error);
+        });
+    }
+    match error {
+        Some(e) => {
+            tracing::warn!("mirror: {e}");
+            Err(e)
+        }
+        None => Ok(()),
+    }
+}
+
+/// Runs the mirror every few minutes, and shortly after local changes.
+pub fn start(app: &AppHandle) {
+    let mirror = Arc::new(Mirror {
+        kick: Notify::new(),
+        status: std::sync::Mutex::default(),
+    });
+    app.manage(mirror.clone());
+    // Local edits schedule a run (mirror runs emit these too: ignored while running).
+    let kicker = mirror.clone();
+    LibraryChanged::listen(app, move |_| {
+        if !RUNNING.load(Ordering::Relaxed) {
+            kicker.kick();
+        }
+    });
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        // Let the app start first.
+        tokio::time::sleep(Duration::from_secs(30)).await;
+        loop {
+            let _ = run_once(&app).await;
+            let wait = if MORE.load(Ordering::Relaxed) {
+                CATCH_UP
+            } else {
+                EVERY
+            };
+            tokio::select! {
+                () = tokio::time::sleep(wait) => {}
+                () = mirror.kick.notified() => {
+                    tokio::time::sleep(DEBOUNCE).await;
+                }
+            }
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn states_round_trip_as_json() {
+        let s = PlaylistState {
+            remote_id: "p1".into(),
+            items: vec!["a".into(), "b".into()],
+            name: "Mix".into(),
+            description: String::new(),
+            cover: Some("abc".into()),
+        };
+        let json = serde_json::to_string(&s).unwrap();
+        let back: PlaylistState = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.items, s.items);
+        assert_eq!(back.cover, s.cover);
+        // Older or partial data falls back to an empty base.
+        let empty: PlaylistState = serde_json::from_str("{}").unwrap_or_default();
+        assert!(empty.items.is_empty());
+    }
+
+    #[test]
+    fn covers_are_hashed_by_content() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = dir.path().join("a.png");
+        let b = dir.path().join("b.png");
+        std::fs::write(&a, b"one").unwrap();
+        std::fs::write(&b, b"two").unwrap();
+        assert_ne!(
+            cover_hash(a.to_str().unwrap()),
+            cover_hash(b.to_str().unwrap())
+        );
+        assert_eq!(cover_hash("missing-file"), None);
+    }
+}

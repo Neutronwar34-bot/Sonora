@@ -5,13 +5,33 @@ import { createSignal, For, Show } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import LyricsPanel from "../components/LyricsPanel";
 import { useSmoothPosition } from "../components/PlayerBar";
+import VideoPane from "../components/VideoPane";
 import { t } from "../i18n";
 import { blurUrl } from "../lib/images";
 import { likedIds, toggleLiked } from "../stores/library";
 import { player, playerActions, position, queue } from "../stores/player";
 import { slot } from "../themes/registry";
 
+const VIDEO_KEY = "sonora.videoMode";
+
+function storedVideoMode(): boolean {
+  try {
+    return localStorage.getItem(VIDEO_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
 export default function NowPlayingView() {
+  const [videoMode, setVideo] = createSignal(storedVideoMode());
+  const setVideoMode = (on: boolean) => {
+    setVideo(on);
+    try {
+      localStorage.setItem(VIDEO_KEY, on ? "1" : "0");
+    } catch {
+      // Private mode: the choice lasts for this view only.
+    }
+  };
   const state = () => player.value;
   const track = () => state()?.current?.track ?? null;
   const pos = useSmoothPosition();
@@ -47,13 +67,40 @@ export default function NowPlayingView() {
                 />
               )}
             </Show>
-            <div data-ui="now-playing-cover">
-              <Dynamic
-                component={slot("CoverArt")}
-                url={tr().thumbnail?.url ?? null}
-                size={512}
-                alt={tr().title}
-              />
+            <div data-ui="now-playing-cover" data-video={videoMode() || undefined}>
+              <Show
+                when={videoMode() && tr().kind !== "local"}
+                fallback={
+                  <Dynamic
+                    component={slot("CoverArt")}
+                    url={tr().thumbnail?.url ?? null}
+                    size={512}
+                    alt={tr().title}
+                  />
+                }
+              >
+                <VideoPane
+                  track={tr()}
+                  fallback={() => (
+                    <Dynamic
+                      component={slot("CoverArt")}
+                      url={tr().thumbnail?.url ?? null}
+                      size={512}
+                      alt={tr().title}
+                    />
+                  )}
+                />
+              </Show>
+              <Show when={tr().kind !== "local"}>
+                <button
+                  type="button"
+                  data-ui="video-toggle"
+                  aria-pressed={videoMode()}
+                  onClick={() => setVideoMode(!videoMode())}
+                >
+                  {t(videoMode() ? "video.showCover" : "video.show")}
+                </button>
+              </Show>
             </div>
             <div data-ui="now-playing-info">
               <p data-ui="eyebrow">{t("nav.nowPlaying")}</p>

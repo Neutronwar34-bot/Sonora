@@ -191,6 +191,13 @@ pub struct PlaybackSettings {
     #[serde(default = "one")]
     #[specta(type = specta_typescript::Number)]
     pub speed: f32,
+    /// Tallest video in video mode (360–1080 px).
+    #[serde(default = "video_height")]
+    pub video_max_height: u32,
+}
+
+fn video_height() -> u32 {
+    720
 }
 
 fn one() -> f32 {
@@ -256,8 +263,21 @@ impl Default for PlaybackSettings {
             volume: 0.8,
             stream_format: StreamFormat::Opus,
             speed: 1.0,
+            video_max_height: 720,
         }
     }
+}
+
+/// Where the user's library lives (docs/specs/base-platform.md): the base
+/// is imported whole and kept in sync both ways.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum BasePlatform {
+    /// Only Sonora (no mirror).
+    #[default]
+    Sonora,
+    Spotify,
+    Ytm,
 }
 
 /// Connected services. Only names and public keys live here; secrets
@@ -279,6 +299,10 @@ pub struct AccountSettings {
     /// Spotify account name while connected.
     #[serde(default)]
     pub spotify_user: Option<String>,
+    /// Connected through the web player session (no developer app, no
+    /// Premium) rather than the OAuth app.
+    #[serde(default)]
+    pub spotify_web: bool,
     /// OAuth client of the user's own Google Cloud project (desktop app).
     #[serde(default)]
     pub youtube_client_id: String,
@@ -294,6 +318,9 @@ pub struct AccountSettings {
     /// AcoustID application key (free; identifies the app, not the user).
     #[serde(default)]
     pub acoustid_key: String,
+    /// The platform mirrored both ways.
+    #[serde(default)]
+    pub base_platform: BasePlatform,
 }
 
 impl Default for AccountSettings {
@@ -306,11 +333,13 @@ impl Default for AccountSettings {
             ytm_user: None,
             spotify_client_id: String::new(),
             spotify_user: None,
+            spotify_web: false,
             youtube_client_id: String::new(),
             youtube_connected: false,
             discord_presence: false,
             discord_app_id: String::new(),
             acoustid_key: String::new(),
+            base_platform: BasePlatform::Sonora,
         }
     }
 }

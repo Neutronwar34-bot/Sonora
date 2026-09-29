@@ -3,6 +3,7 @@
 
 pub mod formats;
 pub mod matcher;
+pub mod mirror;
 pub mod oauth;
 pub mod provider;
 pub mod spotify;

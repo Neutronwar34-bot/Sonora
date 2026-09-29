@@ -482,7 +482,9 @@ export default function SyncView() {
       })
       .then((u) => {
         unlisten = u;
-      });
+      })
+      // Outside Tauri (tests) there is no event bus.
+      .catch(() => undefined);
   });
   onCleanup(() => unlisten?.());
   const reviewJob = () => jobs.list.find((j) => j.id === reviewing());

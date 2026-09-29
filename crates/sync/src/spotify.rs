@@ -4,6 +4,10 @@
 //! with `POST /me/playlists`, search limited to 10 results, no ISRC in track
 //! objects, and only playlists the user owns or collaborates on are readable.
 //! Development-mode apps need the app owner to have Spotify Premium.
+//!
+//! Tokens come from a [`TokenSource`]: the OAuth flow of the user's own app,
+//! or the session of the Spotify web player (`src-tauri/src/spotify_web.rs`),
+//! which needs neither a developer app nor Premium.
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -34,6 +38,10 @@ pub const ADD_BATCH: usize = 100;
 const PAGE: usize = 50;
 /// Most tracks read from one playlist.
 const MAX_PLAYLIST_TRACKS: usize = 10_000;
+/// URIs per `PUT/DELETE /me/library`.
+const LIBRARY_BATCH: usize = 40;
+/// Largest playlist cover the API accepts.
+const MAX_COVER_BYTES: usize = 256 * 1024;
 
 pub fn redirect_uri() -> String {
     format!("http://127.0.0.1:{REDIRECT_PORT}{REDIRECT_PATH}")
@@ -178,6 +186,115 @@ fn parse_items_page(body: &str) -> ProviderResult<(Vec<RemoteTrack>, Option<Stri
     Ok((tracks, page.next))
 }
 
+#[derive(Debug, Deserialize)]
+struct SpSaved<T> {
+    #[serde(alias = "album")]
+    track: Option<T>,
+}
+
+#[derive(Debug, Deserialize)]
+struct SpFullAlbum {
+    id: String,
+    name: String,
+    #[serde(default)]
+    artists: Vec<SpArtist>,
+    #[serde(default)]
+    images: Vec<SpImage>,
+}
+
+#[derive(Debug, Deserialize)]
+struct SpFullArtist {
+    id: String,
+    name: String,
+    #[serde(default)]
+    images: Vec<SpImage>,
+}
+
+#[derive(Debug, Deserialize)]
+struct SpArtistsCursor {
+    artists: Paging<SpFullArtist>,
+}
+
+/// A page of "Liked Songs".
+fn parse_saved_tracks_page(body: &str) -> ProviderResult<(Vec<RemoteTrack>, Option<String>)> {
+    let page: Paging<SpSaved<SpTrack>> = serde_json::from_str(body).map_err(parse_err)?;
+    let tracks = page
+        .items
+        .into_iter()
+        .filter_map(|s| s.track)
+        .filter_map(to_remote)
+        .collect();
+    Ok((tracks, page.next))
+}
+
+fn parse_saved_albums_page(body: &str) -> ProviderResult<(Vec<RemoteItem>, Option<String>)> {
+    let page: Paging<SpSaved<SpFullAlbum>> = serde_json::from_str(body).map_err(parse_err)?;
+    let items = page
+        .items
+        .into_iter()
+        .filter_map(|s| s.track)
+        .map(|a| RemoteItem {
+            id: a.id,
+            name: a.name,
+            artists: a.artists.into_iter().map(|x| x.name).collect(),
+            thumbnail: a.images.into_iter().next().map(|i| i.url),
+        })
+        .collect();
+    Ok((items, page.next))
+}
+
+fn parse_followed_artists_page(body: &str) -> ProviderResult<(Vec<RemoteItem>, Option<String>)> {
+    let page: SpArtistsCursor = serde_json::from_str(body).map_err(parse_err)?;
+    let items = page
+        .artists
+        .items
+        .into_iter()
+        .map(|a| RemoteItem {
+            id: a.id,
+            name: a.name,
+            artists: Vec::new(),
+            thumbnail: a.images.into_iter().next().map(|i| i.url),
+        })
+        .collect();
+    Ok((items, page.artists.next))
+}
+
+fn parse_search_items(body: &str, kind: &str) -> ProviderResult<Vec<RemoteItem>> {
+    #[derive(Deserialize)]
+    struct Answer {
+        albums: Option<Paging<Option<SpFullAlbum>>>,
+        artists: Option<Paging<Option<SpFullArtist>>>,
+    }
+    let a: Answer = serde_json::from_str(body).map_err(parse_err)?;
+    Ok(if kind == "album" {
+        a.albums
+            .map(|p| p.items)
+            .unwrap_or_default()
+            .into_iter()
+            .flatten()
+            .map(|x| RemoteItem {
+                id: x.id,
+                name: x.name,
+                artists: x.artists.into_iter().map(|a| a.name).collect(),
+                thumbnail: x.images.into_iter().next().map(|i| i.url),
+            })
+            .collect()
+    } else {
+        a.artists
+            .map(|p| p.items)
+            .unwrap_or_default()
+            .into_iter()
+            .flatten()
+            .map(|x| RemoteItem {
+                id: x.id,
+                name: x.name,
+                artists: Vec::new(),
+                thumbnail: x.images.into_iter().next().map(|i| i.url),
+            })
+            .collect()
+    })
+}
+
 fn parse_playlists_page(body: &str) -> ProviderResult<(Vec<RemotePlaylist>, Option<String>)> {
     let page: Paging<Option<SpPlaylist>> = serde_json::from_str(body).map_err(parse_err)?;
     let lists = page
@@ -227,33 +344,21 @@ pub fn filtered_query(query: &TrackQuery) -> String {
 /// Called with new tokens so the app can store them (keychain).
 pub type TokenSink = Arc<dyn Fn(&Tokens) + Send + Sync>;
 
-pub struct SpotifyProvider {
+/// Where access tokens come from.
+pub trait TokenSource: Send + Sync {
+    /// A valid access token; `refresh` asks for a new one (after a 401).
+    fn token(&self, refresh: bool) -> BoxFuture<'_, ProviderResult<String>>;
+}
+
+/// OAuth tokens of the user's own Spotify app, refreshed when stale.
+struct OAuthSource {
     http: reqwest::Client,
     client_id: String,
     tokens: Mutex<Tokens>,
     on_tokens: TokenSink,
 }
 
-enum Body {
-    None,
-    Json(serde_json::Value),
-}
-
-impl SpotifyProvider {
-    pub fn new(
-        http: reqwest::Client,
-        client_id: String,
-        tokens: Tokens,
-        on_tokens: TokenSink,
-    ) -> Self {
-        Self {
-            http,
-            client_id,
-            tokens: Mutex::new(tokens),
-            on_tokens,
-        }
-    }
-
+impl OAuthSource {
     fn current(&self) -> Tokens {
         self.tokens
             .lock()
@@ -281,23 +386,80 @@ impl SpotifyProvider {
             .unwrap_or_else(std::sync::PoisonError::into_inner) = fresh;
         Ok(access)
     }
+}
 
-    async fn access_token(&self) -> ProviderResult<String> {
-        let t = self.current();
-        if t.stale(sonora_common::cache::unix_now()) {
-            self.refresh_tokens().await
-        } else {
-            Ok(t.access_token)
+impl TokenSource for OAuthSource {
+    fn token(&self, refresh: bool) -> BoxFuture<'_, ProviderResult<String>> {
+        Box::pin(async move {
+            let t = self.current();
+            if refresh || t.stale(sonora_common::cache::unix_now()) {
+                self.refresh_tokens().await
+            } else {
+                Ok(t.access_token)
+            }
+        })
+    }
+}
+
+pub struct SpotifyProvider {
+    http: reqwest::Client,
+    source: Arc<dyn TokenSource>,
+}
+
+/// A saved album or followed artist.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemoteItem {
+    pub id: String,
+    pub name: String,
+    pub artists: Vec<String>,
+    pub thumbnail: Option<String>,
+}
+
+enum Body {
+    None,
+    Json(serde_json::Value),
+    /// Base64 of a JPEG (playlist covers).
+    Jpeg(String),
+}
+
+impl SpotifyProvider {
+    /// With the OAuth tokens of the user's own Spotify app.
+    pub fn new(
+        http: reqwest::Client,
+        client_id: String,
+        tokens: Tokens,
+        on_tokens: TokenSink,
+    ) -> Self {
+        let source = OAuthSource {
+            http: http.clone(),
+            client_id,
+            tokens: Mutex::new(tokens),
+            on_tokens,
+        };
+        Self {
+            http,
+            source: Arc::new(source),
         }
+    }
+
+    /// With any token source (the web player session).
+    pub fn with_source(http: reqwest::Client, source: Arc<dyn TokenSource>) -> Self {
+        Self { http, source }
     }
 
     /// One API call: refreshes the token once on 401, reports 429 and 403.
     async fn call(&self, method: reqwest::Method, url: &str, body: Body) -> ProviderResult<String> {
-        let mut token = self.access_token().await?;
+        let mut token = self.source.token(false).await?;
         for attempt in 0..2 {
             let mut req = self.http.request(method.clone(), url).bearer_auth(&token);
-            if let Body::Json(v) = &body {
-                req = req.json(v);
+            match &body {
+                Body::None => {}
+                Body::Json(v) => req = req.json(v),
+                Body::Jpeg(b64) => {
+                    req = req
+                        .header(reqwest::header::CONTENT_TYPE, "image/jpeg")
+                        .body(b64.clone());
+                }
             }
             let res = req
                 .send()
@@ -306,7 +468,7 @@ impl SpotifyProvider {
             let status = res.status().as_u16();
             match status {
                 401 if attempt == 0 => {
-                    token = self.refresh_tokens().await?;
+                    token = self.source.token(true).await?;
                     continue;
                 }
                 401 => return Err(ProviderError::NotSignedIn),
@@ -351,6 +513,182 @@ impl SpotifyProvider {
         let me: Me =
             serde_json::from_str(&self.get(&format!("{API}/me")).await?).map_err(parse_err)?;
         Ok(me.display_name.unwrap_or(me.id))
+    }
+
+    /// Every liked song ("Liked Songs"), newest first.
+    pub async fn saved_tracks(&self, max: usize) -> ProviderResult<Vec<RemoteTrack>> {
+        let mut out = Vec::new();
+        let mut next = Some(format!("{API}/me/tracks?limit=50"));
+        while let Some(url) = next {
+            let (tracks, more) = parse_saved_tracks_page(&self.get(&url).await?)?;
+            out.extend(tracks);
+            next = more.filter(|_| out.len() < max);
+        }
+        Ok(out)
+    }
+
+    /// Saved albums.
+    pub async fn saved_albums(&self) -> ProviderResult<Vec<RemoteItem>> {
+        let mut out = Vec::new();
+        let mut next = Some(format!("{API}/me/albums?limit=50"));
+        while let Some(url) = next {
+            let (items, more) = parse_saved_albums_page(&self.get(&url).await?)?;
+            out.extend(items);
+            next = more;
+        }
+        Ok(out)
+    }
+
+    /// Followed artists (cursor paging).
+    pub async fn followed_artists(&self) -> ProviderResult<Vec<RemoteItem>> {
+        let mut out = Vec::new();
+        let mut next = Some(format!("{API}/me/following?type=artist&limit=50"));
+        while let Some(url) = next {
+            let (items, more) = parse_followed_artists_page(&self.get(&url).await?)?;
+            out.extend(items);
+            next = more;
+        }
+        Ok(out)
+    }
+
+    /// Saves (`true`) or removes items from the library: tracks, albums,
+    /// artists or playlists, as `spotify:<kind>:<id>` URIs.
+    pub async fn set_saved(&self, uris: &[String], saved: bool) -> ProviderResult<()> {
+        let method = if saved {
+            reqwest::Method::PUT
+        } else {
+            reqwest::Method::DELETE
+        };
+        for batch in uris.chunks(LIBRARY_BATCH) {
+            let query = url::form_urlencoded::Serializer::new(String::new())
+                .append_pair("uris", &batch.join(","))
+                .finish();
+            self.call(
+                method.clone(),
+                &format!("{API}/me/library?{query}"),
+                Body::None,
+            )
+            .await?;
+        }
+        Ok(())
+    }
+
+    /// Renames a playlist and changes its description.
+    pub async fn update_playlist(
+        &self,
+        id: &str,
+        name: &str,
+        description: &str,
+    ) -> ProviderResult<()> {
+        self.call(
+            reqwest::Method::PUT,
+            &format!("{API}/playlists/{id}"),
+            Body::Json(json!({ "name": name, "description": description })),
+        )
+        .await?;
+        Ok(())
+    }
+
+    /// Replaces a playlist's cover with a JPEG (at most 256 KB).
+    pub async fn set_playlist_cover(&self, id: &str, jpeg: &[u8]) -> ProviderResult<()> {
+        use base64::Engine;
+        if jpeg.len() > MAX_COVER_BYTES {
+            return Err(ProviderError::Other("cover larger than 256 KB".into()));
+        }
+        let b64 = base64::engine::general_purpose::STANDARD.encode(jpeg);
+        self.call(
+            reqwest::Method::PUT,
+            &format!("{API}/playlists/{id}/images"),
+            Body::Jpeg(b64),
+        )
+        .await?;
+        Ok(())
+    }
+
+    /// Removes every occurrence of the tracks from a playlist.
+    pub async fn remove_tracks(&self, playlist_id: &str, ids: &[String]) -> ProviderResult<()> {
+        for batch in ids.chunks(ADD_BATCH) {
+            let items: Vec<_> = batch
+                .iter()
+                .map(|id| json!({ "uri": format!("spotify:track:{id}") }))
+                .collect();
+            self.call(
+                reqwest::Method::DELETE,
+                &format!("{API}/playlists/{playlist_id}/items"),
+                Body::Json(json!({ "items": items })),
+            )
+            .await?;
+        }
+        Ok(())
+    }
+
+    /// Moves `length` items starting at `from` to before position `to`.
+    pub async fn move_tracks(
+        &self,
+        playlist_id: &str,
+        from: usize,
+        length: usize,
+        to: usize,
+    ) -> ProviderResult<()> {
+        self.call(
+            reqwest::Method::PUT,
+            &format!("{API}/playlists/{playlist_id}/items"),
+            Body::Json(json!({ "range_start": from, "range_length": length, "insert_before": to })),
+        )
+        .await?;
+        Ok(())
+    }
+
+    /// Replaces the whole contents of a playlist, in this order.
+    pub async fn replace_tracks(&self, playlist_id: &str, ids: &[String]) -> ProviderResult<()> {
+        let uris: Vec<String> = ids.iter().map(|id| format!("spotify:track:{id}")).collect();
+        let (first, rest) = uris.split_at(uris.len().min(ADD_BATCH));
+        self.call(
+            reqwest::Method::PUT,
+            &format!("{API}/playlists/{playlist_id}/items"),
+            Body::Json(json!({ "uris": first })),
+        )
+        .await?;
+        for batch in rest.chunks(ADD_BATCH) {
+            self.call(
+                reqwest::Method::POST,
+                &format!("{API}/playlists/{playlist_id}/items"),
+                Body::Json(json!({ "uris": batch })),
+            )
+            .await?;
+        }
+        Ok(())
+    }
+
+    /// Albums (`kind = "album"`) or artists (`"artist"`) matching `q`.
+    pub async fn search_items(&self, kind: &str, q: &str) -> ProviderResult<Vec<RemoteItem>> {
+        let query = url::form_urlencoded::Serializer::new(String::new())
+            .append_pair("q", q)
+            .append_pair("type", kind)
+            .append_pair("limit", &SEARCH_LIMIT.to_string())
+            .finish();
+        parse_search_items(&self.get(&format!("{API}/search?{query}")).await?, kind)
+    }
+
+    /// Unfollows (deletes, for its owner) a playlist.
+    pub async fn delete_playlist(&self, id: &str) -> ProviderResult<()> {
+        self.set_saved(&[format!("spotify:playlist:{id}")], false)
+            .await
+    }
+
+    /// The playlist's `snapshot_id`: it changes with every edit.
+    pub async fn playlist_snapshot(&self, id: &str) -> ProviderResult<String> {
+        #[derive(Deserialize)]
+        struct Snap {
+            snapshot_id: String,
+        }
+        let s: Snap = serde_json::from_str(
+            &self
+                .get(&format!("{API}/playlists/{id}?fields=snapshot_id"))
+                .await?,
+        )
+        .map_err(parse_err)?;
+        Ok(s.snapshot_id)
     }
 
     async fn search_once(&self, q: &str) -> ProviderResult<Vec<RemoteTrack>> {
@@ -511,6 +849,39 @@ mod tests {
         assert_eq!(tracks[0].thumbnail.as_deref(), Some("https://i/1.jpg"));
         assert_eq!(tracks[1].isrc.as_deref(), Some("GBAHT2000942"));
         assert!(next.unwrap().contains("offset=50"));
+    }
+
+    #[test]
+    fn library_pages_are_read() {
+        let tracks = r#"{"items": [
+            {"added_at": "2026-01-01T00:00:00Z", "track": {"id": "t1", "name": "A", "type": "track",
+              "artists": [{"name": "X"}], "duration_ms": 1000}},
+            {"added_at": "2026-01-01T00:00:00Z", "track": null}
+          ], "next": null}"#;
+        let (t, next) = parse_saved_tracks_page(tracks).unwrap();
+        assert_eq!(t.len(), 1);
+        assert_eq!(t[0].artists, ["X"]);
+        assert!(next.is_none());
+
+        let albums = r#"{"items": [{"added_at": "x", "album": {"id": "al1", "name": "Opera",
+            "artists": [{"name": "Queen"}], "images": [{"url": "https://i/a.jpg"}]}}],
+            "next": "https://api.spotify.com/v1/me/albums?offset=50"}"#;
+        let (a, next) = parse_saved_albums_page(albums).unwrap();
+        assert_eq!(a[0].id, "al1");
+        assert_eq!(a[0].artists, ["Queen"]);
+        assert_eq!(a[0].thumbnail.as_deref(), Some("https://i/a.jpg"));
+        assert!(next.is_some());
+
+        let artists = r#"{"artists": {"items": [{"id": "ar1", "name": "Queen", "images": []}],
+            "next": null, "cursors": {"after": null}}}"#;
+        let (ar, next) = parse_followed_artists_page(artists).unwrap();
+        assert_eq!(ar[0].name, "Queen");
+        assert!(next.is_none());
+
+        let found = r#"{"albums": {"items": [{"id": "al9", "name": "Opera", "artists": [{"name": "Queen"}],
+            "images": []}, null], "next": null}}"#;
+        let al = parse_search_items(found, "album").unwrap();
+        assert_eq!((al.len(), al[0].id.as_str()), (1, "al9"));
     }
 
     #[test]

@@ -131,3 +131,22 @@ pub async fn sync_save_report(app: AppHandle, id: i64) -> AppResult<Option<Strin
     std::fs::write(&path, csv).map_err(|e| AppError::internal(e.to_string()))?;
     Ok(Some(path.to_string_lossy().into_owned()))
 }
+
+/// State of the mirror with the base platform.
+#[tauri::command]
+#[specta::specta]
+pub fn mirror_status(app: tauri::AppHandle) -> crate::mirror::MirrorChanged {
+    use tauri::Manager;
+    app.try_state::<std::sync::Arc<crate::mirror::Mirror>>()
+        .map(|m| m.status())
+        .unwrap_or_default()
+}
+
+/// Mirrors with the base platform now.
+#[tauri::command]
+#[specta::specta]
+pub async fn mirror_run_now(app: tauri::AppHandle) -> AppResult<()> {
+    crate::mirror::run_once(&app)
+        .await
+        .map_err(|e| AppError::new(ErrorCode::Network, e))
+}

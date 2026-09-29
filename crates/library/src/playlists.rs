@@ -775,6 +775,44 @@ pub fn set_remote_id(
     Ok(())
 }
 
+/// Forgets the link of `playlist` to `service` (the remote one is gone).
+pub fn clear_remote_id(conn: &Connection, playlist: &str, service: RemoteService) -> Result<()> {
+    let sql = format!(
+        "UPDATE playlists SET {} = NULL WHERE id = ?1",
+        service.column()
+    );
+    conn.prepare_cached(&sql)?.execute([playlist])?;
+    Ok(())
+}
+
+/// Replaces the items of `playlist` with `tracks`, in that order. Tracks
+/// that were already there keep their "added" date.
+pub fn set_items(conn: &mut Connection, playlist: &str, tracks: &[Track]) -> Result<()> {
+    upsert_tracks(conn, tracks)?;
+    let tx = conn.transaction()?;
+    items_editable(&tx, playlist)?;
+    let added: std::collections::HashMap<String, i64> = tx
+        .prepare_cached("SELECT track_id, min(added_at) FROM playlist_items WHERE playlist_id = ?1 GROUP BY track_id")?
+        .query_map([playlist], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    tx.prepare_cached("DELETE FROM playlist_items WHERE playlist_id = ?1")?
+        .execute([playlist])?;
+    let now = unix_now();
+    {
+        let mut insert = tx.prepare_cached(
+            "INSERT INTO playlist_items (playlist_id, track_id, position, added_at)
+             VALUES (?1, ?2, ?3, ?4)",
+        )?;
+        for (i, t) in tracks.iter().enumerate() {
+            let at = added.get(&t.video_id).copied().unwrap_or(now);
+            insert.execute((playlist, &t.video_id, (i as f64 + 1.0) * 1024.0, at))?;
+        }
+    }
+    touch(&tx, playlist)?;
+    tx.commit()?;
+    Ok(())
+}
+
 /// Track ids already in a playlist.
 pub fn track_ids(conn: &Connection, playlist: &str) -> Result<std::collections::HashSet<String>> {
     Ok(conn

@@ -83,3 +83,8 @@ export async function fetchPalette(url: string): Promise<Palette | null> {
     return null;
   }
 }
+
+/** Muted video of the video mode, proxied by Rust in byte ranges. */
+export function videoUrl(videoId: string, maxHeight: number): string {
+  return `${BASE}video/${encodeURIComponent(videoId)}?h=${maxHeight}`;
+}

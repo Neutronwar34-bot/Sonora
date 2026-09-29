@@ -8,6 +8,7 @@ pub mod lyrics;
 pub mod media;
 pub mod metadata;
 pub mod scrobble;
+pub mod share;
 pub mod sponsorblock;
 
 /// Errors produced by this crate.

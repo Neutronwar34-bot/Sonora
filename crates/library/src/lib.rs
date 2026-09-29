@@ -3,6 +3,7 @@
 
 pub mod api_cache;
 pub mod app_state;
+pub mod backup;
 pub mod collection;
 mod db;
 pub mod downloads;
@@ -10,6 +11,7 @@ pub mod likes;
 pub mod local;
 pub mod lyrics;
 mod migrations;
+pub mod mirror_store;
 pub mod mixes;
 pub mod playlists;
 pub mod query;

@@ -5,7 +5,7 @@ import { Dynamic } from "solid-js/web";
 import { ShelfCards } from "../components/Cards";
 import SearchBox from "../components/SearchBox";
 import TrackList from "../components/TrackList";
-import { playTracks } from "../hooks/trackActions";
+import { playWithRadio } from "../hooks/trackActions";
 import { type MessageKey, t } from "../i18n";
 import { artistNames } from "../lib/format";
 import { FILTERS, type FilterTab, loadMore, runSearch, search, tracksOf } from "../stores/search";
@@ -110,7 +110,7 @@ export default function SearchView() {
                       <button
                         type="button"
                         data-ui="top-track"
-                        onClick={() => void playTracks(context(), [tr()], 0)}
+                        onClick={() => void playWithRadio(tr())}
                       >
                         <Dynamic
                           component={slot("CoverArt")}
@@ -136,6 +136,10 @@ export default function SearchView() {
                 tracks={tracks()}
                 context={context()}
                 label={t("search.results")}
+                onPlayIndex={(i) => {
+                  const tr = tracks()[i];
+                  if (tr) void playWithRadio(tr);
+                }}
                 onEndReached={() => void loadMore()}
               />
             </Show>

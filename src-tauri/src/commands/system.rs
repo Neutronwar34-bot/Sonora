@@ -247,3 +247,102 @@ pub async fn save_png(
     std::fs::write(&path, bytes).map_err(|e| AppError::internal(e.to_string()))?;
     Ok(Some(path.to_string_lossy().into_owned()))
 }
+
+/// Writes a backup ZIP (library, settings, playlists, history and custom
+/// covers; never caches, music files or secrets) where the user chooses.
+/// `None` if cancelled.
+#[tauri::command]
+#[specta::specta]
+pub async fn backup_create(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> AppResult<Option<sonora_library::backup::Manifest>> {
+    let db = state.db().await?;
+    let day = time_stamp();
+    let dialog = app.clone();
+    let target = tauri::async_runtime::spawn_blocking(move || {
+        dialog
+            .dialog()
+            .file()
+            .set_file_name(format!("Sonora-copia-{day}.zip"))
+            .add_filter("ZIP", &["zip"])
+            .blocking_save_file()
+            .and_then(|p| p.into_path().ok())
+    })
+    .await
+    .map_err(|e| AppError::internal(e.to_string()))?;
+    let Some(out) = target else {
+        return Ok(None);
+    };
+    let covers = state.covers_dir.clone();
+    let version = app.package_info().version.to_string();
+    let manifest = db
+        .write(move |c| {
+            sonora_library::backup::create(
+                c,
+                covers.as_deref(),
+                &out,
+                &version,
+                sonora_common::cache::unix_now(),
+            )
+        })
+        .await?;
+    Ok(Some(manifest))
+}
+
+/// Checks a backup the user picks and stages it for the next start (the app
+/// then restarts). `None` if cancelled.
+#[tauri::command]
+#[specta::specta]
+pub async fn backup_restore(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> AppResult<Option<sonora_library::backup::Manifest>> {
+    let db = state.db().await?;
+    let dialog = app.clone();
+    let picked = tauri::async_runtime::spawn_blocking(move || {
+        dialog
+            .dialog()
+            .file()
+            .add_filter("ZIP", &["zip"])
+            .blocking_pick_file()
+            .and_then(|p| p.into_path().ok())
+    })
+    .await
+    .map_err(|e| AppError::internal(e.to_string()))?;
+    let Some(zip) = picked else {
+        return Ok(None);
+    };
+    let db_path = db.path().to_owned();
+    let covers = state.covers_dir.clone();
+    let manifest = tauri::async_runtime::spawn_blocking(move || {
+        sonora_library::backup::stage_restore(&zip, &db_path, covers.as_deref())
+    })
+    .await
+    .map_err(|e| AppError::internal(e.to_string()))?
+    .map_err(|e| AppError::new(ErrorCode::InvalidInput, e.to_string()))?;
+    Ok(Some(manifest))
+}
+
+/// Restarts the app (after staging a restore).
+#[tauri::command]
+#[specta::specta]
+pub fn app_restart(app: AppHandle) {
+    app.restart();
+}
+
+/// "YYYY-MM-DD" in UTC, for file names.
+fn time_stamp() -> String {
+    let days = sonora_common::cache::unix_now().div_euclid(86_400);
+    // Civil date from days since 1970-01-01 (Howard Hinnant's algorithm).
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    format!("{y:04}-{m:02}-{d:02}")
+}

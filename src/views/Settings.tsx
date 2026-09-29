@@ -5,12 +5,16 @@ import { Dynamic } from "solid-js/web";
 import { DEFAULT_SHORTCUTS, type ShortcutAction } from "../hooks/shortcuts";
 import { type LanguagePref, locale, type MessageKey, t } from "../i18n";
 import {
+  type BasePlatform,
   type DiscordState,
   type DownloadFormat,
+  events,
   ipc,
+  type MirrorChanged,
   type Settings,
   type SettingsPatch,
   type StreamFormat,
+  type UpdateInfo,
 } from "../ipc";
 import { onLibraryChanged } from "../stores/library";
 import { settings, updateSettings } from "../stores/settings";
@@ -293,6 +297,14 @@ function Playback(p: { s: Settings }) {
             { value: "aac", label: t("settings.streamFormat.aac") },
           ]}
           onChange={(stream_format) => patch("playback", { stream_format })}
+        />
+      </Row>
+      <Row label={t("settings.videoHeight")} hint={t("settings.videoHeightHint")}>
+        <Select<string>
+          label={t("settings.videoHeight")}
+          value={String(p.s.playback.video_max_height ?? 720)}
+          options={["360", "480", "720", "1080"].map((h) => ({ value: h, label: `${h}p` }))}
+          onChange={(h) => patch("playback", { video_max_height: Number(h) })}
         />
       </Row>
       <Row label={t("settings.outputDevice")}>
@@ -621,6 +633,153 @@ function Shortcuts(p: { s: Settings }) {
   );
 }
 
+function Backup() {
+  const [busy, setBusy] = createSignal(false);
+  const [confirming, setConfirming] = createSignal(false);
+  const create = async () => {
+    setBusy(true);
+    try {
+      const m = await ipc.backupCreate();
+      if (m)
+        showToast(t("backup.created", { tracks: m.tracks, playlists: m.playlists }), "success");
+    } catch {
+      showToast(t("backup.failed"), "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const restore = async () => {
+    setConfirming(false);
+    setBusy(true);
+    try {
+      const m = await ipc.backupRestore();
+      if (m) {
+        showToast(t("backup.restoring", { tracks: m.tracks }), "success");
+        // The staged database replaces the live one while starting again.
+        setTimeout(() => void ipc.appRestart(), 1200);
+      }
+    } catch (e) {
+      const detail = (e as { message?: string })?.message;
+      showToast(detail ? `${t("backup.invalid")} (${detail})` : t("backup.invalid"), "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <Row label={t("backup.title")} hint={t("backup.hint")}>
+        <div data-ui="account-form">
+          <Dynamic component={slot("Button")} disabled={busy()} onClick={() => void create()}>
+            {t("backup.create")}
+          </Dynamic>
+          <Dynamic
+            component={slot("Button")}
+            variant="ghost"
+            disabled={busy()}
+            onClick={() => setConfirming(true)}
+          >
+            {t("backup.restore")}
+          </Dynamic>
+        </div>
+      </Row>
+      <Dynamic
+        component={slot("Dialog")}
+        open={confirming()}
+        title={t("backup.restore")}
+        onClose={() => setConfirming(false)}
+      >
+        <p>{t("backup.confirm")}</p>
+        <div data-ui="dialog-actions">
+          <Dynamic component={slot("Button")} variant="ghost" onClick={() => setConfirming(false)}>
+            {t("common.cancel")}
+          </Dynamic>
+          <Dynamic component={slot("Button")} variant="danger" onClick={() => void restore()}>
+            {t("backup.chooseFile")}
+          </Dynamic>
+        </div>
+      </Dynamic>
+    </>
+  );
+}
+
+function Updates() {
+  const [url, setUrl] = createSignal("");
+  const [busy, setBusy] = createSignal(false);
+  const [found, setFound] = createSignal<UpdateInfo | null>(null);
+  onMount(() => {
+    void ipc
+      .appFlagGet("update_url")
+      .then((v) => setUrl(v ?? ""))
+      .catch(() => undefined);
+  });
+  const check = async () => {
+    const address = url().trim();
+    setBusy(true);
+    setFound(null);
+    try {
+      await ipc.appFlagSet("update_url", address);
+      const info = await ipc.updateCheck(address);
+      if (info) setFound(info);
+      else showToast(t("update.upToDate"), "success");
+    } catch (e) {
+      const detail = (e as { message?: string })?.message;
+      showToast(detail ? `${t("update.failed")} (${detail})` : t("update.failed"), "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const install = async () => {
+    setBusy(true);
+    try {
+      showToast(t("update.installing"), "info");
+      await ipc.updateInstall(url().trim());
+    } catch {
+      showToast(t("update.failed"), "error");
+      setBusy(false);
+    }
+  };
+  return (
+    <Row label={t("update.title")} hint={t("update.hint")}>
+      <div data-ui="account-form">
+        <input
+          data-ui="input"
+          type="url"
+          spellcheck={false}
+          autocomplete="off"
+          aria-label={t("update.url")}
+          placeholder="https://github.com/<usuario>/sonora/releases/latest/download/latest.json"
+          value={url()}
+          onInput={(e) => setUrl(e.currentTarget.value)}
+        />
+        <Dynamic
+          component={slot("Button")}
+          disabled={busy() || !url().trim().startsWith("https://")}
+          onClick={() => void check()}
+        >
+          {t("update.check")}
+        </Dynamic>
+        <Show when={found()}>
+          {(f) => (
+            <>
+              <p data-ui="setting-hint" role="status">
+                {t("update.available", { version: f().version })}
+              </p>
+              <Dynamic
+                component={slot("Button")}
+                variant="primary"
+                disabled={busy()}
+                onClick={() => void install()}
+              >
+                {t("update.install")}
+              </Dynamic>
+            </>
+          )}
+        </Show>
+      </div>
+    </Row>
+  );
+}
+
 function Advanced() {
   const [diag, { refetch }] = createResource(() => ipc.diagnostics().catch(() => null));
   const [updating, setUpdating] = createSignal(false);
@@ -651,6 +810,8 @@ function Advanced() {
           {t(ytdlp()?.installed ? "settings.update" : "settings.install")}
         </Dynamic>
       </Row>
+      <Backup />
+      <Updates />
       <Row label={t("settings.diagnostics")} hint={`Sonora ${diag()?.version ?? ""}`}>
         <Dynamic component={slot("Button")} variant="ghost" onClick={() => void refetch()}>
           {t("settings.refresh")}
@@ -900,36 +1061,55 @@ function Spotify(p: { s: Settings }) {
       when={p.s.accounts.spotify_user}
       fallback={
         <div data-ui="account-form">
-          <ol data-ui="setting-hint">
-            <li>{t("spotify.step1")}</li>
-            <li>{t("spotify.step2", { uri: "http://127.0.0.1:43210/callback" })}</li>
-            <li>{t("spotify.step3")}</li>
-          </ol>
-          <p data-ui="setting-hint">{t("spotify.premium")}</p>
-          <input
-            data-ui="input"
-            type="text"
-            spellcheck={false}
-            autocomplete="off"
-            aria-label={t("spotify.clientId")}
-            placeholder={t("spotify.clientId")}
-            value={clientId()}
-            onInput={(e) => setClientId(e.currentTarget.value)}
-          />
+          <p data-ui="setting-hint">{t("spotify.webHint")}</p>
           <Dynamic
             component={slot("Button")}
             variant="primary"
-            disabled={busy() || !clientId().trim()}
-            onClick={() => void connect()}
+            disabled={busy()}
+            onClick={() =>
+              void run(async () => {
+                const name = await ipc.spotifyWebSignIn();
+                showToast(t("accounts.connectedAs", { user: name }), "success");
+              })
+            }
           >
-            {busy() ? t("spotify.waiting") : t("accounts.connect")}
+            {busy() ? t("spotify.webWaiting") : t("spotify.webConnect")}
           </Dynamic>
+          <details data-ui="setting-details">
+            <summary>{t("spotify.apiAlternative")}</summary>
+            <ol data-ui="setting-hint">
+              <li>{t("spotify.step1")}</li>
+              <li>{t("spotify.step2", { uri: "http://127.0.0.1:43210/callback" })}</li>
+              <li>{t("spotify.step3")}</li>
+            </ol>
+            <p data-ui="setting-hint">{t("spotify.premium")}</p>
+            <input
+              data-ui="input"
+              type="text"
+              spellcheck={false}
+              autocomplete="off"
+              aria-label={t("spotify.clientId")}
+              placeholder={t("spotify.clientId")}
+              value={clientId()}
+              onInput={(e) => setClientId(e.currentTarget.value)}
+            />
+            <Dynamic
+              component={slot("Button")}
+              disabled={busy() || !clientId().trim()}
+              onClick={() => void connect()}
+            >
+              {busy() ? t("spotify.waiting") : t("accounts.connect")}
+            </Dynamic>
+          </details>
         </div>
       }
     >
       {(user) => (
         <div data-ui="account-form">
-          <p data-ui="setting-hint">{t("accounts.connectedAs", { user: user() })}</p>
+          <p data-ui="setting-hint">
+            {t("accounts.connectedAs", { user: user() })}
+            {p.s.accounts.spotify_web ? ` · ${t("spotify.viaWeb")}` : ""}
+          </p>
           <Dynamic
             component={slot("Button")}
             variant="ghost"
@@ -1267,6 +1447,99 @@ function AcoustId(p: { s: Settings }) {
   );
 }
 
+function BasePlatformRow(p: { s: Settings }) {
+  const [status, setStatus] = createSignal<MirrorChanged | null>(null);
+  onMount(() => {
+    void ipc
+      .mirrorStatus()
+      .then(setStatus)
+      .catch(() => undefined);
+    let unlisten: (() => void) | undefined;
+    void events.mirrorChanged
+      .listen((e) => setStatus(e.payload))
+      .then((u) => {
+        unlisten = u;
+      })
+      // Outside Tauri (tests) there is no event bus.
+      .catch(() => undefined);
+    onCleanup(() => unlisten?.());
+  });
+  const base = () => p.s.accounts.base_platform ?? "sonora";
+  const needsSpotify = () => base() === "spotify" && !p.s.accounts.spotify_user;
+  const needsYtm = () => base() === "ytm" && !p.s.accounts.ytm_user;
+  const runNow = async () => {
+    try {
+      await ipc.mirrorRunNow();
+    } catch {
+      showToast(t("mirror.failed"), "error");
+    }
+  };
+  const when = (s: number) => new Date(s * 1000).toLocaleTimeString();
+  return (
+    <Row label={t("mirror.base")} hint={t("mirror.baseHint")}>
+      <div data-ui="account-form">
+        <Select<BasePlatform>
+          label={t("mirror.base")}
+          value={base()}
+          options={[
+            { value: "sonora", label: t("mirror.base.sonora") },
+            { value: "spotify", label: "Spotify" },
+            { value: "ytm", label: "YouTube Music" },
+          ]}
+          onChange={(base_platform) => patch("accounts", { base_platform })}
+        />
+        <Show when={needsSpotify()}>
+          <p data-ui="setting-hint" role="alert">
+            {t("mirror.connectSpotify")}
+          </p>
+        </Show>
+        <Show when={needsYtm()}>
+          <p data-ui="setting-hint" role="alert">
+            {t("mirror.connectYtm")}
+          </p>
+        </Show>
+        <Show when={base() === "spotify" && p.s.accounts.spotify_user}>
+          <p data-ui="setting-hint" role="status">
+            <Show
+              when={status()?.running}
+              fallback={
+                <Show when={status()?.last_run} fallback={t("mirror.never")}>
+                  {(at) =>
+                    t("mirror.last", {
+                      time: when(at()),
+                      pushed: status()?.pushed ?? 0,
+                      pulled: status()?.pulled ?? 0,
+                    })
+                  }
+                </Show>
+              }
+            >
+              {t("mirror.running")}
+            </Show>
+            <Show when={(status()?.unmatched ?? 0) > 0}>
+              {` · ${t("mirror.unmatched", { n: status()?.unmatched ?? 0 })}`}
+            </Show>
+          </p>
+          <Show when={status()?.error}>
+            {(e) => (
+              <p data-ui="setting-hint" role="alert">
+                {t("mirror.error", { error: e() })}
+              </p>
+            )}
+          </Show>
+          <Dynamic
+            component={slot("Button")}
+            disabled={status()?.running ?? false}
+            onClick={() => void runNow()}
+          >
+            {t("mirror.runNow")}
+          </Dynamic>
+        </Show>
+      </div>
+    </Row>
+  );
+}
+
 function Accounts(p: { s: Settings }) {
   const [status, { refetch }] = createResource(() => ipc.scrobbleStatus().catch(() => null));
   const refresh = () => void refetch();
@@ -1279,6 +1552,7 @@ function Accounts(p: { s: Settings }) {
           onChange={(scrobbling) => patch("accounts", { scrobbling })}
         />
       </Row>
+      <BasePlatformRow s={p.s} />
       <Row label="YouTube Music" hint={t("ytm.recommendation")}>
         <YouTubeMusic s={p.s} />
       </Row>

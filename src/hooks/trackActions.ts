@@ -1,4 +1,6 @@
 // Headless track actions shared by every view and theme (play, queue, menus).
+
+import { openShare } from "../components/ShareDialog";
 import { t } from "../i18n";
 import { ipc, type PlayContext, type Track, type WatchSeed } from "../ipc";
 import { downloadTracks, isDownloaded, removeDownloads } from "../stores/downloads";
@@ -48,6 +50,33 @@ export async function startRadio(seed: WatchSeed, name: string) {
     await playTracks({ kind: "radio", seed: t("radio.of", { name }) }, radio.tracks, 0);
   } catch (e) {
     showToast(t("errors.radioFailed"), "error");
+    console.error(e);
+  }
+}
+
+/** Longest wait for the radio before playing the song on its own. */
+const RADIO_WAIT_MS = 1500;
+
+/**
+ * A searched song, then its radio (like YouTube Music and Spotify): the
+ * rest of the search results are other versions or unrelated songs. If the
+ * radio is slow the song starts alone and autoplay continues after it.
+ */
+export async function playWithRadio(track: Track) {
+  const seed = { video_id: track.video_id, playlist_id: null, params: null };
+  const radio = ipc.ytmWatchPlaylist(seed, true).catch(() => null);
+  const timeout = new Promise<null>((r) => setTimeout(() => r(null), RADIO_WAIT_MS));
+  const found = await Promise.race([radio, timeout]);
+  const rest = (found?.tracks ?? []).filter((x) => x.video_id !== track.video_id);
+  try {
+    await ipc.playerSetShuffle(false);
+    await playTracks(
+      { kind: "radio", seed: t("radio.of", { name: track.title }) },
+      [track, ...rest],
+      0,
+    );
+  } catch (e) {
+    showToast(t("errors.playFailed"), "error");
     console.error(e);
   }
 }
@@ -181,6 +210,12 @@ export function openTrackMenu(e: MouseEvent, tracks: Track[], ctx: MenuContext) 
       label: t("menu.goToAlbum"),
       disabled: !single || !first.album?.id,
       run: () => first.album?.id && ctx.navigate(`/album/${first.album.id}`),
+    },
+    {
+      id: "share",
+      label: t("menu.share"),
+      disabled: !single || first.kind === "local",
+      run: () => openShare(first),
     },
     {
       id: "copy-link",

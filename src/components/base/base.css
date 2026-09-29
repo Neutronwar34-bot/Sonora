@@ -2401,3 +2401,78 @@ a[data-ui="stats-rank-name"]:hover {
   font-variant-numeric: tabular-nums;
   text-align: center;
 }
+
+/* --- Video mode ----------------------------------------------------------- */
+
+[data-ui="now-playing-cover"] {
+  position: relative;
+}
+
+[data-ui="now-playing-cover"] [data-ui="video"] {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: var(--radius-md);
+  background: #000;
+  box-shadow: 0 16px 48px rgb(0 0 0 / 0.45);
+  object-fit: contain;
+}
+
+[data-ui="video-toggle"] {
+  margin-top: calc(var(--space-unit) * 2);
+  padding: var(--space-unit) calc(var(--space-unit) * 3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+  color: var(--fg);
+  font: inherit;
+  cursor: pointer;
+}
+
+[data-ui="video-toggle"][aria-pressed="true"] {
+  border-color: var(--accent);
+}
+
+[data-ui="video-note"] {
+  margin: var(--space-unit) 0 0;
+  color: var(--fg-muted);
+  font-size: 0.875rem;
+}
+
+[data-ui="setting-details"] summary {
+  color: var(--fg-muted);
+  cursor: pointer;
+}
+
+[data-ui="setting-details"][open] summary {
+  margin-bottom: calc(var(--space-unit) * 2);
+}
+
+/* --- Share ---------------------------------------------------------------- */
+
+[data-ui="share-links"] {
+  margin: 0 0 calc(var(--space-unit) * 3);
+  padding: 0;
+  list-style: none;
+}
+
+[data-ui="share-links"] li {
+  display: grid;
+  grid-template-columns: 8.5rem minmax(0, 1fr) auto;
+  align-items: center;
+  gap: calc(var(--space-unit) * 2);
+  padding: calc(var(--space-unit) * 2) 0;
+  border-bottom: 1px solid var(--border);
+}
+
+[data-ui="share-platform"] {
+  font-weight: 600;
+}
+
+[data-ui="share-url"] {
+  overflow: hidden;
+  color: var(--fg-muted);
+  font-size: 0.875rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

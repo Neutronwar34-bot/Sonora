@@ -10,6 +10,7 @@ pub mod ipc;
 mod local_files;
 mod lyrics;
 mod media;
+mod mirror;
 pub mod perf;
 mod player;
 mod playlist_files;
@@ -18,8 +19,10 @@ mod scrobble;
 mod secrets;
 mod shortcuts;
 mod spotify_account;
+mod spotify_web;
 mod state;
 mod sync_jobs;
+mod video;
 mod youtube_account;
 mod ytm_account;
 
@@ -62,6 +65,12 @@ fn open_database(handle: tauri::AppHandle, path: Option<std::path::PathBuf>) {
             return;
         };
         let started = std::time::Instant::now();
+        // A restore staged from Settings replaces the database before it opens.
+        match sonora_library::backup::apply_pending(&path) {
+            Ok(true) => tracing::info!("restored the database from a backup"),
+            Ok(false) => {}
+            Err(e) => tracing::error!("could not apply the staged restore: {e}"),
+        }
         let opened = sonora_library::Database::open(&path)
             .and_then(|db| db.read(sonora_library::settings::load).map(|s| (db, s)));
         match opened {
@@ -123,11 +132,19 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(AppState::new(init.as_ref().map(|(paths, _)| paths)))
         .register_asynchronous_uri_scheme_protocol("sonora", |ctx, request, responder| {
             let state = ctx.app_handle().state::<AppState>();
             let (images, covers) = (state.images.clone(), state.covers_dir.clone());
+            let resolver = state.resolver.clone();
             tauri::async_runtime::spawn(async move {
+                // Video mode: byte ranges of the muted video (see video.rs).
+                if let Some(id) = request.uri().path().strip_prefix("/video/") {
+                    let id = id.to_owned();
+                    responder.respond(video::handle(resolver, &id, &request).await);
+                    return;
+                }
                 responder.respond(protocols::handle(images, covers, request).await);
             });
         })
@@ -160,6 +177,7 @@ pub fn run() {
             media::start(app.handle());
             discord::start(app.handle());
             enrich::start(app.handle());
+            mirror::start(app.handle());
             discovery::start(app.handle().clone());
             ytm_account::start(app.handle().clone());
             sync_jobs::start_background(app.handle().clone());

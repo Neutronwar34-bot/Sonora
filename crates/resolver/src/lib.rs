@@ -17,7 +17,7 @@ use sonora_common::stream::{ResolveRoute, ResolvedStream, StreamStore};
 use tokio::sync::Semaphore;
 
 use crate::health::{Clock, Health, RouteStats, SystemClock};
-use crate::innertube::{PlayerClient, PlayerFailure, parse_player};
+use crate::innertube::{PlayerClient, PlayerFailure, VideoStream, parse_player, parse_video};
 use crate::ytdlp::YtDlp;
 
 /// A cached URL is reused only if it stays valid for at least this long.
@@ -68,6 +68,8 @@ pub struct Resolver {
     /// Visitor id per Innertube host.
     visitors: tokio::sync::Mutex<HashMap<String, String>>,
     memory: Mutex<HashMap<(String, &'static str), ResolvedStream>>,
+    /// Video-only streams by (video id, max height), memory only.
+    videos: Mutex<HashMap<(String, u32), VideoStream>>,
     store: Option<Arc<dyn StreamStore>>,
     health: Mutex<Health>,
     clock: Arc<dyn Clock>,
@@ -98,6 +100,7 @@ impl Resolver {
             locale: RwLock::new(("es".into(), "US".into())),
             visitors: tokio::sync::Mutex::default(),
             memory: Mutex::default(),
+            videos: Mutex::default(),
             store,
             health: Mutex::default(),
             clock: Arc::new(SystemClock::default()),
@@ -303,6 +306,52 @@ impl Resolver {
                 }
                 Err(e)
             }
+        }
+    }
+
+    /// Resolves a video-only stream (video mode) no taller than `max_height`.
+    /// Innertube only: the audio keeps playing from the engine meanwhile.
+    pub async fn resolve_video(&self, video_id: &str, max_height: u32) -> Result<VideoStream> {
+        let key = (video_id.to_owned(), max_height);
+        let now = unix_now();
+        if let Ok(v) = self.videos.lock()
+            && let Some(s) = v.get(&key)
+            && s.expires_at - now > MIN_REMAINING_S
+        {
+            return Ok(s.clone());
+        }
+        let mut last = String::from("no client");
+        for client in &self.clients {
+            let json = match self.player(client, video_id).await {
+                Ok(json) => json,
+                Err(e) if e.is_connect() || e.is_timeout() => {
+                    return Err(ResolveError::Network(e.to_string()));
+                }
+                Err(e) => {
+                    last = e.to_string();
+                    continue;
+                }
+            };
+            match parse_video(&json, max_height, client, now) {
+                Ok(stream) => {
+                    if let Ok(mut v) = self.videos.lock() {
+                        v.insert(key, stream.clone());
+                    }
+                    return Ok(stream);
+                }
+                Err(PlayerFailure::Video(reason)) => return Err(ResolveError::Unplayable(reason)),
+                Err(PlayerFailure::Client(reason) | PlayerFailure::Ambiguous(reason)) => {
+                    last = reason;
+                }
+            }
+        }
+        Err(ResolveError::NoRoute(format!("video: {last}")))
+    }
+
+    /// Forgets a video stream (after a 403).
+    pub fn invalidate_video(&self, video_id: &str) {
+        if let Ok(mut v) = self.videos.lock() {
+            v.retain(|(id, _), _| id != video_id);
         }
     }
 

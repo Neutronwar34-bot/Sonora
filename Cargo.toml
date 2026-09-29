@@ -44,10 +44,16 @@ opt-level = 3
 panic = "abort"
 strip = true
 
+# Debug builds grew to 130 GB of PDBs and incremental caches on an HDD:
+# keep line tables only for our crates and no debug info for dependencies.
+[profile.dev]
+debug = "line-tables-only"
+
 # Dependencies (decoders, resampler) optimized even in dev: debug builds of
 # the audio path can't keep up in real time and playback stutters.
 [profile.dev.package."*"]
 opt-level = 3
+debug = false
 
 [profile.dev.package.sonora-audio]
 opt-level = 3

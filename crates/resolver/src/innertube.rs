@@ -183,9 +183,122 @@ pub fn parse_player(
     })
 }
 
+/// A video-only stream for the video mode (docs/specs/ui-shell-and-views.md).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VideoStream {
+    pub url: String,
+    pub headers: Vec<(String, String)>,
+    pub mime: String,
+    pub width: u32,
+    pub height: u32,
+    pub content_length: Option<u64>,
+    /// Unix seconds after which the URL stops working.
+    pub expires_at: i64,
+}
+
+/// Picks the best video-only format no taller than `max_height`: H.264 in
+/// MP4 first (every WebView plays it), then VP9 in WebM.
+pub fn parse_video(
+    json: &Value,
+    max_height: u32,
+    client: &PlayerClient,
+    now: i64,
+) -> Result<VideoStream, PlayerFailure> {
+    let status = json
+        .pointer("/playabilityStatus/status")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    match status {
+        "OK" => {}
+        "ERROR" => return Err(PlayerFailure::Video(status.to_owned())),
+        _ => return Err(PlayerFailure::Client(status.to_owned())),
+    }
+    let formats = json
+        .pointer("/streamingData/adaptiveFormats")
+        .and_then(Value::as_array)
+        .ok_or_else(|| PlayerFailure::Client("no adaptiveFormats".into()))?;
+    let height = |f: &Value| f.get("height").and_then(Value::as_u64).unwrap_or(0) as u32;
+    let mime = |f: &Value| {
+        f.get("mimeType")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_owned()
+    };
+    let rank = |f: &Value| {
+        let m = mime(f);
+        let codec = if m.starts_with("video/mp4") && m.contains("avc1") {
+            2
+        } else if m.starts_with("video/webm") && m.contains("vp9") {
+            1
+        } else {
+            0
+        };
+        (height(f), codec)
+    };
+    let chosen = formats
+        .iter()
+        .filter(|f| f.get("url").is_some() && rank(f).1 > 0)
+        .filter(|f| (1..=max_height).contains(&height(f)))
+        .max_by_key(|f| rank(f))
+        .ok_or_else(|| PlayerFailure::Client("no playable video format".into()))?;
+    let url = chosen
+        .get("url")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
+    Ok(VideoStream {
+        expires_at: url_expiry(&url).unwrap_or(now + 6 * 3600),
+        url,
+        headers: vec![("User-Agent".into(), client.user_agent.clone())],
+        mime: mime(chosen)
+            .split(';')
+            .next()
+            .unwrap_or("video/mp4")
+            .to_owned(),
+        width: chosen.get("width").and_then(Value::as_u64).unwrap_or(0) as u32,
+        height: height(chosen),
+        content_length: chosen
+            .get("contentLength")
+            .and_then(Value::as_str)
+            .and_then(|s| s.parse().ok()),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn client() -> PlayerClient {
+        serde_json::from_value(json!({
+            "name": "t", "host": "www.youtube.com", "clientName": "IOS",
+            "clientNameId": 5, "clientVersion": "1", "userAgent": "UA"
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn video_prefers_h264_at_the_highest_allowed_height() {
+        let body = json!({
+            "playabilityStatus": {"status": "OK"},
+            "streamingData": {"adaptiveFormats": [
+                {"itag": 140, "mimeType": "audio/mp4; codecs=\"mp4a.40.2\"", "url": "https://a"},
+                {"itag": 134, "mimeType": "video/mp4; codecs=\"avc1.4d401e\"", "height": 360, "width": 640, "url": "https://v360?expire=1790000000"},
+                {"itag": 136, "mimeType": "video/mp4; codecs=\"avc1.4d401f\"", "height": 720, "width": 1280, "url": "https://v720?expire=1790000000", "contentLength": "5000"},
+                {"itag": 247, "mimeType": "video/webm; codecs=\"vp9\"", "height": 720, "url": "https://w720"},
+                {"itag": 137, "mimeType": "video/mp4; codecs=\"avc1.640028\"", "height": 1080, "url": "https://v1080"},
+                {"itag": 398, "mimeType": "video/mp4; codecs=\"av01.0.05M.08\"", "height": 720, "url": "https://av1"}
+            ]}
+        });
+        let v = parse_video(&body, 720, &client(), 0).unwrap();
+        assert_eq!(v.url, "https://v720?expire=1790000000");
+        assert_eq!((v.width, v.height), (1280, 720));
+        assert_eq!(v.mime, "video/mp4");
+        assert_eq!(v.content_length, Some(5000));
+        assert_eq!(v.expires_at, 1_790_000_000);
+        let low = parse_video(&body, 480, &client(), 0).unwrap();
+        assert_eq!(low.height, 360);
+        assert!(parse_video(&body, 100, &client(), 0).is_err());
+    }
 
     #[test]
     fn expiry_from_url() {

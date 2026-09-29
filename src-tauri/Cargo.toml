@@ -25,6 +25,9 @@ specta-typescript.workspace = true
 tauri-specta.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
+url = "2"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+sha2 = "0.10"
 sys-locale = "0.3"
 sysinfo = { version = "0.39", default-features = false, features = ["system"] }
 tracing.workspace = true
@@ -47,6 +50,7 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-global-shortcut = "2"
+tauri-plugin-updater = "2"
 
 [dev-dependencies]
 tempfile.workspace = true

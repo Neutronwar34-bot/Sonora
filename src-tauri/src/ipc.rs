@@ -7,10 +7,11 @@ use tauri_specta::{Builder, collect_commands, collect_events};
 
 use crate::commands::{
     app, catalog, discovery, downloads, library, lyrics, player, scrobble, settings, sync, system,
-    tools,
+    tools, update,
 };
 use crate::enrich::EnrichChanged;
 use crate::events::{DownloadsChanged, DownloadsProgress, LibraryChanged, SettingsChanged};
+use crate::mirror::MirrorChanged;
 use crate::player::{PlayerStateChanged, QueueChanged, SegmentSkipped};
 use crate::sync_jobs::SyncJobChanged;
 
@@ -25,6 +26,8 @@ pub fn builder() -> Builder<tauri::Wry> {
             settings::settings_set,
             catalog::ytm_search,
             catalog::ytm_suggestions,
+            catalog::video_source,
+            catalog::share_links,
             catalog::ytm_artist,
             catalog::ytm_artist_albums,
             catalog::ytm_album,
@@ -64,6 +67,11 @@ pub fn builder() -> Builder<tauri::Wry> {
             library::lib_recent_plays,
             library::stats_summary,
             system::save_png,
+            system::backup_create,
+            system::backup_restore,
+            system::app_restart,
+            update::update_check,
+            update::update_install,
             library::lib_album_set_saved,
             library::lib_album_is_saved,
             library::lib_saved_albums,
@@ -112,6 +120,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             catalog::ytm_sign_in_window,
             catalog::ytm_sign_out,
             catalog::spotify_sign_in,
+            catalog::spotify_web_sign_in,
             catalog::spotify_sign_out,
             catalog::youtube_api_sign_in,
             catalog::youtube_api_sign_out,
@@ -157,7 +166,9 @@ pub fn builder() -> Builder<tauri::Wry> {
             sync::sync_search,
             sync::sync_resume,
             sync::sync_cancel,
-            sync::sync_save_report
+            sync::sync_save_report,
+            sync::mirror_status,
+            sync::mirror_run_now
         ])
         .events(collect_events![
             SettingsChanged,
@@ -168,7 +179,8 @@ pub fn builder() -> Builder<tauri::Wry> {
             DownloadsChanged,
             DownloadsProgress,
             SyncJobChanged,
-            EnrichChanged
+            EnrichChanged,
+            MirrorChanged
         ])
         // Millisecond timestamps and durations fit in f64 without precision loss (< 2^53).
         .dangerously_cast_bigints_to_number()

@@ -51,6 +51,10 @@ fn save_tokens(tokens: &Tokens) {
 }
 
 async fn save_user(app: &AppHandle, user: Option<String>) -> Result<(), String> {
+    save_account(app, user, false).await
+}
+
+async fn save_account(app: &AppHandle, user: Option<String>, web: bool) -> Result<(), String> {
     let state = app.state::<AppState>();
     let mut accounts = state
         .settings
@@ -59,6 +63,7 @@ async fn save_user(app: &AppHandle, user: Option<String>) -> Result<(), String> 
         .accounts
         .clone();
     accounts.spotify_user = user;
+    accounts.spotify_web = web;
     let patch = SettingsPatch {
         accounts: Some(accounts),
         ..SettingsPatch::default()
@@ -69,8 +74,20 @@ async fn save_user(app: &AppHandle, user: Option<String>) -> Result<(), String> 
         .map_err(|e| e.message)
 }
 
-/// A provider with the saved tokens, if connected.
+fn via_web(app: &AppHandle) -> bool {
+    app.state::<AppState>()
+        .settings
+        .lock()
+        .map(|s| s.accounts.spotify_web)
+        .unwrap_or(false)
+}
+
+/// A provider for the connected account: the web player session or the
+/// OAuth tokens of the user's app.
 pub fn provider(app: &AppHandle) -> Result<SpotifyProvider, String> {
+    if via_web(app) {
+        return Ok(web_provider(app));
+    }
     let tokens = saved_tokens().ok_or("Spotify is not connected")?;
     Ok(SpotifyProvider::new(
         reqwest::Client::new(),
@@ -78,6 +95,20 @@ pub fn provider(app: &AppHandle) -> Result<SpotifyProvider, String> {
         tokens,
         Arc::new(save_tokens),
     ))
+}
+
+fn web_provider(app: &AppHandle) -> SpotifyProvider {
+    SpotifyProvider::with_source(reqwest::Client::new(), crate::spotify_web::tokens(app))
+}
+
+/// Connects through the Spotify web player (free accounts included, no
+/// developer app). Returns the account name.
+pub async fn sign_in_web(app: &AppHandle) -> Result<String, String> {
+    crate::spotify_web::sign_in_window(app).await?;
+    let name = web_provider(app).account_name().await.map_err(explain)?;
+    save_account(app, Some(name.clone()), true).await?;
+    tracing::info!("Spotify connected through the web player");
+    Ok(name)
 }
 
 /// Human message for the errors a user can act on.
@@ -138,5 +169,8 @@ pub async fn sign_in(app: &AppHandle) -> Result<String, String> {
 
 pub async fn sign_out(app: &AppHandle) -> Result<(), String> {
     secrets::delete(secrets::SPOTIFY_TOKENS);
+    if via_web(app) {
+        crate::spotify_web::sign_out(app).await;
+    }
     save_user(app, None).await
 }

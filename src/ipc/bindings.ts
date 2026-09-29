@@ -25,6 +25,16 @@ export const commands = {
 	ytmSearch: (query: string, filter: "songs" | "videos" | "albums" | "artists" | "community_playlists" | "featured_playlists" | null, continuation: string | null) => typedError<SearchPage, AppError>(__TAURI_INVOKE("ytm_search", { query, filter, continuation })),
 	/**  Autocomplete for the search box. */
 	ytmSuggestions: (query: string) => typedError<Suggestions, AppError>(__TAURI_INVOKE("ytm_suggestions", { query })),
+	/**
+	 *  The video shown in video mode: the track itself when it is a video,
+	 *  otherwise the music video that best matches it on YouTube Music.
+	 */
+	videoSource: (track: Track) => typedError<string | null, AppError>(__TAURI_INVOKE("video_source", { track })),
+	/**
+	 *  Links to share a song on YouTube Music, Spotify and every other platform
+	 *  (song.link). Local files have none.
+	 */
+	shareLinks: (track: Track) => typedError<ShareLinks, AppError>(__TAURI_INVOKE("share_links", { track })),
 	/**  Artist page. */
 	ytmArtist: (id: string) => typedError<Artist, AppError>(__TAURI_INVOKE("ytm_artist", { id })),
 	/**  Full album or singles list behind an artist page link. */
@@ -92,6 +102,44 @@ export const commands = {
 	 *  `data` is the base64 of the PNG. Returns the path, or `None` if cancelled.
 	 */
 	savePng: (name: string, data: string) => typedError<string | null, AppError>(__TAURI_INVOKE("save_png", { name, data })),
+	/**
+	 *  Writes a backup ZIP (library, settings, playlists, history and custom
+	 *  covers; never caches, music files or secrets) where the user chooses.
+	 *  `None` if cancelled.
+	 */
+	backupCreate: () => typedError<{
+	app: string,
+	app_version: string,
+	/**  Unix seconds. */
+	created_at: number,
+	/**  Database migration version. */
+	schema_version: number,
+	tracks: number,
+	playlists: number,
+} | null, AppError>(__TAURI_INVOKE("backup_create")),
+	/**
+	 *  Checks a backup the user picks and stages it for the next start (the app
+	 *  then restarts). `None` if cancelled.
+	 */
+	backupRestore: () => typedError<{
+	app: string,
+	app_version: string,
+	/**  Unix seconds. */
+	created_at: number,
+	/**  Database migration version. */
+	schema_version: number,
+	tracks: number,
+	playlists: number,
+} | null, AppError>(__TAURI_INVOKE("backup_restore")),
+	/**  Restarts the app (after staging a restore). */
+	appRestart: () => __TAURI_INVOKE<void>("app_restart"),
+	/**  Looks for a newer version at `url` (a `latest.json`). */
+	updateCheck: (url: string) => typedError<{
+	version: string,
+	notes: string | null,
+} | null, AppError>(__TAURI_INVOKE("update_check", { url })),
+	/**  Downloads, verifies and installs the update at `url`, then restarts. */
+	updateInstall: (url: string) => typedError<null, AppError>(__TAURI_INVOKE("update_install", { url })),
 	/**  Saves or un-saves an album in the library. */
 	libAlbumSetSaved: (album: AlbumSummary, playlistId: string | null, saved: boolean) => typedError<null, AppError>(__TAURI_INVOKE("lib_album_set_saved", { album, playlistId, saved })),
 	libAlbumIsSaved: (id: string) => typedError<boolean, AppError>(__TAURI_INVOKE("lib_album_is_saved", { id })),
@@ -212,6 +260,11 @@ export const commands = {
 	ytmSignOut: () => typedError<null, AppError>(__TAURI_INVOKE("ytm_sign_out")),
 	/**  Connects Spotify in the browser (OAuth PKCE). Returns the account name. */
 	spotifySignIn: () => typedError<string, AppError>(__TAURI_INVOKE("spotify_sign_in")),
+	/**
+	 *  Connects Spotify through its web player (no Premium, no developer app).
+	 *  Returns the account name.
+	 */
+	spotifyWebSignIn: () => typedError<string, AppError>(__TAURI_INVOKE("spotify_web_sign_in")),
 	spotifySignOut: () => typedError<null, AppError>(__TAURI_INVOKE("spotify_sign_out")),
 	/**  Connects the YouTube Data API with the user's own OAuth client. */
 	youtubeApiSignIn: (clientId: string, clientSecret: string) => typedError<null, AppError>(__TAURI_INVOKE("youtube_api_sign_in", { clientId, clientSecret })),
@@ -318,6 +371,10 @@ export const commands = {
 	syncCancel: (id: number) => typedError<null, AppError>(__TAURI_INVOKE("sync_cancel", { id })),
 	/**  Saves the job report as CSV where the user chooses. `None`: cancelled. */
 	syncSaveReport: (id: number) => typedError<string | null, AppError>(__TAURI_INVOKE("sync_save_report", { id })),
+	/**  State of the mirror with the base platform. */
+	mirrorStatus: () => __TAURI_INVOKE<MirrorChanged>("mirror_status"),
+	/**  Mirrors with the base platform now. */
+	mirrorRunNow: () => typedError<null, AppError>(__TAURI_INVOKE("mirror_run_now")),
 };
 
 /** Events */
@@ -326,6 +383,7 @@ export const events = {
 	downloadsProgress: makeEvent<DownloadsProgress>("downloads-progress"),
 	enrichChanged: makeEvent<EnrichChanged>("enrich-changed"),
 	libraryChanged: makeEvent<LibraryChanged>("library-changed"),
+	mirrorChanged: makeEvent<MirrorChanged>("mirror-changed"),
 	playerStateChanged: makeEvent<PlayerStateChanged>("player-state-changed"),
 	queueChanged: makeEvent<QueueChanged>("queue-changed"),
 	segmentSkipped: makeEvent<SegmentSkipped>("segment-skipped"),
@@ -352,6 +410,11 @@ export type AccountSettings = {
 	spotify_client_id?: string,
 	/**  Spotify account name while connected. */
 	spotify_user?: string | null,
+	/**
+	 *  Connected through the web player session (no developer app, no
+	 *  Premium) rather than the OAuth app.
+	 */
+	spotify_web?: boolean,
 	/**  OAuth client of the user's own Google Cloud project (desktop app). */
 	youtube_client_id?: string,
 	/**  The YouTube Data API is connected (tokens in the keychain). */
@@ -362,6 +425,8 @@ export type AccountSettings = {
 	discord_app_id?: string,
 	/**  AcoustID application key (free; identifies the app, not the user). */
 	acoustid_key?: string,
+	/**  The platform mirrored both ways. */
+	base_platform?: BasePlatform,
 };
 
 export type Album = {
@@ -446,6 +511,14 @@ export type ArtistSummary = {
 	subscribers: string | null,
 	thumbnail: Thumb | null,
 };
+
+/**
+ *  Where the user's library lives (docs/specs/base-platform.md): the base
+ *  is imported whole and kept in sync both ways.
+ */
+export type BasePlatform = 
+/**  Only Sonora (no mirror). */
+"sonora" | "spotify" | "ytm";
 
 /**  Link to another catalog page, e.g. an artist's full discography. */
 export type BrowseLink = {
@@ -736,7 +809,32 @@ export type LyricsView = {
 	credit: string | null,
 };
 
+export type Manifest = {
+	app: string,
+	app_version: string,
+	/**  Unix seconds. */
+	created_at: number,
+	/**  Database migration version. */
+	schema_version: number,
+	tracks: number,
+	playlists: number,
+};
+
 export type MatchMode = "all" | "any";
+
+/**  Progress and result of the mirror, for Settings. */
+export type MirrorChanged = {
+	running: boolean,
+	/**  Unix seconds of the last finished run. */
+	last_run: number | null,
+	/**  Changes sent to the base in the last run. */
+	pushed: number,
+	/**  Changes brought from the base in the last run. */
+	pulled: number,
+	/**  Songs without an equivalent on the other side (yet). */
+	unmatched: number,
+	error: string | null,
+};
 
 /**  A genre or mood button on the explore page. */
 export type MoodCategory = {
@@ -801,6 +899,8 @@ export type PlaybackSettings = {
 	stream_format?: StreamFormat,
 	/**  Playback speed 0.5–2.0 (by resampling: pitch follows). */
 	speed?: number,
+	/**  Tallest video in video mode (360–1080 px). */
+	video_max_height?: number,
 };
 
 export type PlaybackState = "stopped" | "loading" | "playing" | "paused" | "buffering";
@@ -1070,6 +1170,14 @@ export type SettingsPatch = {
 	accounts?: AccountSettings | null,
 };
 
+export type ShareLinks = {
+	youtube_music: string | null,
+	spotify: string | null,
+	apple_music: string | null,
+	/**  song.link page with buttons for every platform. */
+	universal: string | null,
+};
+
 export type ShelfItem = { type: "track"; item: Track } | { type: "album"; item: AlbumSummary } | { type: "artist"; item: ArtistSummary } | { type: "playlist"; item: PlaylistSummary };
 
 /**
@@ -1225,6 +1333,11 @@ export type TrackSort = {
 export type TrackSortKey = 
 /**  Date added (for the liked filter: date liked). */
 "added" | "title" | "artist" | "album" | "duration" | "plays";
+
+export type UpdateInfo = {
+	version: string,
+	notes: string | null,
+};
 
 export type WatchPlaylist = {
 	tracks: Track[],

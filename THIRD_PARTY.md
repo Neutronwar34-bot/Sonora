@@ -1,6 +1,8 @@
 # Software de terceros
 
-Sonora se construye sobre los siguientes proyectos. Esta lista cubre las dependencias directas; la relación completa de dependencias transitivas con sus licencias se generará automáticamente en T3.15.
+Sonora se construye sobre los siguientes proyectos. Esta página resume las dependencias directas, las fuentes tipográficas, las herramientas que se descargan bajo demanda y los servicios web. La relación **completa** (todas las dependencias transitivas de Rust y npm, con versión y licencia) está en [docs/THIRD_PARTY_DEPENDENCIES.md](docs/THIRD_PARTY_DEPENDENCIES.md). Se regenera con `node scripts/third-party.mjs`.
+
+Ninguna dependencia es GPL. Las MPL-2.0 (Symphonia y otras) se usan sin modificar. ffmpeg (LGPL) no se distribuye: se descarga solo si el usuario lo pide.
 
 ## Núcleo (Rust)
 
@@ -96,3 +98,18 @@ Vite, vite-plugin-solid, TypeScript, Biome, Vitest, jsdom, @solidjs/testing-libr
 | [discord-rich-presence](https://github.com/vionya/discord-rich-presence) | Rich Presence de Discord por IPC local | MIT |
 | [rusty-chromaprint](https://github.com/darksv/rusty-chromaprint) | Huella acústica compatible con Chromaprint/`fpcalc` para AcoustID | MIT |
 | [AcoustID](https://acoustid.org) y [MusicBrainz](https://musicbrainz.org) (servicios web) | Reconocimiento por huella y metadatos (ISRC, pista, fecha, sello); datos de MusicBrainz bajo CC0 | Clave de aplicación gratuita del usuario |
+
+## Servicios web que usa Sonora
+
+| Servicio | Uso | Condiciones |
+|---|---|---|
+| YouTube Music (API interna Innertube) | Catálogo, búsqueda, streams, biblioteca con sesión | Uso personal; API no documentada |
+| YouTube Data API v3 | Sincronización opcional con cuota del proyecto del usuario | Términos de Google APIs |
+| Spotify (Web API, página de embed y sesión del reproductor web) | Importar, exportar y reflejar la biblioteca del usuario | Uso personal; la sesión web usa APIs no documentadas |
+| LRCLIB | Letras sincronizadas | Gratuito, sin clave |
+| SponsorBlock | Saltar segmentos sin música | Datos CC BY-NC-SA 4.0 |
+| Last.fm, ListenBrainz | Scrobbling | Clave o token del usuario |
+| AcoustID, MusicBrainz | Metadatos por huella | Clave gratuita del usuario; datos de MusicBrainz CC0 |
+| Discord (IPC local) | Rich Presence | Application ID del usuario |
+| Odesli / song.link | Enlaces para compartir en todas las plataformas | Gratuito, sin clave |
+

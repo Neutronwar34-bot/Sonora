@@ -10,6 +10,7 @@ import { ContextMenuHost, Toasts } from "./components/Overlays";
 import PlayerBar from "./components/PlayerBar";
 import PlaylistTools from "./components/PlaylistTools";
 import QueuePanel from "./components/QueuePanel";
+import { ShareDialogHost } from "./components/ShareDialog";
 import Shortcuts from "./components/Shortcuts";
 import SmartPlaylistEditor from "./components/SmartPlaylistEditor";
 import { useDynamicAccent } from "./hooks/dynamicAccent";
@@ -55,6 +56,7 @@ function Layout(props: RouteSectionProps) {
         {props.children}
       </Dynamic>
       <ContextMenuHost />
+      <ShareDialogHost />
       <Shortcuts />
       <CommandPalette />
       <PlaylistTools />

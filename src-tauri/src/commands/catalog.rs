@@ -179,6 +179,16 @@ pub async fn spotify_sign_in(app: tauri::AppHandle) -> AppResult<String> {
         .map_err(|e| AppError::new(ErrorCode::Network, e))
 }
 
+/// Connects Spotify through its web player (no Premium, no developer app).
+/// Returns the account name.
+#[tauri::command]
+#[specta::specta]
+pub async fn spotify_web_sign_in(app: tauri::AppHandle) -> AppResult<String> {
+    crate::spotify_account::sign_in_web(&app)
+        .await
+        .map_err(|e| AppError::new(ErrorCode::Network, e))
+}
+
 #[tauri::command]
 #[specta::specta]
 pub async fn spotify_sign_out(app: tauri::AppHandle) -> AppResult<()> {
@@ -217,4 +227,98 @@ pub async fn ytm_sync_library(
     crate::ytm_account::sync(&app)
         .await
         .map_err(|e| AppError::new(ErrorCode::Network, e))
+}
+
+/// The video shown in video mode: the track itself when it is a video,
+/// otherwise the music video that best matches it on YouTube Music.
+#[tauri::command]
+#[specta::specta]
+pub async fn video_source(
+    state: State<'_, AppState>,
+    track: sonora_common::Track,
+) -> AppResult<Option<String>> {
+    use sonora_common::models::TrackKind;
+    match track.kind {
+        TrackKind::Video => return Ok(Some(track.video_id)),
+        TrackKind::Local => return Ok(None),
+        TrackKind::Song => {}
+    }
+    let query = format!("{} {}", track.title, track.artist_names());
+    let page = ytm(&state)?
+        .search(&query, Some(SearchFilter::Videos), None)
+        .await?;
+    let videos: Vec<sonora_common::Track> = page
+        .items
+        .into_iter()
+        .filter_map(|item| match item {
+            sonora_common::ShelfItem::Track(t) => Some(t),
+            _ => None,
+        })
+        .collect();
+    Ok(
+        sonora_sync::matcher::best_match(&track, &videos, VIDEO_MATCH)
+            .map(|(t, _)| t.video_id.clone()),
+    )
+}
+
+/// Lowest match score for a music video to stand in for a song.
+const VIDEO_MATCH: f64 = 0.75;
+
+/// Answers of song.link, kept for the session (it allows ~10 requests a minute).
+static SHARE_CACHE: std::sync::Mutex<
+    Option<std::collections::HashMap<String, sonora_integrations::share::ShareLinks>>,
+> = std::sync::Mutex::new(None);
+
+/// Links to share a song on YouTube Music, Spotify and every other platform
+/// (song.link). Local files have none.
+#[tauri::command]
+#[specta::specta]
+pub async fn share_links(
+    state: State<'_, AppState>,
+    track: sonora_common::Track,
+) -> AppResult<sonora_integrations::share::ShareLinks> {
+    use sonora_integrations::share::{self, ShareLinks};
+    if track.kind == sonora_common::models::TrackKind::Local {
+        return Ok(ShareLinks::default());
+    }
+    let vid = track.video_id.clone();
+    let cached = SHARE_CACHE
+        .lock()
+        .ok()
+        .and_then(|c| c.as_ref().and_then(|m| m.get(&vid).cloned()));
+    let mut links = match cached {
+        Some(l) => l,
+        None => {
+            let http =
+                sonora_common::http::shared().map_err(|e| AppError::internal(e.to_string()))?;
+            match share::odesli(http, &vid).await {
+                Ok(l) => {
+                    if let Ok(mut c) = SHARE_CACHE.lock() {
+                        c.get_or_insert_with(Default::default)
+                            .insert(vid.clone(), l.clone());
+                    }
+                    l
+                }
+                Err(e) => {
+                    tracing::debug!("song.link unavailable: {e}");
+                    ShareLinks::default()
+                }
+            }
+        }
+    };
+    links.youtube_music = Some(share::youtube_music_url(&vid));
+    // The mirror already knows the Spotify track for synced songs.
+    if let Ok(db) = state.db().await {
+        let v = vid.clone();
+        if let Ok(Some(id)) =
+            db.read(move |c| sonora_library::mirror_store::remote_for(c, "spotify", &v))
+        {
+            links.spotify = Some(share::spotify_track_url(&id));
+        }
+    }
+    if links.universal.is_none() {
+        // song.link resolves YouTube ids by itself.
+        links.universal = Some(format!("https://song.link/y/{vid}"));
+    }
+    Ok(links)
 }
