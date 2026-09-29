@@ -64,7 +64,7 @@ fn probe_bridge(app: &AppHandle) {
                     "BRIDGE token captured"
                 );
                 // Does the public Web API accept the web player's token?
-                let http = reqwest::Client::new();
+                let http = sonora_common::http::client();
                 for url in [
                     "https://api.spotify.com/v1/search?q=queen&type=track&limit=1",
                     "https://api.spotify.com/v1/me",

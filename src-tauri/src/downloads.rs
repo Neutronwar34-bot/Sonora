@@ -91,7 +91,7 @@ fn move_file(from: &Path, to: &Path) -> std::io::Result<()> {
 impl Downloader {
     pub fn new(app: AppHandle) -> Arc<Self> {
         // Longer timeouts than the shared client: a 10 MB range can take a while.
-        let http = reqwest::Client::builder()
+        let http = sonora_common::http::with_roots(reqwest::Client::builder())
             .connect_timeout(Duration::from_secs(10))
             .read_timeout(Duration::from_secs(30))
             .build()

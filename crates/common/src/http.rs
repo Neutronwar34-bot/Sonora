@@ -14,7 +14,7 @@ static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
 
 /// Builds a new client with Sonora's defaults. Prefer [`shared`] outside of tests.
 pub fn build() -> Result<reqwest::Client> {
-    Ok(reqwest::Client::builder()
+    Ok(with_roots(reqwest::Client::builder())
         .user_agent(USER_AGENT)
         .timeout(DEFAULT_TIMEOUT)
         .connect_timeout(Duration::from_secs(5))
@@ -22,6 +22,32 @@ pub fn build() -> Result<reqwest::Client> {
         .gzip(true)
         .brotli(true)
         .build()?)
+}
+
+/// A client with reqwest's defaults (in place of `reqwest::Client::new()`,
+/// which fails on Android: see [`with_roots`]).
+pub fn client() -> reqwest::Client {
+    with_roots(reqwest::Client::builder())
+        .build()
+        .unwrap_or_default()
+}
+
+/// Every client must go through this. On Android, reqwest's default verifier
+/// asks the OS through JNI and panics because that bridge is never set up;
+/// there the client trusts the bundled Mozilla roots instead.
+pub fn with_roots(builder: reqwest::ClientBuilder) -> reqwest::ClientBuilder {
+    #[cfg(target_os = "android")]
+    let builder = builder.tls_certs_only(root_certs());
+    builder
+}
+
+/// The bundled root certificates (Android only).
+#[cfg(target_os = "android")]
+pub fn root_certs() -> Vec<reqwest::Certificate> {
+    webpki_root_certs::TLS_SERVER_ROOT_CERTS
+        .iter()
+        .filter_map(|c| reqwest::Certificate::from_der(c.as_ref()).ok())
+        .collect()
 }
 
 /// Returns the process-wide client, building it on first use.

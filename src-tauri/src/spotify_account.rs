@@ -90,7 +90,7 @@ pub fn provider(app: &AppHandle) -> Result<SpotifyProvider, String> {
     }
     let tokens = saved_tokens().ok_or("Spotify is not connected")?;
     Ok(SpotifyProvider::new(
-        reqwest::Client::new(),
+        sonora_common::http::client(),
         client_id(app)?,
         tokens,
         Arc::new(save_tokens),
@@ -98,7 +98,10 @@ pub fn provider(app: &AppHandle) -> Result<SpotifyProvider, String> {
 }
 
 fn web_provider(app: &AppHandle) -> SpotifyProvider {
-    SpotifyProvider::with_source(reqwest::Client::new(), crate::spotify_web::tokens(app))
+    SpotifyProvider::with_source(
+        sonora_common::http::client(),
+        crate::spotify_web::tokens(app),
+    )
 }
 
 /// Connects through the Spotify web player (free accounts included, no
@@ -145,7 +148,7 @@ pub async fn sign_in(app: &AppHandle) -> Result<String, String> {
     let code = oauth::wait_for_code(listener, spotify::REDIRECT_PATH, &state, LOGIN_TIMEOUT)
         .await
         .map_err(explain)?;
-    let http = reqwest::Client::new();
+    let http = sonora_common::http::client();
     let client = oauth::Client {
         token_url: spotify::TOKEN_URL,
         id: &client_id,

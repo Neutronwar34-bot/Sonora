@@ -17,6 +17,10 @@ tracing.workspace = true
 tracing-appender = "0.2"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 
+# Android: bundled Mozilla roots instead of the JNI platform verifier.
+[target.'cfg(target_os = "android")'.dependencies]
+webpki-root-certs = "1"
+
 [dev-dependencies]
 tempfile.workspace = true
 

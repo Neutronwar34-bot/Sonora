@@ -216,7 +216,7 @@ async fn make_provider(app: &AppHandle, key: &str) -> Res<Arc<dyn MusicProvider>
     Ok(match key {
         "ytm" => Arc::new(YtmProvider::new(ytm(app)?)),
         "spotify" => Arc::new(crate::spotify_account::provider(app)?),
-        "spotify_public" => Arc::new(SpotifyPublic::new(reqwest::Client::new())),
+        "spotify_public" => Arc::new(SpotifyPublic::new(sonora_common::http::client())),
         "youtube" => Arc::new(crate::youtube_account::provider(app).await?),
         other => return Err(format!("unknown provider {other}")),
     })
@@ -385,7 +385,8 @@ async fn read_source(app: &AppHandle, db: &Database, job: &JobRow) -> Res<Step> 
                 .collect()
         } else if job.provider == "spotify_public" {
             // The public page also gives the playlist's real name.
-            match sonora_sync::spotify_public::fetch(&reqwest::Client::new(), &job.source_id).await
+            match sonora_sync::spotify_public::fetch(&sonora_common::http::client(), &job.source_id)
+                .await
             {
                 Ok(p) => {
                     let title = p.playlist.title.clone();

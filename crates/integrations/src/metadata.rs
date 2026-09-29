@@ -308,7 +308,7 @@ pub struct MetadataClient {
 
 impl MetadataClient {
     pub fn new() -> Result<Self> {
-        let http = reqwest::Client::builder()
+        let http = sonora_common::http::with_roots(reqwest::Client::builder())
             .user_agent(USER_AGENT)
             .timeout(Duration::from_secs(30))
             .build()

@@ -56,7 +56,7 @@ fn store_session(session: Option<&Session>) {
 /// Creates the client (restoring the saved session) at startup.
 pub fn start(app: &AppHandle) {
     let cloud = Arc::new(Cloud::new(
-        reqwest::Client::new(),
+        sonora_common::http::client(),
         CloudConfig {
             url: PROJECT_URL.into(),
             key: PUBLISHABLE_KEY.into(),

@@ -604,8 +604,11 @@ impl Engine {
         if let Some(c) = &self.http {
             return Ok(c.clone());
         }
-        let c = reqwest::blocking::Client::builder()
-            .connect_timeout(Duration::from_secs(5))
+        let builder = reqwest::blocking::Client::builder().connect_timeout(Duration::from_secs(5));
+        // See `sonora_common::http::with_roots`.
+        #[cfg(target_os = "android")]
+        let builder = builder.tls_certs_only(sonora_common::http::root_certs());
+        let c = builder
             .build()
             .map_err(|e| AudioError::Source(e.to_string()))?;
         self.http = Some(c.clone());

@@ -111,7 +111,7 @@ pub async fn sign_in(
         secret: Some(&client_secret),
     };
     let tokens = oauth::exchange_code(
-        &reqwest::Client::new(),
+        &sonora_common::http::client(),
         client,
         &code,
         &pkce.verifier,
@@ -166,7 +166,7 @@ pub async fn provider(app: &AppHandle) -> Result<YoutubeApiProvider, String> {
         })
     };
     Ok(YoutubeApiProvider::new(
-        reqwest::Client::new(),
+        sonora_common::http::client(),
         YoutubeApiConfig {
             client_id: client_id(app)?,
             client_secret,
