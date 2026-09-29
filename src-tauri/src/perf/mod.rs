@@ -5,6 +5,7 @@
 //! descendant processes, i.e. the WebView), writes a JSON report and exits.
 
 mod memory;
+pub mod soak;
 
 use std::path::PathBuf;
 use std::sync::OnceLock;

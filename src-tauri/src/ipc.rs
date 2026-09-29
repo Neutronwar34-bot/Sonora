@@ -9,6 +9,7 @@ use crate::commands::{
     app, catalog, cloud, discovery, downloads, library, lyrics, player, scrobble, settings, sync,
     system, tools, update,
 };
+use crate::crash;
 use crate::enrich::EnrichChanged;
 use crate::events::{DownloadsChanged, DownloadsProgress, LibraryChanged, SettingsChanged};
 use crate::mirror::MirrorChanged;
@@ -88,6 +89,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             cloud::jam_start,
             cloud::jam_join,
             cloud::jam_leave,
+            crash::last_crash,
             update::update_check,
             update::update_install,
             library::lib_album_set_saved,

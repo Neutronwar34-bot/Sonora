@@ -5,6 +5,7 @@ mod cloud_account;
 mod cloud_social;
 mod cloud_sync;
 mod commands;
+mod crash;
 mod discord;
 mod discovery;
 mod downloads;
@@ -126,6 +127,7 @@ fn open_database(handle: tauri::AppHandle, path: Option<std::path::PathBuf>) {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     perf::mark_process_start();
+    crash::install_hook();
     let init = init_paths_and_logging();
     let probe = perf::probe_report_path();
     tracing::info!(version = env!("CARGO_PKG_VERSION"), "starting Sonora");
@@ -193,6 +195,7 @@ pub fn run() {
                 Err(e) => tracing::error!("audio engine unavailable: {e}"),
             }
             open_database(app.handle().clone(), db_path);
+            perf::soak::start_if_requested(app.handle());
             // Phones use the Android media session instead of souvlaki.
             #[cfg(not(target_os = "android"))]
             media::start(app.handle());

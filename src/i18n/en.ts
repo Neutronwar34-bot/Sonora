@@ -902,6 +902,8 @@ const en: Messages = {
   "accounts.onPhone": "YouTube Music and Spotify",
   "accounts.onPhoneHint":
     "Connect them from Sonora on your PC. Sign in to your Sonora account above and your library (likes, playlists, albums and artists) reaches the phone by itself.",
+  "errors.lastCrash":
+    "Sonora closed last time because of an error. If it happens again, send this text: {note}",
 };
 
 export default en;

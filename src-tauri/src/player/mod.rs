@@ -112,8 +112,8 @@ const SEGMENTS_TTL: i64 = 7 * 24 * 3600;
 struct EngineCache(Arc<AudioCache>);
 
 impl SourceCache for EngineCache {
-    fn head(&self, id: &str) -> Option<Vec<u8>> {
-        self.0.head(id)
+    fn head(&self, id: &str, ext: &str, total: Option<u64>) -> Option<Vec<u8>> {
+        self.0.head_as(id, ext, total)
     }
 
     fn store_complete(&self, id: &str, ext: &str, bytes: Vec<u8>) {
@@ -623,7 +623,8 @@ impl Player {
         if let Some(path) = self
             .cache
             .as_ref()
-            .and_then(|c| c.complete_path(&track.video_id))
+            // Only AAC: older Opus files would decode too slowly to play.
+            .and_then(|c| c.complete_path_as(&track.video_id, "m4a"))
         {
             return Ok(PlayableItem {
                 id: track.video_id.clone(),
@@ -681,21 +682,20 @@ impl Player {
     /// Resolves the next tracks and caches their first seconds, so pressing
     /// "next" starts without waiting for the network.
     /// Stream preferences from the playback settings.
+    ///
+    /// Playback always streams AAC (itag 140): the Opus decoder runs barely
+    /// faster than real time (1.5x on the user's PC, 98 ms blocks), which
+    /// starved the output and stalled pause and skip. AAC decodes at ~900x.
     fn prefs(&self) -> AudioPrefs {
-        use sonora_common::settings::{StreamFormat, StreamingQuality};
-        let (saver, opus) = self
+        use sonora_common::settings::StreamingQuality;
+        let saver = self
             .app
             .state::<crate::state::AppState>()
             .settings
             .lock()
-            .map_or((false, true), |s| {
-                (
-                    s.playback.quality == StreamingQuality::Saver,
-                    s.playback.stream_format == StreamFormat::Opus,
-                )
-            });
+            .is_ok_and(|s| s.playback.quality == StreamingQuality::Saver);
         AudioPrefs {
-            prefer_opus: opus,
+            prefer_opus: false,
             low_bitrate: saver,
         }
     }
@@ -806,7 +806,8 @@ impl Player {
                 return;
             };
             for id in ids {
-                if cache.has_head(&id) {
+                // An older Opus head doesn't count: AAC replaces it.
+                if cache.ext_of(&id).as_deref() == Some("m4a") {
                     continue;
                 }
                 let Ok(s) = resolver.resolve(&id, &prefs).await else {
@@ -1422,5 +1423,7 @@ async fn prefetch_head(
     } else {
         "m4a"
     };
-    cache.store_head(id, ext, &bytes).map_err(|e| e.to_string())
+    cache
+        .store_head(id, ext, &bytes, s.content_length)
+        .map_err(|e| e.to_string())
 }

@@ -151,6 +151,7 @@ export const ipc = {
   backupCreate: () => call(commands.backupCreate()),
   backupRestore: () => call(commands.backupRestore()),
   appRestart: () => commands.appRestart(),
+  lastCrash: () => commands.lastCrash(),
   spotifyWebSignIn: () => call(commands.spotifyWebSignIn()),
   mirrorStatus: () => commands.mirrorStatus(),
   mirrorRunNow: () => call(commands.mirrorRunNow()),

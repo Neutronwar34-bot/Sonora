@@ -27,6 +27,10 @@ struct Entry {
     last_access: i64,
     /// Seconds added to `last_access` when ranking for eviction (likes, plays).
     bonus: i64,
+    /// Size of the whole file the head belongs to: a head is only reused for
+    /// a stream of the same size (the same file, not another variant).
+    #[serde(default)]
+    total: Option<u64>,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -146,7 +150,49 @@ impl AudioCache {
         self.index.lock().is_ok_and(|i| i.entries.contains_key(id))
     }
 
-    fn insert(&self, id: &str, ext: &str, bytes: &[u8], complete: bool) -> Result<()> {
+    /// Container of the cached entry (`m4a`, `webm`...), if any.
+    pub fn ext_of(&self, id: &str) -> Option<String> {
+        self.index
+            .lock()
+            .ok()?
+            .entries
+            .get(id)
+            .map(|e| e.ext.clone())
+    }
+
+    /// Like [`head`](Self::head), only when the entry is in the `ext`
+    /// container: the head of an older Opus download must never seed an AAC
+    /// stream.
+    pub fn head_as(&self, id: &str, ext: &str, total: Option<u64>) -> Option<Vec<u8>> {
+        let matches = {
+            let idx = self.index.lock().ok()?;
+            let e = idx.entries.get(id)?;
+            // YouTube serves variants of one format (e.g. "DRC") with other
+            // bytes: splicing a head from one into another corrupts the audio.
+            e.ext == ext && (total.is_none() || e.total == total)
+        };
+        if !matches {
+            return None;
+        }
+        self.head(id)
+    }
+
+    /// Like [`complete_path`](Self::complete_path), only in the `ext` container.
+    pub fn complete_path_as(&self, id: &str, ext: &str) -> Option<PathBuf> {
+        if self.ext_of(id).as_deref() != Some(ext) {
+            return None;
+        }
+        self.complete_path(id)
+    }
+
+    fn insert(
+        &self,
+        id: &str,
+        ext: &str,
+        bytes: &[u8],
+        complete: bool,
+        total: Option<u64>,
+    ) -> Result<()> {
         if !valid_id(id) || !valid_ext(ext) {
             return Err(Error::Invalid(format!("bad cache key {id}.{ext}")));
         }
@@ -167,6 +213,7 @@ impl AudioCache {
                     complete,
                     last_access: unix_now(),
                     bonus,
+                    total,
                 },
             );
             idx.dirty = true;
@@ -175,17 +222,23 @@ impl AudioCache {
         Ok(())
     }
 
-    /// Stores the first bytes of a track (does nothing if more is already cached).
-    pub fn store_head(&self, id: &str, ext: &str, bytes: &[u8]) -> Result<()> {
-        if self.has_head(id) {
+    /// Stores the first bytes of a track of `total` bytes. Does nothing when
+    /// the same file is already cached; replaces another container or variant.
+    pub fn store_head(&self, id: &str, ext: &str, bytes: &[u8], total: Option<u64>) -> Result<()> {
+        let same = self.index.lock().is_ok_and(|i| {
+            i.entries
+                .get(id)
+                .is_some_and(|e| e.ext == ext && (e.complete || e.total == total))
+        });
+        if same {
             return Ok(());
         }
-        self.insert(id, ext, &bytes[..bytes.len().min(HEAD_BYTES)], false)
+        self.insert(id, ext, &bytes[..bytes.len().min(HEAD_BYTES)], false, total)
     }
 
     /// Stores a fully downloaded track, replacing its head.
     pub fn store_complete(&self, id: &str, ext: &str, bytes: &[u8]) -> Result<()> {
-        self.insert(id, ext, bytes, true)
+        self.insert(id, ext, bytes, true, Some(bytes.len() as u64))
     }
 
     /// Ranking bonus in seconds (e.g. liked tracks survive longer).
@@ -322,7 +375,8 @@ mod tests {
     #[test]
     fn head_then_complete() {
         let (_d, c) = cache(None);
-        c.store_head("abc", "m4a", &vec![1u8; 300_000]).unwrap();
+        c.store_head("abc", "m4a", &vec![1u8; 300_000], Some(900_000))
+            .unwrap();
         assert_eq!(c.head("abc").unwrap().len(), HEAD_BYTES);
         assert!(c.complete_path("abc").is_none());
         c.store_complete("abc", "m4a", &vec![2u8; 500_000]).unwrap();
@@ -334,6 +388,20 @@ mod tests {
             "head now comes from the full file"
         );
         assert!(!c.dir.join("abc.m4a.part").exists());
+    }
+
+    #[test]
+    fn heads_are_only_reused_for_the_same_file() {
+        let (_d, c) = cache(None);
+        c.store_head("v", "webm", &[1u8; 1000], Some(5000)).unwrap();
+        // Another container (Opus head, AAC stream): not reused, replaced.
+        assert!(c.head_as("v", "m4a", Some(8000)).is_none());
+        c.store_head("v", "m4a", &[2u8; 1000], Some(8000)).unwrap();
+        assert_eq!(c.head_as("v", "m4a", Some(8000)).unwrap()[0], 2);
+        // Same container, other variant of the file (different size).
+        assert!(c.head_as("v", "m4a", Some(7999)).is_none());
+        c.store_head("v", "m4a", &[3u8; 1000], Some(7999)).unwrap();
+        assert_eq!(c.head_as("v", "m4a", Some(7999)).unwrap()[0], 3);
     }
 
     #[test]

@@ -6,6 +6,7 @@
 // JNI needs raw pointers from the Android runtime and an exported symbol.
 #![allow(unsafe_code)]
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use jni::JNIEnv;
@@ -41,8 +42,71 @@ struct Shown {
     art: Option<String>,
 }
 
+/// `ndk-context` holds the JavaVM and the app context (neither tao nor wry
+/// set it up; `cpal` needs it too). Nothing touches it before this is true:
+/// `ndk_context::android_context()` panics while uninitialized.
+static CONTEXT_READY: AtomicBool = AtomicBool::new(false);
+
+/// Initializes `ndk-context` from the activity, on its own thread. Called
+/// once the UI is up (`app_ready`), when the activity surely exists.
+pub fn init_context(window: &tauri::WebviewWindow) {
+    if CONTEXT_READY.load(Ordering::Acquire) {
+        return;
+    }
+    let result = window.with_webview(|webview| {
+        webview.jni_handle().exec(|env, activity, _webview| {
+            if CONTEXT_READY.load(Ordering::Acquire) {
+                return;
+            }
+            let Ok(vm) = env.get_java_vm() else {
+                tracing::error!("no JavaVM for ndk-context");
+                return;
+            };
+            // The application context outlives any activity (rotations, the service).
+            let app_ctx = env
+                .call_method(
+                    activity,
+                    "getApplicationContext",
+                    "()Landroid/content/Context;",
+                    &[],
+                )
+                .and_then(|v| v.l());
+            let Ok(app_ctx) = app_ctx else {
+                tracing::error!("no application context for ndk-context");
+                return;
+            };
+            let Ok(global) = env.new_global_ref(app_ctx) else {
+                return;
+            };
+            // SAFETY: the VM pointer is valid for the whole process, and the
+            // global reference is leaked on purpose so it never goes away.
+            unsafe {
+                ndk_context::initialize_android_context(
+                    vm.get_java_vm_pointer().cast(),
+                    global.as_obj().as_raw().cast(),
+                );
+            }
+            std::mem::forget(global);
+            CONTEXT_READY.store(true, Ordering::Release);
+            tracing::info!("android context ready");
+            // Show what is already playing (e.g. restored) now that we can.
+            if let Some(app) = APP.get()
+                && let Some(p) = app.try_state::<Arc<Player>>()
+            {
+                tauri::async_runtime::spawn(refresh(app.clone(), p.state()));
+            }
+        });
+    });
+    if let Err(e) = result {
+        tracing::error!("cannot reach the Android activity: {e}");
+    }
+}
+
 /// Calls `PlaybackService.update(...)` on the Java side.
 fn push(s: &Shown) -> jni::errors::Result<()> {
+    if !CONTEXT_READY.load(Ordering::Acquire) {
+        return Ok(());
+    }
     let ctx = ndk_context::android_context();
     // SAFETY: ndk-context holds the process-wide JavaVM and a global
     // reference to the Android context for the app's whole lifetime.

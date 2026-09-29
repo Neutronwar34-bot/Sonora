@@ -97,6 +97,13 @@ function App() {
     requestAnimationFrame(() =>
       requestAnimationFrame(() => {
         void ipc.appReady();
+        // A crash note from the last run (phones have no console to read it).
+        void ipc
+          .lastCrash()
+          .then((note) => {
+            if (note) showToast(t("errors.lastCrash", { note }), "error");
+          })
+          .catch(() => undefined);
         void loadSettings();
         void loadPlayer();
         void loadLibrary();

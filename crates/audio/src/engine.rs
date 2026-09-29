@@ -64,6 +64,9 @@ const SKIP_FADE: Duration = Duration::from_millis(150);
 const TAIL: Duration = Duration::from_secs(1);
 /// `NearEnd` fires this long before the current track ends.
 pub(crate) const NEAR_END: Duration = Duration::from_secs(15);
+/// Longest stretch of decoding before commands (pause, skip, seek) are read
+/// again: a slow decoder must never make the controls wait.
+const FILL_SLICE: Duration = Duration::from_millis(15);
 
 /// Cache file extension for a stream MIME type.
 fn ext_for_mime(mime: Option<&str>) -> &'static str {
@@ -616,7 +619,9 @@ impl Engine {
                 mime,
             } => {
                 let client = http.ok_or_else(|| AudioError::Source("no http client".into()))?;
-                let seed = cache.as_ref().and_then(|c| c.head(id));
+                let seed = cache
+                    .as_ref()
+                    .and_then(|c| c.head(id, ext_for_mime(mime.as_deref()), *content_length));
                 let hook = cache.map(|cache| {
                     let (id, ext) = (id.to_owned(), ext_for_mime(mime.as_deref()));
                     Box::new(move |bytes: Vec<u8>| cache.store_complete(&id, ext, bytes))
@@ -644,8 +649,43 @@ impl Engine {
             Source::Http { .. } => Some(self.http_client()?),
             Source::File(_) => None,
         };
-        let (source, hint) = Self::open_source(http, self.cache.clone(), &item.id, &item.source)?;
-        Deck::open(item, source, &hint, start, rate, channels, self.speed)
+        Self::open_with_retry(
+            http,
+            self.cache.clone(),
+            item,
+            start,
+            rate,
+            channels,
+            self.speed,
+        )
+    }
+
+    /// Opens a deck; a stream whose data can't be recognized is opened once
+    /// more after a short wait and without the cached head (googlevideo
+    /// sometimes answers a fresh URL with bytes that aren't the file, and a
+    /// damaged cached head would fail the same way every time).
+    fn open_with_retry(
+        http: Option<reqwest::blocking::Client>,
+        cache: Option<Arc<dyn SourceCache>>,
+        item: &PlayableItem,
+        start: Duration,
+        rate: u32,
+        channels: usize,
+        speed: f64,
+    ) -> Result<Deck> {
+        let open = |cache: Option<Arc<dyn SourceCache>>| {
+            Self::open_source(http.clone(), cache, &item.id, &item.source).and_then(
+                |(source, hint)| Deck::open(item, source, &hint, start, rate, channels, speed),
+            )
+        };
+        match open(cache) {
+            Err(e) if matches!(item.source, Source::Http { .. }) && !e.is_source() => {
+                tracing::warn!(id = item.id, "stream not recognized, retrying: {e}");
+                std::thread::sleep(Duration::from_millis(300));
+                open(None)
+            }
+            other => other,
+        }
     }
 
     fn load(&mut self, item: PlayableItem, start: Duration, autoplay: bool) -> Result<()> {
@@ -705,10 +745,14 @@ impl Engine {
         let spawned = std::thread::Builder::new()
             .name("sonora-audio-preload".into())
             .spawn(move || {
-                let deck = Self::open_source(http, cache, &item.id, &item.source).and_then(
-                    |(source, hint)| {
-                        Deck::open(&item, source, &hint, Duration::ZERO, rate, channels, speed)
-                    },
+                let deck = Self::open_with_retry(
+                    http,
+                    cache,
+                    &item,
+                    Duration::ZERO,
+                    rate,
+                    channels,
+                    speed,
                 );
                 let _ = tx.send(deck);
             });
@@ -933,7 +977,12 @@ impl Engine {
             return Ok(());
         };
         let (rate, ch) = (out.rate, out.channels as usize);
+        let started = Instant::now();
         loop {
+            // Yield to the command loop regularly (it calls `fill` again at once).
+            if started.elapsed() >= FILL_SLICE {
+                return Ok(());
+            }
             let Some(out) = self.output.as_mut() else {
                 return Ok(());
             };

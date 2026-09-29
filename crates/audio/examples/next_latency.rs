@@ -17,8 +17,8 @@ use sonora_common::stream::ResolvedStream;
 struct Adapter(Arc<AudioCache>);
 
 impl SourceCache for Adapter {
-    fn head(&self, id: &str) -> Option<Vec<u8>> {
-        self.0.head(id)
+    fn head(&self, id: &str, ext: &str, total: Option<u64>) -> Option<Vec<u8>> {
+        self.0.head_as(id, ext, total)
     }
     fn store_complete(&self, id: &str, ext: &str, bytes: Vec<u8>) {
         let _ = self.0.store_complete(id, ext, &bytes);
@@ -79,7 +79,9 @@ async fn main() {
         req = req.header(k, v);
     }
     let head = req.send().await.unwrap().bytes().await.unwrap();
-    cache.store_head(ids[1], "m4a", &head).unwrap();
+    cache
+        .store_head(ids[1], "m4a", &head, s.content_length)
+        .unwrap();
 
     // Stage timings without the engine: seeded source → decoder → first block.
     let (url, headers, len, mime, seed) = (

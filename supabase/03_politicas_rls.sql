@@ -49,7 +49,7 @@ create policy "escuchas borrar" on public.plays
 -- las editan el dueño y los miembros «editor»; solo el dueño la borra.
 drop policy if exists "playlists leer" on public.playlists;
 create policy "playlists leer" on public.playlists
-  for select to authenticated using (public.can_read_playlist(id));
+  for select to authenticated using (owner_id = auth.uid() or public.can_read_playlist(id));
 drop policy if exists "playlists crear" on public.playlists;
 create policy "playlists crear" on public.playlists
   for insert to authenticated with check (owner_id = auth.uid());
@@ -96,7 +96,7 @@ create policy "canciones quitar" on public.playlist_items
 -- amigos del anfitrión, para poder unirse); solo el anfitrión la borra.
 drop policy if exists "jam leer" on public.jam_sessions;
 create policy "jam leer" on public.jam_sessions
-  for select to authenticated using (public.in_jam(id) or public.is_friend(host_id, auth.uid()));
+  for select to authenticated using (host_id = auth.uid() or public.in_jam(id) or public.is_friend(host_id, auth.uid()));
 drop policy if exists "jam crear" on public.jam_sessions;
 create policy "jam crear" on public.jam_sessions
   for insert to authenticated with check (host_id = auth.uid());

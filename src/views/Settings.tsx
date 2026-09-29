@@ -13,7 +13,6 @@ import {
   type MirrorChanged,
   type Settings,
   type SettingsPatch,
-  type StreamFormat,
   type UpdateInfo,
 } from "../ipc";
 import { isAndroid } from "../lib/platform";
@@ -287,17 +286,6 @@ function Playback(p: { s: Settings }) {
           checked={p.s.segments.notify_on_skip}
           disabled={!p.s.segments.sponsorblock}
           onChange={(notify_on_skip) => patch("segments", { notify_on_skip })}
-        />
-      </Row>
-      <Row label={t("settings.streamFormat")} hint={t("settings.streamFormatHint")}>
-        <Select<StreamFormat>
-          label={t("settings.streamFormat")}
-          value={p.s.playback.stream_format ?? "opus"}
-          options={[
-            { value: "opus", label: t("settings.streamFormat.opus") },
-            { value: "aac", label: t("settings.streamFormat.aac") },
-          ]}
-          onChange={(stream_format) => patch("playback", { stream_format })}
         />
       </Row>
       <Row label={t("settings.videoHeight")} hint={t("settings.videoHeightHint")}>

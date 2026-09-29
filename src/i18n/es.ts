@@ -909,6 +909,8 @@ const es = {
   "accounts.onPhone": "YouTube Music y Spotify",
   "accounts.onPhoneHint":
     "Se conectan desde Sonora en el PC. Entra en tu cuenta de Sonora aquí arriba y tu biblioteca (me gusta, playlists, álbumes y artistas) llega sola al móvil.",
+  "errors.lastCrash":
+    "Sonora se cerró la última vez por un error. Si vuelve a pasar, envía este texto: {note}",
 } as const;
 
 export type MessageKey = keyof typeof es;

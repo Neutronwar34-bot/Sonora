@@ -15,6 +15,7 @@ pub mod source;
 
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use crossbeam_channel::{Receiver, Sender, unbounded};
@@ -126,7 +127,9 @@ pub enum EngineEvent {
 /// Audio cache seen by the engine: cached heads start streams instantly and
 /// completed downloads are handed back to be stored.
 pub trait SourceCache: Send + Sync {
-    fn head(&self, id: &str) -> Option<Vec<u8>>;
+    /// The cached first bytes of `id`, only if they belong to the same file:
+    /// the `ext` container and, when known, a stream of `total` bytes.
+    fn head(&self, id: &str, ext: &str, total: Option<u64>) -> Option<Vec<u8>>;
     fn store_complete(&self, id: &str, ext: &str, bytes: Vec<u8>);
 }
 
@@ -197,6 +200,8 @@ impl AudioEngine {
     }
 
     pub fn load(&self, item: PlayableItem, start_at: Duration, autoplay: bool) {
+        // The old track stops at once; the new one starts as soon as it opens.
+        self.shared.running.store(false, Ordering::Relaxed);
         self.send(Command::Load {
             item,
             start: start_at,
@@ -242,7 +247,10 @@ impl AudioEngine {
         self.send(Command::Play);
     }
 
+    /// Silences the output at once (the callback fades out in ~10 ms), even
+    /// if the engine thread is busy; the engine then updates its state.
     pub fn pause(&self) {
+        self.shared.running.store(false, Ordering::Relaxed);
         self.send(Command::Pause);
     }
 

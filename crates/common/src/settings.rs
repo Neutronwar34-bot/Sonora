@@ -261,7 +261,7 @@ impl Default for PlaybackSettings {
             trim_silence: false,
             output_device: None,
             volume: 0.8,
-            stream_format: StreamFormat::Opus,
+            stream_format: StreamFormat::Aac,
             speed: 1.0,
             video_max_height: 720,
         }

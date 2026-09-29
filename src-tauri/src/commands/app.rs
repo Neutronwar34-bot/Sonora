@@ -8,9 +8,18 @@ pub fn app_ready(window: tauri::WebviewWindow) -> AppResult<()> {
     if let Some(elapsed) = crate::perf::mark_app_ready() {
         tracing::info!(startup_ms = elapsed.as_millis() as u64, "app_ready");
     }
-    window.show()?;
-    window.set_focus()?;
-    Ok(())
+    #[cfg(target_os = "android")]
+    {
+        // Phones have no window to show or focus; set up the JNI bridge instead.
+        crate::android_media::init_context(&window);
+        Ok(())
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        window.show()?;
+        window.set_focus()?;
+        Ok(())
+    }
 }
 
 pub const MINI_WINDOW: &str = "mini";

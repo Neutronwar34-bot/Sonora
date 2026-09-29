@@ -102,6 +102,19 @@ pub fn itag_order(prefs: &AudioPrefs) -> &'static [u64] {
     }
 }
 
+/// A dynamic-range-compressed variant of an audio format.
+fn is_drc(format: &Value) -> bool {
+    format.get("isDrc").and_then(Value::as_bool) == Some(true)
+        || format
+            .get("xtags")
+            .and_then(Value::as_str)
+            .is_some_and(|x| x.contains("drc"))
+        || format
+            .get("url")
+            .and_then(Value::as_str)
+            .is_some_and(|u| u.contains("drc%3D1") || u.contains("drc=1"))
+}
+
 /// Parses a `player` response into a stream for `prefs`.
 pub fn parse_player(
     json: &Value,
@@ -130,12 +143,17 @@ pub fn parse_player(
         .and_then(Value::as_array)
         .ok_or_else(|| PlayerFailure::Client("no adaptiveFormats".into()))?;
 
+    // YouTube may list an itag twice: the normal file and a "DRC" one (range
+    // compressed), with different bytes. Always take the normal one, so a
+    // cached head and a later URL are the same file.
     let chosen = itag_order(prefs)
         .iter()
         .find_map(|itag| {
-            formats
+            let same: Vec<&Value> = formats
                 .iter()
-                .find(|f| f.get("itag").and_then(Value::as_u64) == Some(*itag))
+                .filter(|f| f.get("itag").and_then(Value::as_u64) == Some(*itag))
+                .collect();
+            same.iter().find(|f| !is_drc(f)).or(same.first()).copied()
         })
         .ok_or_else(|| PlayerFailure::Client("no preferred audio format".into()))?;
     let Some(url) = chosen.get("url").and_then(Value::as_str) else {
@@ -305,6 +323,22 @@ mod tests {
         let url = "https://rr1.googlevideo.com/videoplayback?expire=1790000000&ei=x&itag=140";
         assert_eq!(url_expiry(url), Some(1_790_000_000));
         assert_eq!(url_expiry("https://x/y"), None);
+    }
+
+    #[test]
+    fn the_normal_variant_wins_over_drc() {
+        let body = json!({
+            "playabilityStatus": {"status": "OK"},
+            "streamingData": {"adaptiveFormats": [
+                {"itag": 140, "mimeType": "audio/mp4; codecs=\"mp4a.40.2\"", "isDrc": true,
+                 "url": "https://drc?xtags=drc%3D1", "contentLength": "100"},
+                {"itag": 140, "mimeType": "audio/mp4; codecs=\"mp4a.40.2\"",
+                 "url": "https://normal", "contentLength": "200"}
+            ]}
+        });
+        let s = parse_player(&body, &AudioPrefs::default(), &client(), 0).unwrap();
+        assert_eq!(s.url, "https://normal");
+        assert_eq!(s.content_length, Some(200));
     }
 
     #[test]

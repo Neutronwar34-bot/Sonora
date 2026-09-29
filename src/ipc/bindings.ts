@@ -154,6 +154,8 @@ export const commands = {
 	jamStart: () => typedError<string, AppError>(__TAURI_INVOKE("jam_start")),
 	jamJoin: (jamId: string) => typedError<null, AppError>(__TAURI_INVOKE("jam_join", { jamId })),
 	jamLeave: () => typedError<null, AppError>(__TAURI_INVOKE("jam_leave")),
+	/**  The note of the last crash, removed once read. */
+	lastCrash: () => __TAURI_INVOKE<string | null>("last_crash"),
 	/**  Looks for a newer version at `url` (a `latest.json`). */
 	updateCheck: (url: string) => typedError<{
 	version: string,
