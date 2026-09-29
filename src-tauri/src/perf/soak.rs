@@ -44,7 +44,31 @@ async fn until(
     None
 }
 
+/// `SONORA_BRIDGE_PROBE=1`: checks that the hidden Spotify web player hands
+/// over a token (an anonymous one is enough to prove the capture works).
+fn probe_bridge(app: &AppHandle) {
+    if std::env::var_os("SONORA_BRIDGE_PROBE").is_none() {
+        return;
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        let t = Instant::now();
+        let tokens = crate::spotify_web::tokens(&app);
+        let result = sonora_sync::spotify::TokenSource::token(tokens.as_ref(), false).await;
+        match result {
+            Ok(tok) => tracing::warn!(
+                ms = t.elapsed().as_millis() as u64,
+                prefix = &tok[..tok.len().min(6)],
+                "BRIDGE token captured (signed in)"
+            ),
+            Err(e) => tracing::warn!(ms = t.elapsed().as_millis() as u64, "BRIDGE result: {e}"),
+        }
+    });
+}
+
 pub fn start_if_requested(app: &AppHandle) {
+    probe_bridge(app);
     let Ok(list) = std::env::var("SONORA_SOAK") else {
         return;
     };
