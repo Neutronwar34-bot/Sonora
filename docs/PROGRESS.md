@@ -5,7 +5,7 @@ Leyenda: `[ ]` pendiente · `[~]` en curso · `[x]` hecha · `[!]` bloqueada (in
 Formato de nota: `[x] T0.1 — 2026-09-24 — qué se hizo / decisiones / deudas`
 
 ## Tarea actual
-T3.16
+T3.16 (parte pendiente con el usuario) · T4.9
 
 ## Fase 0 — Fundaciones
 - [x] T0.1 — 2026-09-23 — Plantilla oficial solid-ts integrada; ventana oculta hasta `app_ready` (con respaldo a 5 s); Biome, rustfmt y clippy configurados; workspace Cargo en la raíz (edition 2024). Toolchain local en `../.toolchain` (MSVC portable, rustup, pnpm) con `env.sh`/`env.ps1`. La primera compilación tarda ~30 min en esta máquina.
@@ -83,7 +83,7 @@ T3.16
 - [x] T3.19 — 2026-09-28 — Espejo en ambos sentidos (`sonora_sync::mirror` + `src-tauri/src/mirror.rs`, migración 009 `mirror_state`). Fusión a tres bandas contra el estado tras la última sincronización: un borrado en cualquier lado se borra, lo añadido en cualquier lado se añade, el orden remoto manda salvo que solo se reordenara aquí; textos (nombre, descripción) quedan con el lado que cambió. Se aplica a me gusta, playlists (canciones, orden, nombre, descripción, portada propia enviada como JPEG, playlists creadas aquí se crean allí, borradas aquí se borran allí; borradas en el móvil se desvinculan sin borrar la copia local), álbumes y artistas. Las canciones sin equivalente se quedan en su lado y se cuentan. Se ejecuta cada 5 min y 20 s después de cualquier cambio en la biblioteca. Evento `MirrorChanged`. Tests: fusión de listas y conjuntos en todos los casos, estado y traducción de ids en ambos sentidos, reemplazo ordenado conservando fechas.
 - [x] T3.20 — 2026-09-28 — Compartir doble: «Compartir…» en el menú de canciones abre un diálogo con enlaces de YouTube Music, Spotify (del vínculo del espejo o de la API gratuita de song.link/Odesli, en caché), Apple Music y el universal de song.link (con respaldo `song.link/y/<id>` sin red), copiar uno o todos. Comando `share_links`.
 - [x] T3.21 — 2026-09-28 — Tras una canción buscada suena su radio (como YouTube Music y Spotify), no el resto de resultados: `playWithRadio` espera la radio hasta 1,5 s y, si tarda más, la canción empieza sola y el autoplay sigue después. Aplica al resultado principal y a la lista de canciones/videos de la búsqueda.
-- [ ] T3.16 Cierre final
+- [ ] T3.16 Cierre final — **parcial (2026-09-29):** hecho: documentación (README, `supabase/LEEME.md`, specs nuevas), licencias completas, arreglo de los tirones de audio (búfer de 1,5 s, prioridad multimedia en Windows, instancia única, registro de cortes), versión 0.2.0 con instalador de PC y APK. **Pendiente con el usuario delante:** auditoría de rendimiento de los 10 temas (incluida la CPU de Aurora ≤ 3 %), revisión visual y de accesibilidad de Win95, Vaporwave y Aurora, y capturas finales (no se automatiza la interfaz mientras usa el equipo).
 
 ## Fase 3b — Cuentas y nube (Supabase, pedido del usuario 2026-09-28)
 - [x] N.1 — 2026-09-28 — Crate `sonora-cloud`: Auth de Supabase (registro con nombre visible, entrada con correo y contraseña, renovación del token 1 min antes o ante un 401, cierre) y PostgREST (select, insert, upsert con `on_conflict`, update, delete, RPC). Solo URL del proyecto y clave publishable (públicas); sesión en el llavero (`cloud.session`). Ajustes → Cuentas → «Cuenta de Sonora»: entrar o crear cuenta (aviso si el proyecto pide confirmar el correo), nombre, código de amigo, sincronizar ahora, cerrar sesión. Tests: sesiones, errores, codificación de filtros.

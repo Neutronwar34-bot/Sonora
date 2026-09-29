@@ -40,6 +40,12 @@ Claude Code lee `CLAUDE.md`, sigue las tareas en `docs/tasks/` y va marcando el 
 - **Copia de seguridad y restauración** de toda la biblioteca en un ZIP, e instaladores con actualizador opcional.
 - 10 temas: Neo, Brutal, Punk Zine, Ma, Terminal, Hi-Fi, Suizo, Win95, Vaporwave y Aurora.
 
+## Instalar
+
+- **PC (Windows):** ejecuta `Sonora_<versión>_x64-setup.exe`. Una versión nueva se instala encima y conserva tu biblioteca.
+- **Android (8.0 o superior):** copia `Sonora-<versión>.apk` al teléfono y ábrelo. La primera vez Android pide permitir «instalar apps desconocidas» para el explorador de archivos o el navegador que uses. Las versiones nuevas se instalan igual, encima. Al abrirla, acepta las notificaciones: son los controles de la pantalla de bloqueo.
+- En el teléfono, YouTube Music y Spotify se conectan desde el PC: entra con la misma **cuenta de Sonora** en los dos y la biblioteca llega sola.
+
 ## Cuentas y claves opcionales
 
 Todo es gratis. Se configuran en **Ajustes → Cuentas**, y la app explica cada paso:
