@@ -30,6 +30,8 @@ mod spotify_account;
 mod spotify_web;
 mod state;
 mod sync_jobs;
+#[cfg(desktop)]
+mod tray;
 mod video;
 mod youtube_account;
 mod ytm_account;
@@ -231,6 +233,11 @@ pub fn run() {
             app.manage(downloader);
             commands::tools::spawn_tool_maintenance(&app.state::<AppState>());
             #[cfg(desktop)]
+            match tray::start(app.handle()) {
+                Ok(()) => tray::follow_player(app.handle()),
+                Err(e) => tracing::warn!("no tray icon: {e}"),
+            }
+            #[cfg(desktop)]
             if let Some(w) = app.get_webview_window("main") {
                 fit_to_monitor(&w);
             }
@@ -248,6 +255,17 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
+            // Closing the window can keep the music playing in the tray.
+            #[cfg(desktop)]
+            if window.label() == "main"
+                && let tauri::WindowEvent::CloseRequested { api, .. } = event
+                && tray::closes_to_tray(window.app_handle())
+                && window.app_handle().tray_by_id("sonora").is_some()
+            {
+                api.prevent_close();
+                let _ = window.hide();
+                return;
+            }
             // The mini player never outlives the main window.
             if window.label() == "main"
                 && matches!(event, tauri::WindowEvent::Destroyed)

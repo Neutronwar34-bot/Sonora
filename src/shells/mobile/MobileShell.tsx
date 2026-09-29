@@ -7,6 +7,7 @@ import { Dynamic } from "solid-js/web";
 import { Icon } from "../../components/Icon";
 import { type MessageKey, t } from "../../i18n";
 import { artistNames } from "../../lib/format";
+import { watchInsets } from "../../lib/insets";
 import { NAV_ITEMS } from "../../routes";
 import { paletteColors } from "../../stores/palette";
 import { player, playerActions, position } from "../../stores/player";
@@ -81,6 +82,7 @@ export default function MobileShell(props: ShellProps) {
     href === "/" ? location.pathname === "/" : location.pathname.startsWith(href);
   // Menus and sheets are portaled: mark the document for their mobile styles.
   onMount(() => document.documentElement.setAttribute("data-mobile", ""));
+  onCleanup(watchInsets());
   onCleanup(() => document.documentElement.removeAttribute("data-mobile"));
   return (
     <div data-shell="mobile">

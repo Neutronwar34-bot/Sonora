@@ -225,6 +225,9 @@ const es = {
   "win.importPlaylist": "Importar playlist…",
   "win.resetLayout": "Reorganizar ventanas",
   "vapor.mode": "Modo vapor (más lento y grave)",
+  "settings.closeToTray": "Seguir en la bandeja al cerrar",
+  "settings.closeToTrayHint":
+    "Al cerrar la ventana, Sonora sigue sonando junto al reloj (icono pequeño). Clic en el icono para volver; clic derecho para reproducir, pasar canción o salir.",
   "settings.reducedEffects": "Efectos reducidos",
   "settings.reducedEffectsHint":
     "Sin desenfoques ni fondos animados (se activa sola con poca batería).",

@@ -225,6 +225,9 @@ const en: Messages = {
   "win.importPlaylist": "Import playlist…",
   "win.resetLayout": "Arrange windows",
   "vapor.mode": "Vapor mode (slower and lower)",
+  "settings.closeToTray": "Keep running in the tray when closed",
+  "settings.closeToTrayHint":
+    "Closing the window keeps Sonora playing next to the clock (small icon). Click the icon to come back; right-click to play, skip or quit.",
   "settings.reducedEffects": "Reduced effects",
   "settings.reducedEffectsHint":
     "No blur or animated backgrounds (turns on by itself on low battery).",

@@ -516,6 +516,8 @@ export type AppearanceSettings = {
 	/**  Interface scale in percent (90–130). */
 	ui_scale: number,
 	animations: Animations,
+	/**  Closing the window keeps Sonora playing in the notification area. */
+	close_to_tray?: boolean,
 };
 
 export type Artist = {

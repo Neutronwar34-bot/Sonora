@@ -181,6 +181,15 @@ function Appearance(p: { s: Settings }) {
         <span />
       </Row>
       <ThemePicker active={p.s.appearance.theme} />
+      <Show when={!isAndroid}>
+        <Row label={t("settings.closeToTray")} hint={t("settings.closeToTrayHint")}>
+          <Check
+            label={t("settings.closeToTray")}
+            checked={p.s.appearance.close_to_tray ?? true}
+            onChange={(close_to_tray) => patch("appearance", { close_to_tray })}
+          />
+        </Row>
+      </Show>
       <Row label={t("settings.reducedEffects")} hint={t("settings.reducedEffectsHint")}>
         <Check
           label={t("settings.reducedEffects")}

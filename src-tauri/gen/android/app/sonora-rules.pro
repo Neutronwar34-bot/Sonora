@@ -7,3 +7,7 @@
 -keepclasseswithmembernames class * {
     native <methods>;
 }
+# Called from the page (window.SonoraInsets, MainActivity.kt).
+-keepclassmembers class app.sonora.player.MainActivity$InsetsBridge {
+    @android.webkit.JavascriptInterface <methods>;
+}

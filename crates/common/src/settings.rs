@@ -134,6 +134,9 @@ pub struct AppearanceSettings {
     /// Interface scale in percent (90–130).
     pub ui_scale: u16,
     pub animations: Animations,
+    /// Closing the window keeps Sonora playing in the notification area.
+    #[serde(default = "yes")]
+    pub close_to_tray: bool,
 }
 
 impl Default for AppearanceSettings {
@@ -145,6 +148,7 @@ impl Default for AppearanceSettings {
             language: Language::System,
             ui_scale: 100,
             animations: Animations::System,
+            close_to_tray: true,
         }
     }
 }
@@ -198,6 +202,10 @@ pub struct PlaybackSettings {
 
 fn video_height() -> u32 {
     720
+}
+
+fn yes() -> bool {
+    true
 }
 
 fn one() -> f32 {
