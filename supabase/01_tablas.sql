@@ -11,8 +11,11 @@ create table if not exists public.profiles (
   display_name text not null default '',
   avatar_url   text,
   friend_code  text not null unique default upper(substr(encode(gen_random_bytes(6), 'hex'), 1, 8)),
+  -- «Escuchando ahora» que ven los amigos: {track, at}.
+  now_playing  jsonb,
   created_at   timestamptz not null default now()
 );
+alter table public.profiles add column if not exists now_playing jsonb;
 
 -- Amistades: una fila por petición; 'accepted' cuando la otra persona acepta.
 create table if not exists public.friendships (

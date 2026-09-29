@@ -1,4 +1,7 @@
 mod catalog;
+mod cloud_account;
+mod cloud_social;
+mod cloud_sync;
 mod commands;
 mod discord;
 mod discovery;
@@ -187,6 +190,9 @@ pub fn run() {
             discord::start(app.handle());
             enrich::start(app.handle());
             mirror::start(app.handle());
+            cloud_account::start(app.handle());
+            cloud_sync::start(app.handle());
+            cloud_social::start_presence(app.handle());
             discovery::start(app.handle().clone());
             ytm_account::start(app.handle().clone());
             sync_jobs::start_background(app.handle().clone());

@@ -2476,3 +2476,43 @@ a[data-ui="stats-rank-name"]:hover {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* --- Friends -------------------------------------------------------------- */
+
+[data-ui="friend-list"] {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+[data-ui="friend"] {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--space-unit) * 3);
+  padding: calc(var(--space-unit) * 3) calc(var(--space-unit) * 2);
+  border-bottom: 1px solid var(--border);
+}
+
+[data-ui="friend-main"] {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+[data-ui="friend-name"] {
+  font-weight: 600;
+}
+
+[data-ui="friend-sub"] {
+  overflow: hidden;
+  color: var(--fg-muted);
+  font-size: 0.875rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+[data-ui="friend-actions"] {
+  display: flex;
+  gap: calc(var(--space-unit) * 2);
+}

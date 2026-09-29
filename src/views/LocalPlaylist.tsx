@@ -1,8 +1,10 @@
 // Local playlist: rows loaded by ranges, drag to reorder (fractional index in
 // Rust), drop tracks in, remove, and edit name/description/cover.
+
 import { useNavigate, useSearchParams } from "@solidjs/router";
 import { createSignal, onCleanup, onMount, Show } from "solid-js";
 import { Dynamic } from "solid-js/web";
+import SharePlaylistDialog from "../components/SharePlaylistDialog";
 import { playlistMenu } from "../components/SidebarPlaylists";
 import TrackList from "../components/TrackList";
 import { createRangeList } from "../hooks/rangeList";
@@ -144,6 +146,7 @@ export default function LocalPlaylist(p: { id: string }) {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams<{ edit?: string }>();
   const [info, setInfo] = createSignal<PlaylistInfo | null | undefined>(undefined);
+  const [sharing, setSharing] = createSignal(false);
   const list = createRangeList<PlaylistItem>(
     async () => (await ipc.libPlaylistGet(p.id))?.track_count ?? 0,
     (offset, limit) => ipc.libPlaylistItems(p.id, offset, limit),
@@ -304,6 +307,16 @@ export default function LocalPlaylist(p: { id: string }) {
                 <Dynamic component={slot("Button")} onClick={() => setParams({ edit: "1" })}>
                   {t("playlist.edit")}
                 </Dynamic>
+                <Show when={!i().smart && !i().system}>
+                  <Dynamic component={slot("Button")} onClick={() => setSharing(true)}>
+                    {t("sharePl.button")}
+                  </Dynamic>
+                  <SharePlaylistDialog
+                    playlistId={p.id}
+                    open={sharing()}
+                    onClose={() => setSharing(false)}
+                  />
+                </Show>
                 <button
                   type="button"
                   data-ui="icon-button"

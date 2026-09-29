@@ -85,6 +85,15 @@ T3.16
 - [x] T3.21 — 2026-09-28 — Tras una canción buscada suena su radio (como YouTube Music y Spotify), no el resto de resultados: `playWithRadio` espera la radio hasta 1,5 s y, si tarda más, la canción empieza sola y el autoplay sigue después. Aplica al resultado principal y a la lista de canciones/videos de la búsqueda.
 - [ ] T3.16 Cierre final
 
+## Fase 3b — Cuentas y nube (Supabase, pedido del usuario 2026-09-28)
+- [x] N.1 — 2026-09-28 — Crate `sonora-cloud`: Auth de Supabase (registro con nombre visible, entrada con correo y contraseña, renovación del token 1 min antes o ante un 401, cierre) y PostgREST (select, insert, upsert con `on_conflict`, update, delete, RPC). Solo URL del proyecto y clave publishable (públicas); sesión en el llavero (`cloud.session`). Ajustes → Cuentas → «Cuenta de Sonora»: entrar o crear cuenta (aviso si el proyecto pide confirmar el correo), nombre, código de amigo, sincronizar ahora, cerrar sesión. Tests: sesiones, errores, codificación de filtros.
+- [x] N.2 — 2026-09-28 — Sincronización entre dispositivos (`src-tauri/src/cloud_sync.rs`, migración 010 `playlists.cloud_id/cloud_owner`): me gusta, álbumes y artistas (`library_items`, borrado lógico) y playlists (nombre, descripción, canciones y orden) con la misma fusión a tres bandas del espejo; playlists hechas aquí se suben, las de otros dispositivos se crean aquí, borradas aquí se marcan borradas allí, desaparecidas allí se desvinculan. Escuchas subidas por lotes de 500 desde la última enviada. Cada 5 min y 15 s después de cambios.
+- [x] N.3 — 2026-09-28 — Amigos: añadir por código (RPC `add_friend_by_code`), aceptar, quitar; vista nueva **Amigos** (`/friends`, al final de la navegación) con «escuchando ahora» (`profiles.now_playing`, publicado al cambiar de canción o pausar; se ignora pasados 20 min).
+- [x] N.4 — 2026-09-28 — Playlists compartidas: «Compartir con amigos» en la playlist (visible para los amigos y, opcionalmente, editable por uno) y «Compartidas contigo» en Amigos con «Guardar en mi biblioteca» (copia vinculada: solo lectura, o editable si eres editor).
+- [x] N.5 — 2026-09-28 — Blend con un amigo: escuchas de ambos de los últimos 90 días; primero las canciones que los dos escuchan, luego los favoritos de cada uno alternados, 50 sin repetir; playlist del sistema `blend:<amigo>`. Test del algoritmo.
+- [x] N.6 — 2026-09-28 — Jam: iniciar, unirse y salir; el estado compartido (canción, posición, reproduciendo, quién lo escribió) se consulta cada 1,5 s; los cambios de otros se siguen (canción, pausa, posición con tolerancia de 2,5 s), los cambios de canción y pausa propios se publican, y la deriva frente al último cambio ajeno se corrige aquí.
+- **[!] Pendiente (usuario):** ejecutar `supabase/01…04` en el SQL Editor (ver `supabase/LEEME.md`) y probar con dos cuentas reales; nada de la nube se ha probado contra el proyecto real todavía.
+
 ## Fase 4 — Android (añadida por decisión del usuario, 2026-09-26)
 - [ ] T4.1 Toolchain Android y compilación
 - [ ] T4.2 Audio en Android

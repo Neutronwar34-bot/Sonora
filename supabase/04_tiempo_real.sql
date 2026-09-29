@@ -6,7 +6,7 @@
 do $$
 declare t text;
 begin
-  foreach t in array array['playlists', 'playlist_items', 'playlist_members', 'friendships',
+  foreach t in array array['profiles', 'playlists', 'playlist_items', 'playlist_members', 'friendships',
                            'jam_sessions', 'jam_members', 'library_items'] loop
     if not exists (
       select 1 from pg_publication_tables

@@ -1447,6 +1447,134 @@ function AcoustId(p: { s: Settings }) {
   );
 }
 
+function CloudAccount() {
+  const [status, { refetch }] = createResource(() => ipc.cloudStatus().catch(() => null));
+  const [mode, setMode] = createSignal<"in" | "up">("in");
+  const [email, setEmail] = createSignal("");
+  const [password, setPassword] = createSignal("");
+  const [name, setName] = createSignal("");
+  const [busy, setBusy] = createSignal(false);
+  const run = async (step: () => Promise<unknown>, ok?: string) => {
+    setBusy(true);
+    try {
+      await step();
+      if (ok) showToast(ok, "success");
+    } catch (e) {
+      const detail = (e as { message?: string })?.message;
+      showToast(detail ? `${t("cloud.failed")} (${detail})` : t("cloud.failed"), "error");
+    } finally {
+      setBusy(false);
+      void refetch();
+    }
+  };
+  const submit = () =>
+    run(async () => {
+      if (mode() === "in") {
+        await ipc.cloudSignIn(email(), password());
+        showToast(t("cloud.signedIn"), "success");
+      } else {
+        const r = await ipc.cloudSignUp(email(), password(), name());
+        showToast(t(r.confirm_email ? "cloud.confirmEmail" : "cloud.created"), "success");
+      }
+      setPassword("");
+    });
+  return (
+    <Show
+      when={status()?.signed_in ? status() : null}
+      fallback={
+        <div data-ui="account-form">
+          <p data-ui="setting-hint">{t("cloud.hint")}</p>
+          <Dynamic
+            component={slot("Tabs")}
+            tabs={[
+              { id: "in", label: t("cloud.signIn") },
+              { id: "up", label: t("cloud.signUp") },
+            ]}
+            active={mode()}
+            onChange={(id: string) => setMode(id === "up" ? "up" : "in")}
+          />
+          <Show when={mode() === "up"}>
+            <input
+              data-ui="input"
+              type="text"
+              autocomplete="nickname"
+              aria-label={t("cloud.name")}
+              placeholder={t("cloud.name")}
+              value={name()}
+              onInput={(e) => setName(e.currentTarget.value)}
+            />
+          </Show>
+          <input
+            data-ui="input"
+            type="email"
+            autocomplete="email"
+            aria-label={t("cloud.email")}
+            placeholder={t("cloud.email")}
+            value={email()}
+            onInput={(e) => setEmail(e.currentTarget.value)}
+          />
+          <input
+            data-ui="input"
+            type="password"
+            autocomplete={mode() === "up" ? "new-password" : "current-password"}
+            aria-label={t("cloud.password")}
+            placeholder={t("cloud.password")}
+            value={password()}
+            onInput={(e) => setPassword(e.currentTarget.value)}
+          />
+          <Dynamic
+            component={slot("Button")}
+            variant="primary"
+            disabled={busy() || !email().includes("@") || password().length < 6}
+            onClick={() => void submit()}
+          >
+            {t(mode() === "in" ? "cloud.signIn" : "cloud.signUp")}
+          </Dynamic>
+        </div>
+      }
+    >
+      {(s) => (
+        <div data-ui="account-form">
+          <p data-ui="setting-hint">
+            {t("accounts.connectedAs", { user: s().profile?.display_name || s().email || "" })}
+            {s().profile ? ` · ${t("cloud.code", { code: s().profile?.friend_code ?? "" })}` : ""}
+          </p>
+          <input
+            data-ui="input"
+            type="text"
+            aria-label={t("cloud.name")}
+            placeholder={s().profile?.display_name ?? t("cloud.name")}
+            value={name()}
+            onInput={(e) => setName(e.currentTarget.value)}
+          />
+          <Dynamic
+            component={slot("Button")}
+            disabled={busy() || !name().trim()}
+            onClick={() => void run(() => ipc.cloudSetName(name()), t("cloud.nameSaved"))}
+          >
+            {t("cloud.saveName")}
+          </Dynamic>
+          <Dynamic
+            component={slot("Button")}
+            disabled={busy()}
+            onClick={() => void run(() => ipc.cloudSyncNow(), t("cloud.synced"))}
+          >
+            {t("cloud.syncNow")}
+          </Dynamic>
+          <Dynamic
+            component={slot("Button")}
+            variant="ghost"
+            disabled={busy()}
+            onClick={() => void run(() => ipc.cloudSignOut())}
+          >
+            {t("cloud.signOut")}
+          </Dynamic>
+        </div>
+      )}
+    </Show>
+  );
+}
+
 function BasePlatformRow(p: { s: Settings }) {
   const [status, setStatus] = createSignal<MirrorChanged | null>(null);
   onMount(() => {
@@ -1551,6 +1679,9 @@ function Accounts(p: { s: Settings }) {
           checked={p.s.accounts.scrobbling}
           onChange={(scrobbling) => patch("accounts", { scrobbling })}
         />
+      </Row>
+      <Row label={t("cloud.title")} hint={t("cloud.rowHint")}>
+        <CloudAccount />
       </Row>
       <BasePlatformRow s={p.s} />
       <Row label="YouTube Music" hint={t("ytm.recommendation")}>

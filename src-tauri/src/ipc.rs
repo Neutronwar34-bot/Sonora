@@ -6,8 +6,8 @@ use std::path::Path;
 use tauri_specta::{Builder, collect_commands, collect_events};
 
 use crate::commands::{
-    app, catalog, discovery, downloads, library, lyrics, player, scrobble, settings, sync, system,
-    tools, update,
+    app, catalog, cloud, discovery, downloads, library, lyrics, player, scrobble, settings, sync,
+    system, tools, update,
 };
 use crate::enrich::EnrichChanged;
 use crate::events::{DownloadsChanged, DownloadsProgress, LibraryChanged, SettingsChanged};
@@ -70,6 +70,24 @@ pub fn builder() -> Builder<tauri::Wry> {
             system::backup_create,
             system::backup_restore,
             system::app_restart,
+            cloud::cloud_status,
+            cloud::cloud_sign_up,
+            cloud::cloud_sign_in,
+            cloud::cloud_sign_out,
+            cloud::cloud_set_name,
+            cloud::cloud_sync_now,
+            cloud::friends_list,
+            cloud::friends_add,
+            cloud::friends_accept,
+            cloud::friends_remove,
+            cloud::shared_playlists,
+            cloud::shared_playlist_save,
+            cloud::playlist_share,
+            cloud::blend_make,
+            cloud::jam_list,
+            cloud::jam_start,
+            cloud::jam_join,
+            cloud::jam_leave,
             update::update_check,
             update::update_install,
             library::lib_album_set_saved,

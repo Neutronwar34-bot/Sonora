@@ -133,6 +133,27 @@ export const commands = {
 } | null, AppError>(__TAURI_INVOKE("backup_restore")),
 	/**  Restarts the app (after staging a restore). */
 	appRestart: () => __TAURI_INVOKE<void>("app_restart"),
+	cloudStatus: () => typedError<CloudStatus, AppError>(__TAURI_INVOKE("cloud_status")),
+	cloudSignUp: (email: string, password: string, name: string) => typedError<CloudSignUpResult, AppError>(__TAURI_INVOKE("cloud_sign_up", { email, password, name })),
+	cloudSignIn: (email: string, password: string) => typedError<null, AppError>(__TAURI_INVOKE("cloud_sign_in", { email, password })),
+	cloudSignOut: () => typedError<null, AppError>(__TAURI_INVOKE("cloud_sign_out")),
+	cloudSetName: (name: string) => typedError<null, AppError>(__TAURI_INVOKE("cloud_set_name", { name })),
+	/**  Syncs the library with the cloud now. */
+	cloudSyncNow: () => typedError<null, AppError>(__TAURI_INVOKE("cloud_sync_now")),
+	friendsList: () => typedError<Friend[], AppError>(__TAURI_INVOKE("friends_list")),
+	friendsAdd: (code: string) => typedError<null, AppError>(__TAURI_INVOKE("friends_add", { code })),
+	friendsAccept: (friendId: string) => typedError<null, AppError>(__TAURI_INVOKE("friends_accept", { friendId })),
+	friendsRemove: (friendId: string) => typedError<null, AppError>(__TAURI_INVOKE("friends_remove", { friendId })),
+	sharedPlaylists: () => typedError<SharedPlaylist[], AppError>(__TAURI_INVOKE("shared_playlists")),
+	sharedPlaylistSave: (cloudId: string) => typedError<null, AppError>(__TAURI_INVOKE("shared_playlist_save", { cloudId })),
+	/**  Shares a playlist with friends; `editor` may edit it too. */
+	playlistShare: (playlistId: string, shared: boolean, editor: string | null) => typedError<null, AppError>(__TAURI_INVOKE("playlist_share", { playlistId, shared, editor })),
+	/**  Makes the Blend with a friend; returns the playlist id. */
+	blendMake: (friendId: string) => typedError<string, AppError>(__TAURI_INVOKE("blend_make", { friendId })),
+	jamList: () => typedError<JamView[], AppError>(__TAURI_INVOKE("jam_list")),
+	jamStart: () => typedError<string, AppError>(__TAURI_INVOKE("jam_start")),
+	jamJoin: (jamId: string) => typedError<null, AppError>(__TAURI_INVOKE("jam_join", { jamId })),
+	jamLeave: () => typedError<null, AppError>(__TAURI_INVOKE("jam_leave")),
 	/**  Looks for a newer version at `url` (a `latest.json`). */
 	updateCheck: (url: string) => typedError<{
 	version: string,
@@ -555,6 +576,24 @@ export type Candidate = {
 	track: Track | null,
 };
 
+export type CloudProfile = {
+	id: string,
+	display_name: string,
+	friend_code: string,
+};
+
+export type CloudSignUpResult = {
+	signed_in: boolean,
+	/**  The project asks to confirm the email first. */
+	confirm_email: boolean,
+};
+
+export type CloudStatus = {
+	signed_in: boolean,
+	email: string | null,
+	profile: CloudProfile | null,
+};
+
 export type Diagnostics = {
 	version: string,
 	startup_ms: number | null,
@@ -678,6 +717,14 @@ export type FfmpegStatus = {
 
 export type Field = "title" | "artist" | "album" | "year" | "duration_ms" | "play_count" | "skip_count" | "liked" | "downloaded" | "kind" | "added_at" | "last_played_at";
 
+export type Friend = {
+	id: string,
+	name: string,
+	/**  `accepted`, `incoming` (they asked) or `outgoing` (waiting for them). */
+	status: string,
+	now_playing: NowPlaying | null,
+};
+
 export type Habits = {
 	/**  Listens per local hour (0–23). */
 	hours: number[],
@@ -728,6 +775,15 @@ export type ItemView = {
 	candidates: Candidate[],
 	chosen_id: string | null,
 	score: number | null,
+};
+
+export type JamView = {
+	id: string,
+	host_id: string,
+	host_name: string,
+	mine: boolean,
+	joined: boolean,
+	track: Track | null,
 };
 
 export type JobView = {
@@ -860,6 +916,12 @@ export type NewDownload = {
 };
 
 export type Normalization = "off" | "track" | "album";
+
+export type NowPlaying = {
+	track: Track,
+	/**  Unix seconds. */
+	at: number,
+};
 
 export type Op = "is" | "is_not" | "contains" | "not_contains" | "starts_with" | "gt" | "lt" | "between" | "in_last_days" | "not_in_last_days";
 
@@ -1176,6 +1238,15 @@ export type ShareLinks = {
 	apple_music: string | null,
 	/**  song.link page with buttons for every platform. */
 	universal: string | null,
+};
+
+export type SharedPlaylist = {
+	id: string,
+	name: string,
+	owner_name: string,
+	track_count: number,
+	/**  Already saved in this library. */
+	saved: boolean,
 };
 
 export type ShelfItem = { type: "track"; item: Track } | { type: "album"; item: AlbumSummary } | { type: "artist"; item: ArtistSummary } | { type: "playlist"; item: PlaylistSummary };

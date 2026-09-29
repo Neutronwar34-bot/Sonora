@@ -22,6 +22,8 @@ pub const SPOTIFY_TOKENS: &str = "spotify.tokens";
 /// YouTube Data API OAuth tokens (JSON) and the client secret of the user's project.
 pub const YOUTUBE_TOKENS: &str = "youtube.tokens";
 pub const YOUTUBE_CLIENT_SECRET: &str = "youtube.client_secret";
+/// Sonora cloud session (Supabase access and refresh tokens).
+pub const CLOUD_SESSION: &str = "cloud.session";
 
 fn entry(name: &str) -> keyring::Result<keyring::Entry> {
     keyring::Entry::new(SERVICE, name)

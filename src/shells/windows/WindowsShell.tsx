@@ -370,6 +370,7 @@ export default function WindowsShell(props: ShellProps) {
     { icon: "download", key: "nav.downloads", href: "/downloads" },
     { icon: "sync", key: "nav.sync", href: "/sync" },
     { icon: "chart", key: "nav.stats", href: "/stats" },
+    { icon: "users", key: "nav.friends", href: "/friends" },
     { icon: "settings", key: "win.controlPanel", href: "/settings" },
   ];
 

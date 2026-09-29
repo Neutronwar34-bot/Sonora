@@ -4,6 +4,7 @@
 pub mod api_cache;
 pub mod app_state;
 pub mod backup;
+pub mod cloud_store;
 pub mod collection;
 mod db;
 pub mod downloads;

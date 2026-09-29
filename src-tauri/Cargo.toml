@@ -39,6 +39,7 @@ sonora-library.workspace = true
 sonora-cache.workspace = true
 sonora-downloads.workspace = true
 sonora-sync.workspace = true
+sonora-cloud.workspace = true
 sonora-integrations.workspace = true
 tauri-plugin-dialog = "2"
 keyring = { version = "3", features = ["windows-native", "apple-native", "sync-secret-service", "crypto-rust"] }

@@ -18,6 +18,7 @@ export const routes: RouteDefinition[] = [
     component: lazy(() => import("./views/Explore").then((m) => ({ default: m.MoodView }))),
   },
   { path: "/stats", component: lazy(() => import("./views/Stats")) },
+  { path: "/friends", component: lazy(() => import("./views/Friends")) },
   { path: "/sync", component: lazy(() => import("./views/Sync")) },
   { path: "/settings/*section", component: lazy(() => import("./views/Settings")) },
   { path: "/now-playing", component: lazy(() => import("./views/NowPlaying")) },
@@ -39,4 +40,6 @@ export const NAV_ITEMS = [
   { href: "/sync", key: "nav.sync", icon: "sync" },
   { href: "/stats", key: "nav.stats", icon: "chart" },
   { href: "/settings", key: "nav.settings", icon: "settings" },
+  // Last: the Terminal theme maps digits 1–9 and 0 to the first ten entries.
+  { href: "/friends", key: "nav.friends", icon: "users" },
 ] as const;
