@@ -27,31 +27,57 @@ const TOKEN_TIMEOUT: Duration = Duration::from_secs(45);
 /// A token is renewed when it has less than this left.
 const MARGIN_MS: i64 = 5 * 60 * 1000;
 
-/// Injected before the web player's scripts: reports every access token the
-/// page receives from `/api/token`.
+/// Injected before the web player's scripts: reports the access token the
+/// page uses. Since 2026 the page embeds its first token (the "session"
+/// element) and only calls `/api/token` to renew it, so the token is taken
+/// from (1) that element, (2) the `Authorization: Bearer` header of the
+/// page's own API requests, and (3) `/api/token` answers.
 const BRIDGE_JS: &str = r#"(() => {
   if (window.__sonoraBridge) return;
   window.__sonoraBridge = true;
-  const report = (j) => {
-    if (!j || !j.accessToken) return;
-    const data = {
-      accessToken: j.accessToken,
-      expiresAt: j.accessTokenExpirationTimestampMs || 0,
-      anonymous: !!j.isAnonymous,
-    };
+  let last = "";
+  const send = (token, expiresAt, anonymous) => {
+    if (!token || token === last) return;
+    last = token;
+    const data = { accessToken: token, expiresAt: expiresAt || 0, anonymous: !!anonymous };
     try {
       location.assign("https://sonora-bridge.invalid/token#" + encodeURIComponent(JSON.stringify(data)));
     } catch (_) {}
   };
+  const report = (j) => {
+    if (j && j.accessToken) send(j.accessToken, j.accessTokenExpirationTimestampMs, j.isAnonymous);
+  };
+  // Tokens seen only in headers: assume the usual hour, minus a margin.
+  const fromHeader = (value) => {
+    const m = /^Bearer\s+(\S+)/i.exec(String(value || ""));
+    if (m) send(m[1], Date.now() + 50 * 60 * 1000, false);
+  };
+  const spotifyApi = (u) => /(^|\.)(spotify\.com|spotifycdn\.com)/.test(new URL(u, location.href).hostname);
   const isToken = (u) => typeof u === "string" && /\/api\/token\b|get_access_token/.test(u);
+  const readSession = () => {
+    const el = document.getElementById("session");
+    if (!el) return;
+    const text = el.textContent || "";
+    for (const parse of [(t) => JSON.parse(t), (t) => JSON.parse(atob(t))]) {
+      try {
+        report(parse(text));
+        return;
+      } catch (_) {}
+    }
+  };
+  document.addEventListener("DOMContentLoaded", readSession);
   const origFetch = window.fetch;
   window.fetch = function (input, init) {
-    const url = typeof input === "string" ? input : (input && input.url) || "";
-    const p = origFetch.apply(this, arguments);
-    if (isToken(url)) {
-      p.then((r) => r.clone().json()).then(report).catch(() => {});
+    try {
+      const url = typeof input === "string" ? input : (input && input.url) || "";
+      const headers = new Headers((init && init.headers) || (input && input.headers) || {});
+      if (url && spotifyApi(url)) fromHeader(headers.get("authorization"));
+      const p = origFetch.apply(this, arguments);
+      if (isToken(url)) p.then((r) => r.clone().json()).then(report).catch(() => {});
+      return p;
+    } catch (_) {
+      return origFetch.apply(this, arguments);
     }
-    return p;
   };
   const open = XMLHttpRequest.prototype.open;
   XMLHttpRequest.prototype.open = function (method, url) {
@@ -61,6 +87,11 @@ const BRIDGE_JS: &str = r#"(() => {
       });
     }
     return open.apply(this, arguments);
+  };
+  const setHeader = XMLHttpRequest.prototype.setRequestHeader;
+  XMLHttpRequest.prototype.setRequestHeader = function (name, value) {
+    if (String(name).toLowerCase() === "authorization") fromHeader(value);
+    return setHeader.apply(this, arguments);
   };
 })();"#;
 
