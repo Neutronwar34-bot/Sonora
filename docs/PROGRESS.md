@@ -5,7 +5,7 @@ Leyenda: `[ ]` pendiente · `[~]` en curso · `[x]` hecha · `[!]` bloqueada (in
 Formato de nota: `[x] T0.1 — 2026-09-24 — qué se hizo / decisiones / deudas`
 
 ## Tarea actual
-T3.16 (parte pendiente con el usuario) · T4.9
+T5.0 Conectar (fase 5, pedidos del 2026-09-30 en `docs/tasks/fase-5.md`) · pendientes con el usuario: T3.16, T4.9
 
 ## Fase 0 — Fundaciones
 - [x] T0.1 — 2026-09-23 — Plantilla oficial solid-ts integrada; ventana oculta hasta `app_ready` (con respaldo a 5 s); Biome, rustfmt y clippy configurados; workspace Cargo en la raíz (edition 2024). Toolchain local en `../.toolchain` (MSVC portable, rustup, pnpm) con `env.sh`/`env.ps1`. La primera compilación tarda ~30 min en esta máquina.
@@ -98,6 +98,7 @@ T3.16 (parte pendiente con el usuario) · T4.9
 - [x] N.4 — 2026-09-28 — Playlists compartidas: «Compartir con amigos» en la playlist (visible para los amigos y, opcionalmente, editable por uno) y «Compartidas contigo» en Amigos con «Guardar en mi biblioteca» (copia vinculada: solo lectura, o editable si eres editor).
 - [x] N.5 — 2026-09-28 — Blend con un amigo: escuchas de ambos de los últimos 90 días; primero las canciones que los dos escuchan, luego los favoritos de cada uno alternados, 50 sin repetir; playlist del sistema `blend:<amigo>`. Test del algoritmo.
 - [x] N.6 — 2026-09-28 — Jam: iniciar, unirse y salir; el estado compartido (canción, posición, reproduciendo, quién lo escribió) se consulta cada 1,5 s; los cambios de otros se siguen (canción, pausa, posición con tolerancia de 2,5 s), los cambios de canción y pausa propios se publican, y la deriva frente al último cambio ajeno se corrige aquí.
+- **Supabase (2026-09-30):** el usuario ya ejecutó 01–04. Le faltan `05_arreglo_politicas.sql` (repetible) y `06_conectar.sql` (T5.0).
 - **[!] Pendiente (usuario):** ejecutar `supabase/01…04` en el SQL Editor (ver `supabase/LEEME.md`) y probar con dos cuentas reales; nada de la nube se ha probado contra el proyecto real todavía.
 
 ## Fase 4 — Android (añadida por decisión del usuario, 2026-09-26)
@@ -113,6 +114,24 @@ T3.16 (parte pendiente con el usuario) · T4.9
 - [ ] T4.9 **[!]** Rendimiento en gama media: pendiente de medir en el teléfono del usuario (no hay emulador ni dispositivo aquí).
 - [x] T4.10 — 2026-09-29 — APK de release firmado (almacén de claves propio en `.toolchain/keys`, fuera del repositorio; `SONORA_KEYSTORE_PROPERTIES`), icono adaptativo con el de Sonora sobre fondo oscuro. Instalación: copiar el APK al teléfono y abrirlo (permitir «instalar apps desconocidas»); las actualizaciones se instalan igual encima.
 
+## Fase 5 — Pedidos del usuario (2026-09-30, `docs/tasks/fase-5.md`)
+- [~] T5.0 Conectar PC ↔ celular — SQL `supabase/06_conectar.sql` entregado al usuario.
+- [ ] T5.1 Botón «Sincronizar me gusta» (Me gusta y Sincronizar) y arreglar la importación trabada de ~5.000 me gusta y playlists de Spotify
+- [ ] T5.2 Calidad de audio alta (Opus) sin tirones: investigar decodificadores; opción en PC y Android
+- [x] T5.3 SQL de Conectar entregado antes que todo (ver T5.0)
+- [ ] T5.4 Recomendaciones al final de las playlists
+- [ ] T5.5 Biblioteca de Android más compacta
+- [ ] T5.6 Descubrimiento semanal de la plataforma principal (elegible), cada lunes y con «Actualizar»
+- [ ] T5.7 Mejor reproducción automática y recomendaciones propias
+- [ ] T5.8 DJ de Sonora (se le habla y pide; imagen para compartir)
+- [ ] T5.9 Explorar según el gusto y la plataforma principal
+- [ ] T5.10 Mixes y descubrimientos propios por género
+- [ ] T5.11 Portadas personalizadas de las playlists de Spotify
+- [ ] T5.12 Buscar abre con cuadrícula de géneros
+- [ ] T5.13 Artistas seguidos (Spotify y YouTube Music) y avisos de novedades
+- [ ] T5.14 «Añadir a Me gusta» con selección múltiple (Ctrl+A) no funciona
+- [ ] T5.15 Corazón en el mini reproductor
+
 ## Bloqueos
 - **Espacio en disco (2026-09-28).** `target/debug` llegó a 131 GB y llenó D: (el enlazador falló con LNK1318). Se borró y el perfil `dev` pasa a `debug = "line-tables-only"` (dependencias sin información de depuración). Un disco lleno también impide escribir la caché de audio: revisar su relación con los tirones en T3.16.
 - **Tirones de audio (prioridad, 2026-09-27).** Con el instalador en su PC, el usuario notó que el audio se traba unos 10 s después de empezar una canción (y a veces en desarrollo). La calidad del audio es prioritaria: sin tirones ni sensación de «lento». Investigar como muy tarde en T3.16, antes si se toca el motor. Sospechas: precarga/resolución de la siguiente pista, análisis de volumen, escrituras de caché o el búfer de 0,5 s en el HDD.
@@ -120,6 +139,7 @@ T3.16 (parte pendiente con el usuario) · T4.9
 - **Arranque en M1 (decidido 2026-09-26: opción c).** En esta máquina (WebView2 desde HDD) el arranque total es 1,5–2,2 s, pero la parte de la interfaz está en presupuesto (≤ 200 ms). Decisión del usuario: medir el arranque en otra máquina de referencia más adelante; no bloquea las fases siguientes. Pendiente: registrar esa medición en `docs/perf-history.md` cuando haya otra máquina.
 
 ## Deuda
+- Sin cliente de Supabase Realtime: Jam y Conectar usan sondeos cortos. Un WebSocket (Phoenix `postgres_changes`) bajaría la latencia y el tráfico.
 - Radio infinita: `get_watch_playlist` devuelve continuación, pero el reproductor aún no pide más pistas al acabarse la cola de radio.
 - Variantes de imagen `ascii`, `duotone` y `blob` pendientes (con los temas Terminal, Punk y Aurora).
 - La bonificación de la caché de audio se alimenta con me gusta; falta con número de reproducciones.
