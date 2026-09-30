@@ -7,4 +7,6 @@
     <string name="unlike">Quitar me gusta</string>
     <string name="widget_small">Sonora: reproducir y siguiente</string>
     <string name="widget_medium">Sonora: ahora suena</string>
+    <string name="loading">Cargando…</string>
+    <string name="tap_to_open">Toca para abrir Sonora y seguir escuchando</string>
 </resources>

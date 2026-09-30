@@ -53,7 +53,10 @@ open class SonoraWidget : AppWidgetProvider() {
       }
       if (layout == R.layout.widget_medium) {
         v.setTextViewText(R.id.widget_title, s?.title ?: context.getString(R.string.app_name))
-        v.setTextViewText(R.id.widget_artist, s?.artist ?: "")
+        v.setTextViewText(
+          R.id.widget_artist,
+          if (s?.loading == true) context.getString(R.string.loading) else s?.artist ?: ""
+        )
         v.setOnClickPendingIntent(R.id.widget_previous, action(context, PlaybackService.ACTION_PREVIOUS, 3))
         v.setOnClickPendingIntent(R.id.widget_like, action(context, PlaybackService.ACTION_LIKE, 4))
         v.setImageViewResource(

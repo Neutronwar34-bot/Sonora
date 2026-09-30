@@ -16,7 +16,9 @@ import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.support.v4.media.MediaMetadataCompat
 import android.support.v4.media.session.MediaSessionCompat
 import android.support.v4.media.session.PlaybackStateCompat
@@ -35,6 +37,16 @@ class PlaybackService : Service() {
   private var audioManager: AudioManager? = null
   private var focusRequest: AudioFocusRequest? = null
   private var noisyRegistered = false
+  private var foreground = false
+  private val handler = Handler(Looper.getMainLooper())
+
+  /** Paused for a long time: let Android reclaim the app (the notification stays). */
+  private val leaveForeground = Runnable {
+    if (current?.playing != true) {
+      stopForeground(STOP_FOREGROUND_DETACH)
+      foreground = false
+    }
+  }
 
   private val noisy = object : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -61,11 +73,13 @@ class PlaybackService : Service() {
     (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).createNotificationChannel(channel)
     session = MediaSessionCompat(this, "Sonora").apply {
       setCallback(object : MediaSessionCompat.Callback() {
-        override fun onPlay() = SonoraNative.send(SonoraNative.PLAY)
-        override fun onPause() = SonoraNative.send(SonoraNative.PAUSE)
-        override fun onSkipToNext() = SonoraNative.send(SonoraNative.NEXT)
-        override fun onSkipToPrevious() = SonoraNative.send(SonoraNative.PREVIOUS)
-        override fun onSeekTo(pos: Long) = SonoraNative.send(SonoraNative.SEEK, pos)
+        override fun onPlay() = userCommand(SonoraNative.PLAY, loads = true)
+        override fun onPause() = userCommand(SonoraNative.PAUSE, loads = false)
+        override fun onSkipToNext() = userCommand(SonoraNative.NEXT, loads = true)
+        override fun onSkipToPrevious() = userCommand(SonoraNative.PREVIOUS, loads = true)
+        override fun onSeekTo(pos: Long) {
+          SonoraNative.send(SonoraNative.SEEK, pos)
+        }
         override fun onCustomAction(action: String, extras: android.os.Bundle?) {
           if (action == ACTION_LIKE) SonoraNative.send(SonoraNative.LIKE)
         }
@@ -76,18 +90,69 @@ class PlaybackService : Service() {
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
     when (intent?.action) {
-      ACTION_TOGGLE -> SonoraNative.send(SonoraNative.TOGGLE)
-      ACTION_NEXT -> SonoraNative.send(SonoraNative.NEXT)
-      ACTION_PREVIOUS -> SonoraNative.send(SonoraNative.PREVIOUS)
-      ACTION_LIKE -> SonoraNative.send(SonoraNative.LIKE)
+      ACTION_TOGGLE -> userCommand(SonoraNative.TOGGLE, loads = current?.playing != true)
+      ACTION_NEXT -> userCommand(SonoraNative.NEXT, loads = true)
+      ACTION_PREVIOUS -> userCommand(SonoraNative.PREVIOUS, loads = true)
+      ACTION_LIKE -> userCommand(SonoraNative.LIKE, loads = false)
+      // Started by the widget or by Rust: the notification must show at once.
+      else -> render(current ?: placeholder())
     }
-    current?.let { render(it) }
     return START_NOT_STICKY
+  }
+
+  private fun placeholder() = State(
+    getString(R.string.app_name), "", "", 0, 0, playing = false, loading = false,
+    liked = false, artPath = null,
+  )
+
+  /**
+   * A button of the notification, lock screen, headphones or widget. Shows
+   * "Loading..." at once when it starts playback (resuming after a long
+   * pause can take a moment); Rust's next update replaces it. If there is no
+   * player (Android closed the paused app), offers to open Sonora.
+   */
+  private fun userCommand(code: Int, loads: Boolean) {
+    if (loads) {
+      val s = (current ?: placeholder()).copy(playing = true, loading = true)
+      current = s
+      render(s)
+    }
+    if (!SonoraNative.send(code)) {
+      showOpenApp()
+    } else if (!loads) {
+      render(current ?: placeholder())
+    }
+  }
+
+  /** No player to talk to: a notification that opens the app. */
+  private fun showOpenApp() {
+    val s = (current ?: placeholder()).copy(playing = false, loading = false)
+    current = s
+    startAsForeground(buildNotification(s, null, getString(R.string.tap_to_open)))
+    stopForeground(STOP_FOREGROUND_DETACH)
+    foreground = false
+    SonoraWidget.refresh(this, s, null)
+  }
+
+  private fun startAsForeground(notification: Notification) {
+    try {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+      } else {
+        startForeground(NOTIFICATION_ID, notification)
+      }
+      foreground = true
+    } catch (e: RuntimeException) {
+      // Android may refuse from the background: the notification still shows.
+      (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
+        .notify(NOTIFICATION_ID, notification)
+    }
   }
 
   override fun onBind(intent: Intent?): IBinder? = null
 
   override fun onDestroy() {
+    handler.removeCallbacks(leaveForeground)
     abandonFocus()
     if (noisyRegistered) {
       unregisterReceiver(noisy)
@@ -151,19 +216,50 @@ class PlaybackService : Service() {
           if (s.liked) android.R.drawable.star_big_on else android.R.drawable.star_big_off
         )
         .setState(
-          if (s.playing) PlaybackStateCompat.STATE_PLAYING else PlaybackStateCompat.STATE_PAUSED,
-          s.positionMs, if (s.playing) 1f else 0f
+          when {
+            s.loading -> PlaybackStateCompat.STATE_BUFFERING
+            s.playing -> PlaybackStateCompat.STATE_PLAYING
+            else -> PlaybackStateCompat.STATE_PAUSED
+          },
+          s.positionMs, if (s.playing && !s.loading) 1f else 0f
         )
         .build()
     )
+    val status = if (s.loading) getString(R.string.loading) else null
+    val notification = buildNotification(s, art, status)
+    if (s.playing) {
+      handler.removeCallbacks(leaveForeground)
+      requestFocus()
+      if (!noisyRegistered) {
+        ContextCompat.registerReceiver(
+          this, noisy, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY),
+          ContextCompat.RECEIVER_NOT_EXPORTED
+        )
+        noisyRegistered = true
+      }
+      startAsForeground(notification)
+    } else if (foreground) {
+      // Paused: stay in the foreground a while, so play works at once
+      // after a pause; then Android may reclaim the app.
+      startAsForeground(notification)
+      handler.removeCallbacks(leaveForeground)
+      handler.postDelayed(leaveForeground, PAUSED_KEEP_MS)
+    } else {
+      (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).notify(NOTIFICATION_ID, notification)
+    }
+    SonoraWidget.refresh(this, s, art)
+  }
+
+  /** The media notification; `status` replaces the artist line. */
+  private fun buildNotification(s: State, art: Bitmap?, status: String?): Notification {
     val open = PendingIntent.getActivity(
       this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
       PendingIntent.FLAG_IMMUTABLE
     )
-    val notification: Notification = NotificationCompat.Builder(this, CHANNEL)
+    return NotificationCompat.Builder(this, CHANNEL)
       .setSmallIcon(R.drawable.ic_notification)
       .setContentTitle(s.title)
-      .setContentText(s.artist)
+      .setContentText(status ?: s.artist)
       .setLargeIcon(art)
       .setContentIntent(open)
       .setOnlyAlertOnce(true)
@@ -176,26 +272,6 @@ class PlaybackService : Service() {
       .addAction(android.R.drawable.ic_media_next, getString(R.string.next), intentFor(ACTION_NEXT, 3))
       .setStyle(MediaStyle().setMediaSession(session.sessionToken).setShowActionsInCompactView(0, 1, 2))
       .build()
-    if (s.playing) {
-      requestFocus()
-      if (!noisyRegistered) {
-        ContextCompat.registerReceiver(
-          this, noisy, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY),
-          ContextCompat.RECEIVER_NOT_EXPORTED
-        )
-        noisyRegistered = true
-      }
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-        startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
-      } else {
-        startForeground(NOTIFICATION_ID, notification)
-      }
-    } else {
-      // Paused: the notification stays (swipeable), the service may stop.
-      stopForeground(STOP_FOREGROUND_DETACH)
-      (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).notify(NOTIFICATION_ID, notification)
-    }
-    SonoraWidget.refresh(this, s, art)
   }
 
   data class State(
@@ -205,6 +281,7 @@ class PlaybackService : Service() {
     val durationMs: Long,
     val positionMs: Long,
     val playing: Boolean,
+    val loading: Boolean,
     val liked: Boolean,
     val artPath: String?,
   )
@@ -216,6 +293,8 @@ class PlaybackService : Service() {
     const val ACTION_NEXT = "app.sonora.player.NEXT"
     const val ACTION_PREVIOUS = "app.sonora.player.PREVIOUS"
     const val ACTION_LIKE = "app.sonora.player.LIKE"
+    /** How long a paused player keeps the service in the foreground. */
+    const val PAUSED_KEEP_MS = 30L * 60 * 1000
 
     @Volatile var instance: PlaybackService? = null
     @Volatile var current: State? = null
@@ -233,6 +312,7 @@ class PlaybackService : Service() {
       durationMs: Long,
       positionMs: Long,
       playing: Boolean,
+      loading: Boolean,
       liked: Boolean,
       artPath: String?,
     ) {
@@ -245,7 +325,7 @@ class PlaybackService : Service() {
         SonoraWidget.refresh(context, null, null)
         return
       }
-      val s = State(title, artist, album, durationMs, positionMs, playing, liked, artPath)
+      val s = State(title, artist, album, durationMs, positionMs, playing, loading, liked, artPath)
       current = s
       val running = instance
       if (running != null) {

@@ -14,14 +14,18 @@ object SonoraNative {
   const val SEEK = 6
   const val LIKE = 7
 
-  @JvmStatic external fun command(code: Int, arg: Long)
+  /** True when the player received it. */
+  @JvmStatic external fun command(code: Int, arg: Long): Boolean
 
-  /** Sends a command, ignoring a Rust side that is not loaded yet. */
-  fun send(code: Int, arg: Long = 0) {
+  /**
+   * Sends a command. False when there is no player to receive it: Android
+   * closed the app while it was paused (the native library loads with the
+   * activity) or it is still starting.
+   */
+  fun send(code: Int, arg: Long = 0): Boolean =
     try {
       command(code, arg)
     } catch (e: UnsatisfiedLinkError) {
-      // The native library loads with the activity; nothing to control yet.
+      false
     }
-  }
 }

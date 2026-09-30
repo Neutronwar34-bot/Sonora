@@ -38,6 +38,8 @@ struct Shown {
     duration_ms: i64,
     position_ms: i64,
     playing: bool,
+    /// Loading or buffering: the notification says so.
+    loading: bool,
     liked: bool,
     art: Option<String>,
 }
@@ -138,7 +140,7 @@ fn push(s: &Shown) -> jni::errors::Result<()> {
     env.call_static_method(
         class,
         "update",
-        "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;JJZZLjava/lang/String;)V",
+        "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;JJZZZLjava/lang/String;)V",
         &[
             JValue::Object(&context),
             JValue::Object(&title),
@@ -147,6 +149,7 @@ fn push(s: &Shown) -> jni::errors::Result<()> {
             JValue::Long(s.duration_ms),
             JValue::Long(s.position_ms),
             JValue::Bool(u8::from(s.playing)),
+            JValue::Bool(u8::from(s.loading)),
             JValue::Bool(u8::from(s.liked)),
             JValue::Object(&art),
         ],
@@ -172,6 +175,7 @@ async fn refresh(app: AppHandle, view: PlayerStateView) {
             duration_ms: 0,
             position_ms: 0,
             playing: false,
+            loading: false,
             liked: false,
             art: None,
         };
@@ -199,10 +203,8 @@ async fn refresh(app: AppHandle, view: PlayerStateView) {
             .unwrap_or_default(),
         duration_ms: t.duration_ms.unwrap_or(view.duration_ms) as i64,
         position_ms: view.position_ms as i64,
-        playing: matches!(
-            view.status,
-            PlaybackState::Playing | PlaybackState::Buffering
-        ),
+        playing: playing(view.status),
+        loading: loading(view.status),
         art,
     };
     let done = tauri::async_runtime::spawn_blocking(move || push(&shown)).await;
@@ -211,22 +213,32 @@ async fn refresh(app: AppHandle, view: PlayerStateView) {
     }
 }
 
+/// Playing, or about to (the notification shows pause and stays).
+fn playing(status: PlaybackState) -> bool {
+    matches!(
+        status,
+        PlaybackState::Playing | PlaybackState::Buffering | PlaybackState::Loading
+    )
+}
+
+fn loading(status: PlaybackState) -> bool {
+    matches!(status, PlaybackState::Buffering | PlaybackState::Loading)
+}
+
 /// Follows the player (track, play/pause, like) into the media session.
 pub fn start(app: &AppHandle) {
     let _ = APP.set(app.clone());
     let Some(player) = app.try_state::<Arc<Player>>() else {
         return;
     };
-    let last: Arc<Mutex<Option<(String, bool)>>> = Arc::default();
+    let last: Arc<Mutex<Option<(String, bool, bool)>>> = Arc::default();
     let handle = app.clone();
     player.observe(move |view| {
         let key = view.current.as_ref().map(|e| {
             (
                 e.track.video_id.clone(),
-                matches!(
-                    view.status,
-                    PlaybackState::Playing | PlaybackState::Buffering
-                ),
+                playing(view.status),
+                loading(view.status),
             )
         });
         {
@@ -267,12 +279,13 @@ pub extern "system" fn Java_app_sonora_player_SonoraNative_command(
     _class: JClass,
     code: jint,
     arg: jlong,
-) {
+) -> jni::sys::jboolean {
+    // Whether the player got it: if not, the service offers to open the app.
     let Some(app) = APP.get() else {
-        return;
+        return jni::sys::JNI_FALSE;
     };
     let Some(player) = app.try_state::<Arc<Player>>().map(|p| p.inner().clone()) else {
-        return;
+        return jni::sys::JNI_FALSE;
     };
     match code {
         PLAY => player.resume(),
@@ -286,4 +299,5 @@ pub extern "system" fn Java_app_sonora_player_SonoraNative_command(
         }
         _ => {}
     }
+    jni::sys::JNI_TRUE
 }
