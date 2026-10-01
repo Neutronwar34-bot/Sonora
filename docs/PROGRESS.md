@@ -126,7 +126,7 @@ T5.2 Calidad de audio (fase 5, pedidos del 2026-09-30 en `docs/tasks/fase-5.md`)
 - [ ] T5.8 DJ de Sonora (se le habla y pide; imagen para compartir)
 - [ ] T5.9 Explorar según el gusto y la plataforma principal
 - [ ] T5.10 Mixes y descubrimientos propios por género
-- [ ] T5.11 Portadas personalizadas de las playlists de Spotify
+- [x] T5.11 — 2026-09-30 — Las portadas de Spotify se leían pero nunca se aplicaban: ahora la portada personalizada (la fuente más ancha; los mosaicos automáticos `mosaic.scdn.co` no) se descarga a la carpeta de portadas y se pone en la playlist local, salvo que la portada local haya cambiado desde la última pasada (entonces gana la local y se sube). `PlaylistState.remote_cover` recuerda la URL traída. Arreglado también que la subida de portadas locales a Spotify leía `cover_path` (solo el nombre del archivo) como ruta completa y nunca enviaba nada.
 - [ ] T5.12 Buscar abre con cuadrícula de géneros
 - [ ] T5.13 Artistas seguidos (Spotify y YouTube Music) y avisos de novedades
 - [x] T5.14 — 2026-09-30 — Dos causas: con Ctrl+A en listas paginadas solo contaban las filas ya cargadas, y cientos de `lib_set_liked` en paralelo (cada uno con su recarga) se pisaban. Ahora la lista carga las filas que faltan antes del menú (`RangeList.loadRows`, prop `loadRows` en Me gusta, Biblioteca y playlists) y `lib_set_liked_many` guarda hasta 500 por llamada en dos transacciones (`likes::set_liked_many`) con una sola recarga y aviso «N canciones añadidas».

@@ -168,6 +168,19 @@ fn first_image(v: &Value, pointer: &str) -> Option<String> {
         .map(str::to_owned)
 }
 
+/// The widest source (playlist covers are shown big and imported as files).
+fn largest_image(v: &Value, pointer: &str) -> Option<String> {
+    v.pointer(pointer)?
+        .as_array()?
+        .iter()
+        .filter_map(|s| {
+            let url = s.get("url").and_then(Value::as_str)?;
+            Some((s.get("width").and_then(Value::as_u64).unwrap_or(0), url))
+        })
+        .max_by_key(|(w, _)| *w)
+        .map(|(_, url)| url.to_owned())
+}
+
 fn artist_names(v: &Value) -> Vec<String> {
     v.pointer("/artists/items")
         .and_then(Value::as_array)
@@ -314,7 +327,7 @@ pub fn library_playlists(data: &Value) -> Page<RemotePlaylist> {
                 title: text(d, "/name")?,
                 description: text(d, "/description"),
                 track_count: None,
-                thumbnail: first_image(d, "/images/items/0/sources"),
+                thumbnail: largest_image(d, "/images/items/0/sources"),
                 owner: text(d, "/ownerV2/data/name"),
             })
         })
@@ -608,5 +621,18 @@ mod tests {
     fn positions() {
         assert_eq!(position_before(None)["moveType"], "BOTTOM_OF_PLAYLIST");
         assert_eq!(position_before(Some("u"))["fromUid"], "u");
+    }
+
+    #[test]
+    fn playlist_covers_use_the_widest_source() {
+        let d = json!({ "images": { "items": [{ "sources": [
+            { "url": "https://img/s", "width": 60 },
+            { "url": "https://img/l", "width": 640 },
+            { "url": "https://img/m", "width": 300 }
+        ] }] } });
+        assert_eq!(
+            largest_image(&d, "/images/items/0/sources").as_deref(),
+            Some("https://img/l")
+        );
     }
 }

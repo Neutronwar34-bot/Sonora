@@ -93,8 +93,10 @@ struct PlaylistState {
     items: Vec<String>,
     name: String,
     description: String,
-    /// Hash of the custom cover last sent.
+    /// Hash of the custom cover last sent (or brought from Spotify).
     cover: Option<String>,
+    /// Spotify cover URL last brought here.
+    remote_cover: Option<String>,
 }
 
 struct Ctx {
@@ -585,7 +587,44 @@ async fn mirror_playlist(
         changed(&ctx.app, LibraryScope::Playlists, Some(local_id.to_owned()));
     }
     let mut cover = base.cover.clone();
-    if writable && let Some(path) = &info.cover_path {
+    let mut remote_cover = base.remote_cover.clone();
+    let covers_dir = ctx.app.state::<AppState>().covers_dir.clone();
+    // `cover_path` is a file name inside the covers directory.
+    let full = |name: &str| {
+        covers_dir
+            .as_ref()
+            .map(|d| d.join(name).to_string_lossy().into_owned())
+    };
+    let mut local_cover = info.cover_path.as_deref().and_then(full);
+    // A custom cover set on Spotify comes here, unless the local one changed
+    // since the last run (then the local one wins and goes there below).
+    let local_untouched = local_cover.as_deref().map(cover_hash).unwrap_or(None) == base.cover
+        || local_cover.is_none();
+    if let Some(url) = remote.thumbnail.as_deref().filter(|u| is_custom_cover(u))
+        && remote_cover.as_deref() != Some(url)
+        && local_untouched
+        && let Some(dir) = covers_dir.as_ref()
+    {
+        match fetch_cover(url, dir).await {
+            Ok(name) => {
+                let (l, n) = (local_id.to_owned(), name.clone());
+                ctx.db
+                    .write(move |c| playlists::set_cover(c, &l, Some(&n)))
+                    .await
+                    .map_err(err)?;
+                if let Some(old) = &info.cover_path {
+                    let _ = std::fs::remove_file(dir.join(old));
+                }
+                local_cover = full(&name);
+                cover = local_cover.as_deref().and_then(cover_hash);
+                remote_cover = Some(url.to_owned());
+                ctx.count(&ctx.pulled, 1);
+                changed(&ctx.app, LibraryScope::Playlists, Some(local_id.to_owned()));
+            }
+            Err(e) => tracing::debug!("cover not brought from Spotify: {e}"),
+        }
+    }
+    if writable && let Some(path) = &local_cover {
         let hash = cover_hash(path);
         if hash.is_some() && hash != base.cover {
             let p = path.clone();
@@ -613,9 +652,39 @@ async fn mirror_playlist(
             name,
             description,
             cover,
+            remote_cover,
         },
     )
     .await
+}
+
+/// Spotify's own mosaics (four album covers) are not a custom cover: Sonora
+/// draws its own from the songs.
+fn is_custom_cover(url: &str) -> bool {
+    !url.contains("mosaic.scdn.co")
+}
+
+/// Downloads a cover into the covers directory; returns its file name.
+async fn fetch_cover(url: &str, dir: &std::path::Path) -> Res<String> {
+    let res = sonora_common::http::client()
+        .get(url)
+        .send()
+        .await
+        .map_err(err)?
+        .error_for_status()
+        .map_err(err)?;
+    let bytes = res.bytes().await.map_err(err)?;
+    if bytes.len() > crate::commands::library::MAX_COVER_BYTES {
+        return Err("cover too large".into());
+    }
+    let ext = crate::commands::library::cover_extension(&bytes).ok_or("unsupported image")?;
+    let name = format!("{}.{ext}", playlists::new_id());
+    let path = dir.join(&name);
+    tauri::async_runtime::spawn_blocking(move || std::fs::write(path, bytes))
+        .await
+        .map_err(err)?
+        .map_err(err)?;
+    Ok(name)
 }
 
 async fn mirror_playlists(ctx: &Ctx, me: Option<&str>) -> Res<()> {
@@ -1173,6 +1242,7 @@ mod tests {
             name: "Mix".into(),
             description: String::new(),
             cover: Some("abc".into()),
+            remote_cover: None,
         };
         let json = serde_json::to_string(&s).unwrap();
         let back: PlaylistState = serde_json::from_str(&json).unwrap();
@@ -1181,6 +1251,16 @@ mod tests {
         // Older or partial data falls back to an empty base.
         let empty: PlaylistState = serde_json::from_str("{}").unwrap_or_default();
         assert!(empty.items.is_empty());
+    }
+
+    #[test]
+    fn spotify_mosaics_are_not_custom_covers() {
+        assert!(!is_custom_cover(
+            "https://mosaic.scdn.co/640/ab67616d0000b273"
+        ));
+        assert!(is_custom_cover(
+            "https://image-cdn-ak.spotifycdn.com/image/ab67706c0000"
+        ));
     }
 
     #[test]

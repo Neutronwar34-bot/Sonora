@@ -17,7 +17,7 @@ use crate::state::AppState;
 /// Liked tracks stay in the audio cache much longer than the rest.
 const LIKED_CACHE_BONUS_S: i64 = 30 * 24 * 3600;
 /// Custom covers larger than this are rejected (the UI resizes them first).
-const MAX_COVER_BYTES: usize = 4 * 1024 * 1024;
+pub(crate) const MAX_COVER_BYTES: usize = 4 * 1024 * 1024;
 /// Tracks per call, like the queue commands.
 const MAX_TRACKS: usize = 500;
 
@@ -487,7 +487,7 @@ pub async fn lib_playlist_update(
     Ok(())
 }
 
-fn cover_extension(bytes: &[u8]) -> Option<&'static str> {
+pub(crate) fn cover_extension(bytes: &[u8]) -> Option<&'static str> {
     match bytes {
         [0xFF, 0xD8, 0xFF, ..] => Some("jpg"),
         [0x89, b'P', b'N', b'G', ..] => Some("png"),
