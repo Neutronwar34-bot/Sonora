@@ -297,6 +297,12 @@ impl AudioEngine {
         self.send(Command::SetDevice(id));
     }
 
+    /// The system audio route changed (headphones connected or removed):
+    /// reopen the output so the sound follows it.
+    pub fn reopen_output(&self) {
+        self.send(Command::ReopenOutput);
+    }
+
     /// Starts or stops measuring output levels (costs a little in the callback).
     pub fn set_levels(&self, on: bool) {
         self.shared

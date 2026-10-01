@@ -14,6 +14,7 @@ import {
   type MirrorChanged,
   type Settings,
   type SettingsPatch,
+  type StreamFormat,
   type UpdateInfo,
 } from "../ipc";
 import { isAndroid } from "../lib/platform";
@@ -232,6 +233,17 @@ function Playback(p: { s: Settings }) {
             { value: "saver", label: t("settings.quality.saver") },
           ]}
           onChange={(quality) => patch("playback", { quality })}
+        />
+      </Row>
+      <Row label={t("settings.streamFormat")} hint={t("settings.streamFormatHint")}>
+        <Select<StreamFormat>
+          label={t("settings.streamFormat")}
+          value={p.s.playback.stream_format ?? "aac"}
+          options={[
+            { value: "opus", label: t("settings.streamFormat.opus") },
+            { value: "aac", label: t("settings.streamFormat.aac") },
+          ]}
+          onChange={(stream_format) => patch("playback", { stream_format })}
         />
       </Row>
       <Row label={t("settings.normalization")} hint={t("settings.normalizationHint")}>
@@ -1763,6 +1775,11 @@ function MirrorRow(p: { s: Settings }) {
             </p>
           </Show>
           <SyncLikesButton showStatus={false} />
+          <Check
+            label={t("weekly.fromBase")}
+            checked={p.s.library.weekly_from_base ?? true}
+            onChange={(weekly_from_base) => patch("library", { weekly_from_base })}
+          />
         </Show>
         <CopyLikes s={p.s} />
       </div>

@@ -59,6 +59,3 @@ debug = false
 [profile.dev.package.sonora-audio]
 opt-level = 3
 
-# Vendored with a one-line fix (see third_party/opus-decoder/SONORA.md).
-[patch.crates-io]
-opus-decoder = { path = "third_party/opus-decoder" }

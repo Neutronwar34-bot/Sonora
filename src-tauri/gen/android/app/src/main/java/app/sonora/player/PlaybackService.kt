@@ -13,6 +13,8 @@ import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.AudioAttributes
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.os.Build
@@ -57,17 +59,60 @@ class PlaybackService : Service() {
     }
   }
 
+  /** Paused by a short focus loss (a call, an assistant): resume after it. */
+  private var pausedByFocus = false
+
   private val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
     when (change) {
-      AudioManager.AUDIOFOCUS_LOSS, AudioManager.AUDIOFOCUS_LOSS_TRANSIENT ->
+      AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+        if (current?.playing == true) pausedByFocus = true
         SonoraNative.send(SonoraNative.PAUSE)
+      }
+      AudioManager.AUDIOFOCUS_LOSS -> {
+        // Another app took over: stay paused, and ask again on the next play.
+        pausedByFocus = false
+        focusRequest = null
+        SonoraNative.send(SonoraNative.PAUSE)
+      }
+      AudioManager.AUDIOFOCUS_GAIN -> {
+        if (pausedByFocus) SonoraNative.send(SonoraNative.PLAY)
+        pausedByFocus = false
+      }
     }
+  }
+
+  /**
+   * Bluetooth or wired headphones came or went: AAudio streams stay bound to
+   * the old device, so Rust reopens its output on the new route. Debounced:
+   * a Bluetooth connection reports several devices in a row.
+   */
+  private val routeChanged = Runnable { SonoraNative.send(SonoraNative.ROUTE_CHANGED) }
+
+  private val deviceCallback = object : AudioDeviceCallback() {
+    override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>) = onRoute(added)
+    override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>) = onRoute(removed)
+
+    private fun onRoute(devices: Array<out AudioDeviceInfo>) {
+      if (current == null || devices.none { it.isSink && isHeadphones(it.type) }) return
+      handler.removeCallbacks(routeChanged)
+      handler.postDelayed(routeChanged, ROUTE_SETTLE_MS)
+    }
+  }
+
+  private fun isHeadphones(type: Int): Boolean = when (type) {
+    AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
+    AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_WIRED_HEADSET,
+    AudioDeviceInfo.TYPE_USB_HEADSET, AudioDeviceInfo.TYPE_USB_DEVICE -> true
+    else -> Build.VERSION.SDK_INT >= 31 && (
+      type == AudioDeviceInfo.TYPE_BLE_HEADSET || type == AudioDeviceInfo.TYPE_BLE_SPEAKER
+    )
   }
 
   override fun onCreate() {
     super.onCreate()
     instance = this
     audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    audioManager?.registerAudioDeviceCallback(deviceCallback, handler)
     val channel = NotificationChannel(CHANNEL, getString(R.string.app_name), NotificationManager.IMPORTANCE_LOW)
     channel.setShowBadge(false)
     (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).createNotificationChannel(channel)
@@ -159,6 +204,8 @@ class PlaybackService : Service() {
       noisyRegistered = false
     }
     session.release()
+    audioManager?.unregisterAudioDeviceCallback(deviceCallback)
+    handler.removeCallbacks(routeChanged)
     instance = null
     super.onDestroy()
   }
@@ -295,6 +342,8 @@ class PlaybackService : Service() {
     const val ACTION_LIKE = "app.sonora.player.LIKE"
     /** How long a paused player keeps the service in the foreground. */
     const val PAUSED_KEEP_MS = 30L * 60 * 1000
+    // Wait for a new audio route to settle before reopening the output.
+    const val ROUTE_SETTLE_MS = 800L
 
     @Volatile var instance: PlaybackService? = null
     @Volatile var current: State? = null

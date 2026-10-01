@@ -64,6 +64,8 @@ struct CloudPlaylist {
     name: String,
     #[serde(default)]
     description: String,
+    #[serde(default)]
+    deleted: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -401,14 +403,19 @@ async fn sync_playlist(
 }
 
 async fn sync_playlists(ctx: &Ctx) -> Res<()> {
-    let remote: Vec<CloudPlaylist> = ctx
+    let rows: Vec<CloudPlaylist> = ctx
         .cloud
-        .select(
-            "playlists",
-            "select=id,owner_id,name,description&deleted=eq.false",
-        )
+        .select("playlists", "select=id,owner_id,name,description,deleted")
         .await
         .map_err(err)?;
+    // Deleted on another device: delete the copy here too (only unlinking
+    // it would upload it again as a new playlist).
+    let deleted_mine: HashSet<String> = rows
+        .iter()
+        .filter(|p| p.deleted && p.owner_id == ctx.me)
+        .map(|p| p.id.clone())
+        .collect();
+    let remote: Vec<CloudPlaylist> = rows.into_iter().filter(|p| !p.deleted).collect();
     let editor_of: HashSet<String> = ctx
         .cloud
         .select::<Membership>(
@@ -456,13 +463,19 @@ async fn sync_playlists(ctx: &Ctx) -> Res<()> {
             .await
             .map_err(err)?;
     }
-    // Gone from the cloud (deleted elsewhere or no longer shared): unlink.
+    // Gone from the cloud: deleted on another device (delete it here), or
+    // no longer shared with this account (keep it, unlinked).
     for link in &links {
         if !remote_by_id.contains_key(&link.cloud_id) {
             let id = link.local_id.clone();
+            let delete = link.owner.is_none() && deleted_mine.contains(&link.cloud_id);
             ctx.db
                 .write(move |c| {
-                    cloud_store::unlink(c, &id)?;
+                    if delete {
+                        playlists::delete(c, &id)?;
+                    } else {
+                        cloud_store::unlink(c, &id)?;
+                    }
                     mirror_store::remove(c, "cloud_playlist", &id)
                 })
                 .await
@@ -527,6 +540,7 @@ async fn sync_playlists(ctx: &Ctx) -> Res<()> {
             owner_id: ctx.me.clone(),
             name: p.name.clone(),
             description: p.description.clone().unwrap_or_default(),
+            deleted: false,
         };
         if let Err(e) = sync_playlist(ctx, &p.id, &remote, true).await {
             tracing::warn!(playlist = p.name, "cloud upload failed: {e}");
@@ -630,6 +644,80 @@ pub async fn run_once(app: &AppHandle) -> Res<()> {
 }
 
 /// Syncs every few minutes and shortly after library changes.
+/// Day of the 0.2.0/0.2.1 bug that duplicated playlists (2026-09-29, UTC).
+const DUPLICATES_FROM: i64 = 1_790_640_000;
+const DUPLICATES_TO: i64 = 1_790_726_400;
+const REPAIRED_KEY: &str = "repair.spotify_cloud_copies";
+
+/// Once: deletes the local copies that bug made of Spotify playlists. The
+/// next sync marks them deleted in the cloud, and the other devices
+/// (the phone) delete their copies too.
+async fn repair_spotify_copies(app: &AppHandle) -> Res<()> {
+    let db = app.state::<AppState>().db().await.map_err(|e| e.message)?;
+    if db
+        .read(|c| app_state::get(c, REPAIRED_KEY))
+        .map_err(err)?
+        .is_some()
+    {
+        return Ok(());
+    }
+    // Needs the account: the copies' cloud rows are deleted too, or the
+    // next sync would bring them back.
+    let Ok(cloud) = crate::cloud_account::cloud(app) else {
+        return Ok(());
+    };
+    let Some(me) = cloud.user_id() else {
+        return Ok(());
+    };
+    let copies: Vec<(String, String)> = db
+        .read(|c| {
+            let ids = cloud_store::spotify_cloud_copies(c, DUPLICATES_FROM, DUPLICATES_TO)?;
+            let links = cloud_store::links(c)?;
+            Ok(ids
+                .into_iter()
+                .filter_map(|id| {
+                    links
+                        .iter()
+                        .find(|l| l.local_id == id && l.owner.is_none())
+                        .map(|l| (id, l.cloud_id.clone()))
+                })
+                .collect())
+        })
+        .map_err(err)?;
+    for (_, cloud_id) in &copies {
+        cloud
+            .update(
+                "playlists",
+                &format!("id={}&owner_id={}", eq(cloud_id), eq(&me)),
+                &json!({ "deleted": true }),
+            )
+            .await
+            .map_err(err)?;
+    }
+    let n = copies.len();
+    db.write(move |c| {
+        for (id, _) in &copies {
+            playlists::delete(c, id)?;
+            mirror_store::remove(c, "cloud_playlist", id)?;
+        }
+        app_state::set(c, REPAIRED_KEY, &n.to_string())
+    })
+    .await
+    .map_err(err)?;
+    if n > 0 {
+        tracing::info!(
+            removed = n,
+            "duplicate playlists from the cloud bug removed"
+        );
+        let _ = LibraryChanged {
+            scope: LibraryScope::Playlists,
+            playlist_id: None,
+        }
+        .emit(app);
+    }
+    Ok(())
+}
+
 pub fn start(app: &AppHandle) {
     let kick = Arc::new(Notify::new());
     let k = kick.clone();
@@ -642,6 +730,9 @@ pub fn start(app: &AppHandle) {
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(Duration::from_secs(20)).await;
         loop {
+            if let Err(e) = repair_spotify_copies(&app).await {
+                tracing::warn!("duplicate playlists not repaired: {e}");
+            }
             let _ = run_once(&app).await;
             tokio::select! {
                 () = tokio::time::sleep(EVERY) => {}

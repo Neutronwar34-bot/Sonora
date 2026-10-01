@@ -449,11 +449,25 @@ pub enum LibrarySource {
     Spotify,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct LibrarySettings {
     pub local_folders: Vec<String>,
     #[serde(default)]
     pub source: LibrarySource,
+    /// "Discover Weekly" comes from the base platform (Spotify's own) when
+    /// it has one; otherwise, and when off, Sonora makes its own.
+    #[serde(default = "yes")]
+    pub weekly_from_base: bool,
+}
+
+impl Default for LibrarySettings {
+    fn default() -> Self {
+        Self {
+            local_folders: Vec::new(),
+            source: LibrarySource::default(),
+            weekly_from_base: true,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type, Default)]

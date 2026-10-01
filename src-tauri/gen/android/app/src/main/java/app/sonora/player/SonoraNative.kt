@@ -13,6 +13,7 @@ object SonoraNative {
   const val PREVIOUS = 5
   const val SEEK = 6
   const val LIKE = 7
+  const val ROUTE_CHANGED = 8
 
   /** True when the player received it. */
   @JvmStatic external fun command(code: Int, arg: Long): Boolean

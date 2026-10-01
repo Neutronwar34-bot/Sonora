@@ -278,3 +278,27 @@ html[data-mobile] [data-shell="mobile"] [data-ui="cell-album"],
 html[data-mobile] [data-shell="mobile"] [data-ui="track-header"] > :nth-child(3) {
   display: none;
 }
+
+/* Library on a phone (T5.5): three smaller cards per row instead of two big
+   ones, so more playlists, albums and artists fit on screen. */
+[data-shell="mobile"] [data-view="library"] [data-ui="shelf-items"] {
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: calc(var(--space-unit) * 2);
+}
+
+[data-shell="mobile"] [data-view="library"] [data-ui="card"] {
+  padding: calc(var(--space-unit) * 1);
+}
+
+[data-shell="mobile"] [data-view="library"] [data-ui="card-title"] {
+  font-size: 12px;
+}
+
+[data-shell="mobile"] [data-view="library"] [data-ui="card-subtitle"] {
+  font-size: 11px;
+}
+
+/* The play overlay is a hover affordance: on touch it only covers the art. */
+[data-shell="mobile"] [data-view="library"] [data-ui="card-play"] {
+  display: none;
+}

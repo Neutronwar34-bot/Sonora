@@ -10,6 +10,7 @@ import { type MessageKey, t } from "../i18n";
 import { artistNames } from "../lib/format";
 import { FILTERS, type FilterTab, loadMore, runSearch, search, tracksOf } from "../stores/search";
 import { slot } from "../themes/registry";
+import { Moods } from "./Explore";
 
 const FILTER_LABELS: Record<FilterTab, MessageKey> = {
   all: "search.filter.all",
@@ -40,11 +41,7 @@ export default function SearchView() {
     <section data-ui="view" data-view="search">
       <h1 class="visually-hidden">{t("nav.search")}</h1>
       <div data-ui="search-header">
-        <SearchBox
-          value={params.q ?? ""}
-          autofocus
-          onSubmit={(q) => setParams({ q, f: params.f })}
-        />
+        <SearchBox value={params.q ?? ""} onSubmit={(q) => setParams({ q, f: params.f })} />
         <Show when={search.query}>
           <Dynamic
             component={slot("Tabs")}
@@ -58,11 +55,11 @@ export default function SearchView() {
       <Show
         when={search.query}
         fallback={
-          <Dynamic
-            component={slot("EmptyState")}
-            title={t("search.emptyTitle")}
-            message={t("search.emptyMessage")}
-          />
+          // Like Spotify: genres and moods to browse, not a waiting text box.
+          <div data-ui="search-browse">
+            <h2 data-ui="shelf-title">{t("search.browseAll")}</h2>
+            <Moods />
+          </div>
         }
       >
         <Show when={search.local.length > 0}>

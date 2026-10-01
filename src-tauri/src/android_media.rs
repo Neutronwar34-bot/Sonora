@@ -28,6 +28,8 @@ const NEXT: jint = 4;
 const PREVIOUS: jint = 5;
 const SEEK: jint = 6;
 const LIKE: jint = 7;
+/// The audio route changed (Bluetooth or wired headphones came or went).
+const ROUTE_CHANGED: jint = 8;
 /// Cover size for the notification, lock screen and widgets.
 const COVER_PX: u32 = 512;
 
@@ -297,6 +299,7 @@ pub extern "system" fn Java_app_sonora_player_SonoraNative_command(
         LIKE => {
             tauri::async_runtime::spawn(toggle_like(app.clone(), player));
         }
+        ROUTE_CHANGED => player.reopen_output(),
         _ => {}
     }
     jni::sys::JNI_TRUE

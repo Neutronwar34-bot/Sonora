@@ -382,6 +382,21 @@ pub fn upsert_system(
     Ok(id)
 }
 
+/// Spotify's own "Discover Weekly" as brought by the mirror (its ids start
+/// with `37i9dQZEVXc`), the most recently refreshed if several are followed:
+/// (id, updated_at).
+pub fn spotify_discover_weekly(conn: &Connection) -> Result<Option<(String, i64)>> {
+    Ok(conn
+        .prepare_cached(
+            "SELECT id, updated_at FROM playlists
+             WHERE remote_spotify_id LIKE '37i9dQZEVXc%'
+               AND (lower(name) LIKE '%discover weekly%' OR lower(name) LIKE '%descubrimiento semanal%')
+             ORDER BY updated_at DESC LIMIT 1",
+        )?
+        .query_row([], |r| Ok((r.get(0)?, r.get(1)?)))
+        .optional()?)
+}
+
 /// Deletes generated playlists whose kind starts with `prefix` and isn't in `keep`.
 pub fn remove_system_except(conn: &Connection, prefix: &str, keep: &[String]) -> Result<()> {
     let kinds: Vec<String> = conn

@@ -4,6 +4,7 @@
 import { useNavigate, useSearchParams } from "@solidjs/router";
 import { createSignal, onCleanup, onMount, Show } from "solid-js";
 import { Dynamic } from "solid-js/web";
+import PlaylistRecommendations from "../components/PlaylistRecommendations";
 import SharePlaylistDialog from "../components/SharePlaylistDialog";
 import { playlistMenu } from "../components/SidebarPlaylists";
 import TrackList from "../components/TrackList";
@@ -159,6 +160,18 @@ export default function LocalPlaylist(p: { id: string }) {
   const context = (): PlayContext => ({ kind: "playlist", id: p.id, name: title() });
   /** Generated playlists (mixes, discovery, radar) can only be copied. */
   const readOnly = () => Boolean(info()?.system);
+  const [refreshing, setRefreshing] = createSignal(false);
+  const refreshWeekly = async () => {
+    setRefreshing(true);
+    try {
+      const n = await ipc.discoveryRefreshWeekly();
+      showToast(t("weekly.refreshed", { count: n }), "success");
+    } catch {
+      showToast(t("weekly.refreshFailed"), "error");
+    } finally {
+      setRefreshing(false);
+    }
+  };
   /** Smart playlists compute their songs: no adding, removing or reordering. */
   const fixedItems = () => readOnly() || Boolean(info()?.smart);
   const saveCopy = async () => {
@@ -279,6 +292,16 @@ export default function LocalPlaylist(p: { id: string }) {
                   {t("playlist.saveCopy")}
                 </Dynamic>
               </Show>
+              <Show when={i().system === "discover_weekly"}>
+                <Dynamic
+                  component={slot("Button")}
+                  variant="ghost"
+                  disabled={refreshing()}
+                  onClick={() => void refreshWeekly()}
+                >
+                  {refreshing() ? t("weekly.refreshing") : t("weekly.refresh")}
+                </Dynamic>
+              </Show>
               <Show when={!readOnly()}>
                 <label data-ui="check" title={t("playlist.keepDownloadedHint")}>
                   <input
@@ -365,6 +388,9 @@ export default function LocalPlaylist(p: { id: string }) {
                       ]
                 }
               />
+            </Show>
+            <Show when={!fixedItems()}>
+              <PlaylistRecommendations playlist={i()} />
             </Show>
             <Show when={editing() && !readOnly()}>
               <EditDialog info={i()} open={editing()} onClose={closeEdit} />

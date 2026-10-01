@@ -1,6 +1,6 @@
 //! Discovery commands: generated playlists and new releases for the home view.
 
-use sonora_common::AlbumSummary;
+use sonora_common::{AlbumSummary, Track};
 use sonora_library::playlists::PlaylistInfo;
 use tauri::State;
 
@@ -22,5 +22,28 @@ pub async fn discovery_mixes(state: State<'_, AppState>) -> AppResult<Vec<Playli
 pub async fn discovery_new_releases(state: State<'_, AppState>) -> AppResult<Vec<AlbumSummary>> {
     crate::discovery::new_releases(&state)
         .await
+        .map_err(AppError::internal)
+}
+
+/// "Recommended songs" under a playlist; `round` asks for other ones.
+#[tauri::command]
+#[specta::specta]
+pub async fn playlist_recommendations(
+    state: State<'_, AppState>,
+    playlist_id: String,
+    round: u32,
+) -> AppResult<Vec<Track>> {
+    crate::discovery::playlist_recommendations(&state, &playlist_id, round)
+        .await
+        .map_err(AppError::internal)
+}
+
+/// "Refresh" on the weekly discovery. Returns its number of songs.
+#[tauri::command]
+#[specta::specta]
+pub async fn discovery_refresh_weekly(app: tauri::AppHandle) -> AppResult<u32> {
+    crate::discovery::refresh_weekly(&app)
+        .await
+        .map(|n| n as u32)
         .map_err(AppError::internal)
 }

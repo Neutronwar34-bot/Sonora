@@ -79,10 +79,24 @@ async fn cycle(app: &AppHandle) -> Result<(), String> {
         tracing::info!(mixes = n, "daily mixes regenerated");
         changed(app);
     }
-    if updated(&|k| k == DISCOVER_WEEKLY).is_none_or(|t| t < mixes::week_start(now)) {
-        let n = weekly_discovery(&db, &ytm, now).await?;
-        tracing::info!(tracks = n, "weekly discovery regenerated");
-        changed(app);
+    let weekly_at = updated(&|k| k == DISCOVER_WEEKLY);
+    match base_weekly(&state, &db).await? {
+        // The base platform's own, refreshed by the mirror: copy it whenever
+        // it changed (Spotify renews it on Mondays).
+        Some((id, at)) => {
+            if weekly_at.is_none_or(|t| t < at) {
+                let n = copy_weekly(&db, &id).await?;
+                tracing::info!(tracks = n, "weekly discovery copied from Spotify");
+                changed(app);
+            }
+        }
+        None => {
+            if weekly_at.is_none_or(|t| t < mixes::week_start(now)) {
+                let n = weekly_discovery(&db, &ytm, now).await?;
+                tracing::info!(tracks = n, "weekly discovery regenerated");
+                changed(app);
+            }
+        }
     }
     if release_radar(&db, &ytm, now).await? {
         changed(app);
@@ -191,6 +205,64 @@ async fn daily_mixes(db: &Arc<Database>, ytm: &Ytm, now: i64) -> Result<usize, S
     Ok(kept.len())
 }
 
+/// Spotify's "Discover Weekly" (id, last refresh) when the user takes it
+/// from the base platform and the mirror brought it.
+async fn base_weekly(
+    state: &AppState,
+    db: &Arc<Database>,
+) -> Result<Option<(String, i64)>, String> {
+    use sonora_common::settings::BasePlatform;
+    // Spotify is the base whenever it's connected (the mirror runs then).
+    let from_spotify = state.settings.lock().is_ok_and(|s| {
+        s.library.weekly_from_base
+            && (s.accounts.spotify_user.is_some()
+                || s.accounts.base_platform == BasePlatform::Spotify)
+    });
+    if !from_spotify {
+        return Ok(None);
+    }
+    read(db, playlists::spotify_discover_weekly).await
+}
+
+async fn copy_weekly(db: &Arc<Database>, from: &str) -> Result<usize, String> {
+    let id = from.to_owned();
+    let items = read(db, move |c| playlists::items_range(c, &id, 0, 500)).await?;
+    let tracks: Vec<Track> = items.into_iter().map(|i| i.track).collect();
+    if tracks.is_empty() {
+        return Ok(0);
+    }
+    let n = tracks.len();
+    db.write(move |c| {
+        playlists::upsert_system(
+            c,
+            DISCOVER_WEEKLY,
+            "Discover Weekly",
+            Some("Spotify"),
+            &tracks,
+        )
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    Ok(n)
+}
+
+/// "Refresh" on the weekly discovery: brings the base platform's again
+/// (after a mirror run) or makes Sonora's own anew.
+pub async fn refresh_weekly(app: &AppHandle) -> Result<usize, String> {
+    let state = app.state::<AppState>();
+    let ytm = state.ytm.clone().ok_or("catalog unavailable")?;
+    let db = state.db().await.map_err(|e| e.message)?;
+    if base_weekly(&state, &db).await?.is_some() {
+        let _ = crate::mirror::run_once(app).await;
+    }
+    let n = match base_weekly(&state, &db).await? {
+        Some((id, _)) => copy_weekly(&db, &id).await?,
+        None => weekly_discovery(&db, &ytm, unix_now()).await?,
+    };
+    changed(app);
+    Ok(n)
+}
+
 async fn weekly_discovery(db: &Arc<Database>, ytm: &Ytm, now: i64) -> Result<usize, String> {
     let month = read(db, move |c| mixes::plays_since(c, now - 30 * DAY)).await?;
     let window = read(db, move |c| mixes::plays_since(c, now - WINDOW_DAYS * DAY)).await?;
@@ -291,6 +363,74 @@ pub async fn new_releases(state: &AppState) -> Result<Vec<AlbumSummary>, String>
     read(&db, move |c| releases::recent(c, since)).await
 }
 
+/// Songs shown under a playlist (T5.4).
+const RECOMMEND_SIZE: usize = 10;
+/// Seeds per round of recommendations.
+const RECOMMEND_SEEDS: usize = 3;
+
+/// "Recommended songs" for a playlist, like Spotify's: radios of a few of
+/// its songs, ranked by how many radios agree, without what it already has.
+/// `round` picks other seeds (the "Refresh" button).
+pub async fn playlist_recommendations(
+    state: &AppState,
+    playlist_id: &str,
+    round: u32,
+) -> Result<Vec<Track>, String> {
+    let ytm = state.ytm.clone().ok_or("catalog unavailable")?;
+    let db = state.db().await.map_err(|e| e.message)?;
+    let id = playlist_id.to_owned();
+    let items = read(&db, move |c| playlists::items_range(c, &id, 0, 500)).await?;
+    let have: Vec<Track> = items.into_iter().map(|i| i.track).collect();
+    let seeds = recommendation_seeds(&have, round, RECOMMEND_SEEDS);
+    let mut radios = Vec::new();
+    for seed in seeds {
+        radios.push(radio(&ytm, &seed).await);
+    }
+    Ok(rank_recommendations(&have, radios, RECOMMEND_SIZE))
+}
+
+/// Seeds spread over the playlist, shifted by `round`.
+fn recommendation_seeds(tracks: &[Track], round: u32, n: usize) -> Vec<String> {
+    let usable: Vec<&Track> = tracks
+        .iter()
+        .filter(|t| t.kind != sonora_common::TrackKind::Local)
+        .collect();
+    if usable.is_empty() {
+        return Vec::new();
+    }
+    let step = (usable.len() / n).max(1);
+    let mut out: Vec<String> = (0..n)
+        .map(|k| {
+            usable[(round as usize * 7 + k * step) % usable.len()]
+                .video_id
+                .clone()
+        })
+        .collect();
+    out.dedup();
+    out
+}
+
+/// Songs most radios agree on first (then in radio order), minus the
+/// playlist's own songs and repeats.
+fn rank_recommendations(have: &[Track], radios: Vec<Vec<Track>>, size: usize) -> Vec<Track> {
+    let skip: HashSet<&str> = have.iter().map(|t| t.video_id.as_str()).collect();
+    let mut votes: HashMap<String, usize> = HashMap::new();
+    for r in &radios {
+        for t in r {
+            *votes.entry(t.video_id.clone()).or_default() += 1;
+        }
+    }
+    let mut seen = HashSet::new();
+    let mut ordered: Vec<(usize, usize, Track)> = interleave(radios)
+        .into_iter()
+        .enumerate()
+        .filter(|(_, t)| !skip.contains(t.video_id.as_str()) && seen.insert(t.video_id.clone()))
+        .map(|(i, t)| (votes.get(&t.video_id).copied().unwrap_or(0), i, t))
+        .collect();
+    ordered.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+    ordered.into_iter().take(size).map(|(_, _, t)| t).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use sonora_common::TrackKind;
@@ -309,6 +449,27 @@ mod tests {
             kind: TrackKind::Song,
             year: None,
         }
+    }
+
+    #[test]
+    fn recommendations_skip_the_playlist_and_favor_agreement() {
+        let have = vec![t("a"), t("b")];
+        let radios = vec![vec![t("a"), t("x"), t("y")], vec![t("b"), t("y"), t("z")]];
+        let got: Vec<String> = rank_recommendations(&have, radios, 10)
+            .into_iter()
+            .map(|x| x.video_id)
+            .collect();
+        // y is in both radios; a and b are already in the playlist.
+        assert_eq!(got, ["y", "x", "z"]);
+    }
+
+    #[test]
+    fn seeds_rotate_with_the_round() {
+        let tracks: Vec<Track> = (0..9).map(|i| t(&i.to_string())).collect();
+        let first = recommendation_seeds(&tracks, 0, 3);
+        assert_eq!(first, ["0", "3", "6"]);
+        assert_ne!(recommendation_seeds(&tracks, 1, 3), first);
+        assert!(recommendation_seeds(&[], 0, 3).is_empty());
     }
 
     #[test]

@@ -14,7 +14,6 @@ cpal = { version = "0.18", features = ["realtime"] }
 crossbeam-channel = "0.5"
 ebur128 = "0.1.10"
 ogg = "0.9"
-opus-decoder = "0.1"
 reqwest = { workspace = true, features = ["blocking"] }
 rtrb = "0.4"
 rubato = { version = "5", default-features = false }
@@ -24,6 +23,7 @@ sonora-common.workspace = true
 specta.workspace = true
 # No ape/id3v1: trailing tags make the probe read the end of HTTP streams.
 symphonia = { version = "0.6", default-features = false, features = ["aac", "isomp4", "mp3", "flac", "mkv", "ogg", "pcm", "vorbis", "wav", "id3v2", "opt-simd"] }
+symphonia-adapter-libopus = "0.3"
 thiserror.workspace = true
 tracing.workspace = true
 

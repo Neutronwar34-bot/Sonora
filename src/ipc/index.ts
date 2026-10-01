@@ -314,6 +314,9 @@ export const ipc = {
   ytmMoodPlaylists: (params: string) => call(commands.ytmMoodPlaylists(params)),
   discoveryMixes: () => call(commands.discoveryMixes()),
   discoveryNewReleases: () => call(commands.discoveryNewReleases()),
+  discoveryRefreshWeekly: () => call(commands.discoveryRefreshWeekly()),
+  playlistRecommendations: (...a: Args<typeof commands.playlistRecommendations>) =>
+    call(commands.playlistRecommendations(...a)),
   discordStatus: () => commands.discordStatus(),
   scrobbleStatus: () => call(commands.scrobbleStatus()),
   scrobbleLastfmBegin: (apiKey: string, apiSecret: string) =>

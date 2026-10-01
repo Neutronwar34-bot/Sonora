@@ -55,7 +55,8 @@ function catalog(fetch: () => Promise<HomePage>) {
   );
 }
 
-function Moods() {
+/** Mood and genre tiles (also the start screen of Search). */
+export function Moods() {
   const [moods, { refetch }] = createResource(() => ipc.ytmMoodCategories().catch(() => null));
   return (
     <Switch>

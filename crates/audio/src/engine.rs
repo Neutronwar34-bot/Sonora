@@ -54,6 +54,9 @@ pub(crate) enum Command {
     Seek(Duration),
     Stop,
     SetDevice(Option<String>),
+    /// The system's audio route changed (Bluetooth headphones connected or
+    /// gone): reopen the same target so the sound follows the new device.
+    ReopenOutput,
     Shutdown,
 }
 
@@ -67,6 +70,12 @@ pub(crate) const NEAR_END: Duration = Duration::from_secs(15);
 /// Longest stretch of decoding before commands (pause, skip, seek) are read
 /// again: a slow decoder must never make the controls wait.
 const FILL_SLICE: Duration = Duration::from_millis(15);
+/// While the audio route changes (Bluetooth connecting) opening the output
+/// can fail for a moment: retry this often, for this long, before giving up.
+const REOPEN_RETRY: Duration = Duration::from_millis(400);
+const REOPEN_FOR: Duration = Duration::from_secs(12);
+/// How often the system default output device is checked (PC).
+const DEFAULT_DEVICE_EVERY: Duration = Duration::from_secs(2);
 
 /// Cache file extension for a stream MIME type.
 fn ext_for_mime(mime: Option<&str>) -> &'static str {
@@ -374,6 +383,11 @@ pub(crate) struct Engine {
     /// Late device callbacks already reported in the log.
     late_seen: u64,
     last_underrun_check: Instant,
+    /// A failed reopen to try again: (next attempt, give up at, resume at).
+    reopen_retry: Option<(Instant, Instant, Option<Duration>, bool)>,
+    /// System default output device last seen, and when it was checked.
+    default_device: Option<String>,
+    default_checked: Instant,
 }
 
 impl Engine {
@@ -408,6 +422,9 @@ impl Engine {
             underruns_seen: 0,
             late_seen: 0,
             last_underrun_check: Instant::now(),
+            reopen_retry: None,
+            default_device: None,
+            default_checked: Instant::now(),
         }
     }
 
@@ -471,6 +488,8 @@ impl Engine {
             let busy = self.needs_data();
             let wait = if busy {
                 Duration::ZERO
+            } else if self.reopen_retry.is_some() {
+                REOPEN_RETRY / 2
             } else if self.deck.is_some() || self.opening.is_some() {
                 Duration::from_millis(20)
             } else {
@@ -485,6 +504,12 @@ impl Engine {
             if self.shared.device_lost.swap(false, Ordering::Relaxed) {
                 self.reopen_output();
             }
+            if let Some((at, _, _, _)) = self.reopen_retry
+                && Instant::now() >= at
+            {
+                self.retry_reopen();
+            }
+            self.follow_default_device();
             if let Err(e) = self.fill() {
                 let id = self.deck.as_ref().map(|c| c.id.clone());
                 self.error(id, &e);
@@ -582,6 +607,11 @@ impl Engine {
             Command::SetDevice(id) => {
                 self.target = OutputTarget::Device(id);
                 if self.output.is_some() {
+                    self.reopen_output();
+                }
+            }
+            Command::ReopenOutput => {
+                if self.output.is_some() || self.reopen_retry.is_some() {
                     self.reopen_output();
                 }
             }
@@ -707,8 +737,8 @@ impl Engine {
 
     fn load(&mut self, item: PlayableItem, start: Duration, autoplay: bool) -> Result<()> {
         self.set_state(PlaybackState::Loading);
-        self.shared.running.store(false, Ordering::Relaxed);
-        self.ensure_output()?.flush();
+        // The old song fades out instead of being cut.
+        self.ensure_output()?.flush_faded(false);
         self.deck = None;
         self.clear_next();
         self.pending = None;
@@ -873,7 +903,7 @@ impl Engine {
             return Ok(());
         }
         if let Some(out) = &self.output {
-            out.flush();
+            out.flush_faded(true);
         }
         // During a transition, seek the track the listener hears.
         let audible = self.playing.as_ref().map(|t| t.id.clone());
@@ -932,10 +962,10 @@ impl Engine {
     }
 
     fn stop(&mut self) {
-        self.shared.running.store(false, Ordering::Relaxed);
         if let Some(out) = &self.output {
-            out.flush();
+            out.flush_faded(false);
         }
+        self.shared.running.store(false, Ordering::Relaxed);
         self.deck = None;
         self.next = None;
         self.opening = None;
@@ -1274,10 +1304,50 @@ impl Engine {
 
     /// Reopens the output (device change) and resumes at the same position.
     fn reopen_output(&mut self) {
-        let resume = self.position().map(|(p, _)| p);
-        let was_running = self.shared.running.load(Ordering::Relaxed);
+        // A retry in progress keeps the position and play state it saved.
+        let (resume, was_running) = match self.reopen_retry.take() {
+            Some((_, _, resume, running)) => (resume, running),
+            None => (
+                self.position().map(|(p, _)| p),
+                self.shared.running.load(Ordering::Relaxed),
+            ),
+        };
         self.shared.running.store(false, Ordering::Relaxed);
         self.output = None;
+        self.open_and_resume(resume, was_running, Instant::now() + REOPEN_FOR);
+    }
+
+    /// Following the system default (no device picked): when it changes
+    /// (Bluetooth headphones connected to the PC), the sound moves there.
+    /// Android reports route changes through its media service instead.
+    fn follow_default_device(&mut self) {
+        if cfg!(target_os = "android")
+            || !matches!(self.target, OutputTarget::Device(None))
+            || self.output.is_none()
+            || self.default_checked.elapsed() < DEFAULT_DEVICE_EVERY
+        {
+            return;
+        }
+        self.default_checked = Instant::now();
+        let now = crate::output::default_device_id();
+        match (&self.default_device, &now) {
+            (Some(old), Some(new)) if old != new => {
+                tracing::info!("default audio device changed: following it");
+                self.default_device = now;
+                self.reopen_output();
+            }
+            _ => self.default_device = now,
+        }
+    }
+
+    fn retry_reopen(&mut self) {
+        let Some((_, give_up, resume, running)) = self.reopen_retry.take() else {
+            return;
+        };
+        self.open_and_resume(resume, running, give_up);
+    }
+
+    fn open_and_resume(&mut self, resume: Option<Duration>, was_running: bool, give_up: Instant) {
         match Output::open(&self.target, self.shared.clone()) {
             Ok(out) => {
                 let (rate, ch) = (out.rate, out.channels as usize);
@@ -1303,6 +1373,12 @@ impl Engine {
                 }
                 self.shared.running.store(was_running, Ordering::Relaxed);
                 tracing::info!("audio output reopened");
+            }
+            // The new route (e.g. Bluetooth) is not ready yet: try again soon.
+            Err(e) if Instant::now() < give_up => {
+                tracing::debug!("audio output not ready, retrying: {e}");
+                self.reopen_retry =
+                    Some((Instant::now() + REOPEN_RETRY, give_up, resume, was_running));
             }
             Err(e) => {
                 let id = self.playing.as_ref().map(|c| c.id.clone());

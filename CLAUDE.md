@@ -48,7 +48,7 @@ La API interna de YouTube cambia sin aviso. Si algo de búsqueda, navegación o 
 
 ## Entorno local (Windows del usuario)
 
-Todo el toolchain vive en `D:\Repositorios\Reproductor musica\.toolchain` (fuera del repo, nada en C:): Rust (rustup), MSVC + Windows SDK portables, pnpm y sus cachés. Los datos de la app en desarrollo (BD, logs, cachés, perfil de WebView2) van a `.toolchain\appdata` mediante `SONORA_DATA_DIR` y `WEBVIEW2_USER_DATA_FOLDER`. Antes de compilar o ejecutar, carga el entorno:
+Todo el toolchain vive en `D:\Repositorios\Reproductor musica\.toolchain` (fuera del repo, nada en C:): Rust (rustup), MSVC + Windows SDK portables, cmake + Ninja portables (compilan libopus; `CMAKE_GENERATOR=Ninja` porque el MSVC portable no es una instalación de Visual Studio), pnpm y sus cachés. Los datos de la app en desarrollo (BD, logs, cachés, perfil de WebView2) van a `.toolchain\appdata` mediante `SONORA_DATA_DIR` y `WEBVIEW2_USER_DATA_FOLDER`. Antes de compilar o ejecutar, carga el entorno:
 
 ```
 . "/d/Repositorios/Reproductor musica/.toolchain/env.sh"          # Git Bash

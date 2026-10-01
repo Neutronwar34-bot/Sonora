@@ -168,6 +168,9 @@ pub struct Player {
     level_channels: Mutex<Vec<Channel<Levels>>>,
     /// Id pinned in the audio cache (the current track).
     pinned: Mutex<Option<String>>,
+    /// (track id, id whose stream plays): differ when a video plays as its
+    /// audio version. A refused stream is reported for the latter.
+    streaming: Mutex<Option<(String, String)>>,
     /// In-process observers of state changes (OS media session).
     observers: Mutex<Vec<StateObserver>>,
     /// Loudness (LUFS) learned from resolved streams, for cached replays of
@@ -222,6 +225,7 @@ impl Player {
             position_channels: Mutex::new(Vec::new()),
             level_channels: Mutex::new(Vec::new()),
             pinned: Mutex::new(None),
+            streaming: Mutex::new(None),
             observers: Mutex::default(),
             loudness_memo: Mutex::default(),
         });
@@ -497,6 +501,20 @@ impl Player {
             Some(e) if retry => {
                 // Expired URL or network hiccup: fetch a fresh URL, continue where we were.
                 if let Some(r) = &self.resolver {
+                    let stream_id = self
+                        .streaming
+                        .lock()
+                        .ok()
+                        .and_then(|s| s.clone())
+                        .filter(|(track, _)| *track == e.track.video_id)
+                        .map_or_else(|| e.track.video_id.clone(), |(_, id)| id);
+                    if is_refused(&message) {
+                        // googlevideo cut this URL mid-song: another client's
+                        // URL plays to the end (instead of pause/resume loops).
+                        r.report_refused(&stream_id);
+                    } else {
+                        r.invalidate(&stream_id);
+                    }
                     r.invalidate(&e.track.video_id);
                 }
                 self.start(e, pos, true);
@@ -623,8 +641,8 @@ impl Player {
         if let Some(path) = self
             .cache
             .as_ref()
-            // Only AAC: older Opus files would decode too slowly to play.
-            .and_then(|c| c.complete_path_as(&track.video_id, "m4a"))
+            // Either container: both decode far faster than real time now.
+            .and_then(|c| c.complete_path(&track.video_id))
         {
             return Ok(PlayableItem {
                 id: track.video_id.clone(),
@@ -645,6 +663,9 @@ impl Player {
             .audio_version_of(track)
             .await
             .unwrap_or_else(|| track.video_id.clone());
+        if let Ok(mut st) = self.streaming.lock() {
+            *st = Some((track.video_id.clone(), stream_id.clone()));
+        }
         let s = resolver
             .resolve(&stream_id, &self.prefs())
             .await
@@ -683,19 +704,25 @@ impl Player {
     /// "next" starts without waiting for the network.
     /// Stream preferences from the playback settings.
     ///
-    /// Playback always streams AAC (itag 140): the Opus decoder runs barely
-    /// faster than real time (1.5x on the user's PC, 98 ms blocks), which
-    /// starved the output and stalled pause and skip. AAC decodes at ~900x.
+    /// Opus (itag 251) when the user picked high quality, else AAC. Opus
+    /// goes through libopus: the old pure-Rust decoder ran at 1.5x real
+    /// time on the user's PC and starved the output (T3.16, T5.2).
     fn prefs(&self) -> AudioPrefs {
-        use sonora_common::settings::StreamingQuality;
-        let saver = self
+        use sonora_common::settings::{StreamFormat, StreamingQuality};
+        let (saver, opus) = self
             .app
             .state::<crate::state::AppState>()
             .settings
             .lock()
-            .is_ok_and(|s| s.playback.quality == StreamingQuality::Saver);
+            .map(|s| {
+                (
+                    s.playback.quality == StreamingQuality::Saver,
+                    s.playback.stream_format == StreamFormat::Opus,
+                )
+            })
+            .unwrap_or((false, false));
         AudioPrefs {
-            prefer_opus: false,
+            prefer_opus: opus && !saver,
             low_bitrate: saver,
         }
     }
@@ -703,6 +730,13 @@ impl Player {
     /// Switches the output device (`None` = system default) without stopping.
     pub fn set_output_device(&self, id: Option<String>) {
         self.engine.set_output_device(id);
+    }
+
+    /// Headphones connected or removed: the sound follows the new route
+    /// (called by the Android media service; the PC follows by itself).
+    #[cfg_attr(not(target_os = "android"), allow(dead_code))]
+    pub fn reopen_output(&self) {
+        self.engine.reopen_output();
     }
 
     /// EQ and speed from settings (applied live).
@@ -806,8 +840,9 @@ impl Player {
                 return;
             };
             for id in ids {
-                // An older Opus head doesn't count: AAC replaces it.
-                if cache.ext_of(&id).as_deref() == Some("m4a") {
+                // A head in the preferred container is enough.
+                let want = if prefs.prefer_opus { "webm" } else { "m4a" };
+                if cache.ext_of(&id).as_deref() == Some(want) {
                     continue;
                 }
                 let Ok(s) = resolver.resolve(&id, &prefs).await else {
@@ -1448,4 +1483,8 @@ async fn prefetch_head(
     cache
         .store_head(id, ext, &bytes, s.content_length)
         .map_err(|e| e.to_string())
+}
+/// A stream URL googlevideo stopped serving (HTTP 403) during playback.
+fn is_refused(message: &str) -> bool {
+    message.contains("403")
 }

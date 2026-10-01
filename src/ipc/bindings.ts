@@ -380,6 +380,10 @@ export const commands = {
 	discoveryMixes: () => typedError<PlaylistInfo[], AppError>(__TAURI_INVOKE("discovery_mixes")),
 	/**  Releases from followed and most played artists, first seen in the last two weeks. */
 	discoveryNewReleases: () => typedError<AlbumSummary[], AppError>(__TAURI_INVOKE("discovery_new_releases")),
+	/**  "Recommended songs" under a playlist; `round` asks for other ones. */
+	playlistRecommendations: (playlistId: string, round: number) => typedError<Track[], AppError>(__TAURI_INVOKE("playlist_recommendations", { playlistId, round })),
+	/**  "Refresh" on the weekly discovery. Returns its number of songs. */
+	discoveryRefreshWeekly: () => typedError<number, AppError>(__TAURI_INVOKE("discovery_refresh_weekly")),
 	/**  Lyrics of `track` (cached, or fetched now). `None`: nobody has them. */
 	lyricsGet: (track: Track) => typedError<{
 	/**  `lrclib`, `ytm` or `file`. */
@@ -916,6 +920,11 @@ export type LibraryScope = "likes" |
 export type LibrarySettings = {
 	local_folders: string[],
 	source?: LibrarySource,
+	/**
+	 *  "Discover Weekly" comes from the base platform (Spotify's own) when
+	 *  it has one; otherwise, and when off, Sonora makes its own.
+	 */
+	weekly_from_base?: boolean,
 };
 
 /**

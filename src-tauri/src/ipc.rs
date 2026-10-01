@@ -179,6 +179,8 @@ pub fn builder() -> Builder<tauri::Wry> {
             catalog::ytm_mood_playlists,
             discovery::discovery_mixes,
             discovery::discovery_new_releases,
+            discovery::playlist_recommendations,
+            discovery::discovery_refresh_weekly,
             lyrics::lyrics_get,
             lyrics::lyrics_set_offset,
             scrobble::scrobble_status,

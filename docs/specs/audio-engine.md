@@ -20,7 +20,8 @@ Fuente ──► Demux/Decode ──► Resample ──► DSP ──► Mezclad
 
 ### Decodificación
 - F1: contenedor MP4/M4A con AAC-LC (formato de YouTube `itag 140`, ~128 kbps; `itag 141` 256 kbps con Premium), además de MP3/FLAC/OGG/WAV para archivos locales.
-- F2: WebM/Opus (`itag 251`, ~160 kbps) con el crate `opus`. A partir de F2 el orden de preferencia es Opus 251 → AAC 141 → AAC 140.
+- F2: WebM/Opus (`itag 251`, ~160 kbps). Desde T5.2 se decodifica con libopus (`symphonia-adapter-libopus`), >100x tiempo real; el decodificador Rust puro anterior iba a 1,5x y provocaba cortes. Ajuste «Formato del audio»: Calidad alta (Opus 251 → AAC 141 → AAC 140) o Compatible (AAC 141 → 140).
+- Fundidos de transporte (T5.x): pausar, reanudar, cambiar de canción y buscar funden en 120 ms (`TRANSPORT_FADE_SECONDS`); el volumen sigue con la rampa de 10 ms.
 - El decodificador corre en un hilo propio por deck; produce bloques de `f32` intercalados.
 
 ### Resample

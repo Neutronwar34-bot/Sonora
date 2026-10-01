@@ -23,6 +23,8 @@ use crate::ytdlp::YtDlp;
 /// A cached URL is reused only if it stays valid for at least this long.
 const MIN_REMAINING_S: i64 = 30 * 60;
 const PREFETCH_CONCURRENCY: usize = 2;
+/// How long a client stays skipped for a video whose URL it gave was refused.
+const REFUSED_FOR_S: u64 = 3600;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct AudioPrefs {
@@ -68,6 +70,9 @@ pub struct Resolver {
     /// Visitor id per Innertube host.
     visitors: tokio::sync::Mutex<HashMap<String, String>>,
     memory: Mutex<HashMap<(String, &'static str), ResolvedStream>>,
+    /// Clients whose URLs googlevideo refused (403) mid-stream, per video,
+    /// with the unix second until which they are skipped for it.
+    refused: Mutex<HashMap<String, Vec<(String, u64)>>>,
     /// Video-only streams by (video id, max height), memory only.
     videos: Mutex<HashMap<(String, u32), VideoStream>>,
     store: Option<Arc<dyn StreamStore>>,
@@ -100,6 +105,7 @@ impl Resolver {
             locale: RwLock::new(("es".into(), "US".into())),
             visitors: tokio::sync::Mutex::default(),
             memory: Mutex::default(),
+            refused: Mutex::default(),
             videos: Mutex::default(),
             store,
             health: Mutex::default(),
@@ -169,6 +175,50 @@ impl Resolver {
         }
     }
 
+    /// googlevideo refused this video's URL mid-stream (403): forget it, and
+    /// skip the client that produced it for this video for an hour (other
+    /// clients, or yt-dlp, give a URL that plays to the end). The client
+    /// also gets a strike in the health stats, so a client that keeps
+    /// failing is skipped for every video.
+    pub fn report_refused(&self, video_id: &str) {
+        let client = self.memory.lock().ok().and_then(|m| {
+            m.iter()
+                .filter(|((id, _), _)| id == video_id)
+                .find_map(|(_, s)| match &s.via {
+                    ResolveRoute::Innertube(c) => Some(c.clone()),
+                    _ => None,
+                })
+        });
+        self.invalidate(video_id);
+        let Some(client) = client else { return };
+        let now = self.clock.now_s();
+        if let Ok(mut r) = self.refused.lock() {
+            r.retain(|_, list| {
+                list.retain(|(_, until)| *until > now);
+                !list.is_empty()
+            });
+            r.entry(video_id.to_owned())
+                .or_default()
+                .push((client.clone(), now + REFUSED_FOR_S));
+        }
+        tracing::warn!(
+            video_id,
+            client,
+            "stream refused mid-way: trying another client"
+        );
+        let names: Vec<String> = self.clients.iter().map(|c| c.name.clone()).collect();
+        if let Ok(mut h) = self.health.lock() {
+            h.record_client_failure(&client, &names, now);
+        }
+    }
+
+    fn refused_for(&self, video_id: &str, client: &str, now: u64) -> bool {
+        self.refused.lock().is_ok_and(|r| {
+            r.get(video_id)
+                .is_some_and(|l| l.iter().any(|(c, until)| c == client && *until > now))
+        })
+    }
+
     async fn visitor(&self, client: &PlayerClient) -> Option<String> {
         let mut visitors = self.visitors.lock().await;
         if let Some(v) = visitors.get(&client.host) {
@@ -226,7 +276,7 @@ impl Resolver {
                 .lock()
                 .map(|h| h.client_usable(&client.name, now))
                 .unwrap_or(true);
-            if !usable {
+            if !usable || self.refused_for(video_id, &client.name, now) {
                 continue;
             }
             let started = Instant::now();
@@ -371,5 +421,42 @@ impl Resolver {
             });
         }
         while tasks.join_next().await.is_some() {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use sonora_common::stream::Codec;
+
+    use super::*;
+
+    fn stream(via: ResolveRoute) -> ResolvedStream {
+        ResolvedStream {
+            url: "https://example.invalid/a".into(),
+            headers: Vec::new(),
+            mime: "audio/mp4".into(),
+            codec: Codec::Aac,
+            itag: Some(140),
+            bitrate: 128_000,
+            content_length: None,
+            duration_ms: None,
+            loudness_db: None,
+            expires_at: unix_now() + 3600,
+            via,
+        }
+    }
+
+    #[test]
+    fn a_refused_stream_skips_its_client_for_that_video() {
+        let r = Resolver::new(reqwest::Client::new(), &[], None, None);
+        r.remember("v1", "aac", &stream(ResolveRoute::Innertube("ios".into())));
+        r.report_refused("v1");
+        let now = r.clock.now_s();
+        assert!(r.refused_for("v1", "ios", now));
+        assert!(!r.refused_for("v1", "android_vr", now));
+        assert!(!r.refused_for("v2", "ios", now));
+        // The URL is forgotten: the next resolve asks again.
+        assert!(r.cached("v1", "aac").is_none());
+        assert!(!r.refused_for("v1", "ios", now + REFUSED_FOR_S + 1));
     }
 }

@@ -64,3 +64,17 @@ Con Ctrl+A (seleccionar todas) y «Añadir a Me gusta», no se añaden. Arreglar
 
 ## T5.15 Corazón en el mini reproductor
 Botón de me gusta en el mini reproductor (ventana flotante del PC y mini reproductor del celular).
+
+## Pedidos añadidos el mismo día (mensaje posterior del usuario)
+
+### T5.16 Auriculares Bluetooth en Android (importante)
+«cuando conecto audífonos Bluetooth al celular, no reproduce la música, se traba». La salida AAudio queda atada al dispositivo anterior: reabrir la salida al cambiar la ruta de audio, reintentar mientras el Bluetooth termina de conectarse, y reanudar tras perder el foco un momento.
+
+### T5.17 Canciones que se traban, se pausan solas y saltan
+«en varias canciones, por ejemplo "Dimensions", se trababa, se pausaba y ponía… y de la nada pasaba a la siguiente canción», con las pestañas de Chrome caídas a la vez. Investigar en los registros y arreglar.
+
+### T5.18 Cortes más suaves
+«mejora los cortes de las opciones en el reproductor, un poco más suavizados»: pausar, reanudar, cambiar de canción y buscar con un fundido corto en vez de un corte seco.
+
+### T5.19 Playlists duplicadas (encontrado al revisar T5.1)
+207 copias de playlists de Spotify creadas el 29-09 por el fallo de RLS de la nube. Repararlas una vez y evitar que vuelvan.

@@ -2558,3 +2558,41 @@ a[data-ui="stats-rank-name"]:hover {
   display: flex;
   gap: calc(var(--space-unit) * 2);
 }
+
+/* Recommended songs under a playlist (T5.4). */
+[data-ui="recommendations"] {
+  margin-top: calc(var(--space-unit) * 8);
+}
+
+[data-ui="recommend-list"] {
+  list-style: none;
+  margin: calc(var(--space-unit) * 2) 0 0;
+  padding: 0;
+}
+
+[data-ui="recommend-row"] {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--space-unit) * 2);
+  min-height: var(--row-height, 56px);
+  border-radius: var(--radius-sm);
+}
+
+[data-ui="recommend-row"]:hover {
+  background: var(--bg-elevated);
+}
+
+[data-ui="recommend-play"] {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  gap: calc(var(--space-unit) * 3);
+  padding: calc(var(--space-unit) * 1) calc(var(--space-unit) * 2);
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}

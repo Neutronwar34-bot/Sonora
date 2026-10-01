@@ -39,6 +39,8 @@ pub struct Shared {
     pub late_callbacks: AtomicU64,
     /// Set by the stream error callback (device unplugged, format changed...).
     pub device_lost: AtomicBool,
+    /// The callback faded out completely after `running` went false.
+    pub silent: AtomicBool,
     /// Measure output levels (only while a theme shows them).
     pub levels_on: AtomicBool,
     /// Highest RMS per channel since the last read (see `take_levels`).
@@ -57,6 +59,7 @@ impl Default for Shared {
             underruns: AtomicU64::new(0),
             late_callbacks: AtomicU64::new(0),
             device_lost: AtomicBool::new(false),
+            silent: AtomicBool::new(true),
             levels_on: AtomicBool::new(false),
             level_l: AtomicF32::new(0.0),
             level_r: AtomicF32::new(0.0),
@@ -94,6 +97,11 @@ pub struct Renderer {
     seen_flush: u64,
     rate: u32,
     last_call: Option<std::time::Instant>,
+    /// Per-frame gain step of transport fades (pause, resume, changes).
+    fade_step: f32,
+    /// Fading in after a pause or a new start (slow ramp until full volume).
+    resuming: bool,
+    was_running: bool,
 }
 
 impl Renderer {
@@ -106,6 +114,9 @@ impl Renderer {
             seen_flush: 0,
             rate,
             last_call: None,
+            fade_step: 1.0 / (crate::gain::TRANSPORT_FADE_SECONDS * rate.max(1) as f32),
+            resuming: false,
+            was_running: false,
         }
     }
 
@@ -143,11 +154,23 @@ impl Renderer {
         } else {
             0.0
         };
+        if running && !self.was_running {
+            self.resuming = true;
+        }
+        self.was_running = running;
+        // Pause, resume and track changes fade slowly; volume moves quickly.
+        let step = if !running || self.resuming {
+            self.fade_step
+        } else {
+            0.0
+        };
         // Fully faded out and paused: hold the queue so resume continues exactly.
         if !running && self.ramp.current() == 0.0 {
+            self.shared.silent.store(true, Ordering::Release);
             out.fill(0.0);
             return;
         }
+        self.shared.silent.store(false, Ordering::Relaxed);
 
         let ch = self.channels;
         let levels = self.shared.levels_on.load(Ordering::Relaxed);
@@ -164,7 +187,15 @@ impl Renderer {
                 if !running && self.ramp.current() == 0.0 {
                     break;
                 }
-                let g = self.ramp.next(target);
+                let g = if step > 0.0 {
+                    let g = self.ramp.next_by(target, step);
+                    if running && g >= target {
+                        self.resuming = false;
+                    }
+                    g
+                } else {
+                    self.ramp.next(target)
+                };
                 for (c, s) in frame.iter_mut().enumerate() {
                     let v = src.next().copied().unwrap_or(0.0);
                     // Levels are measured before the volume: meters show the music.
@@ -256,6 +287,27 @@ impl Output {
         })
     }
 
+    /// Fades out (if playing), drops the queue, and plays on afterwards
+    /// when `resume` (a seek) or stays stopped (a track change, stop).
+    pub fn flush_faded(&self, resume: bool) {
+        let was = self.shared.running.swap(false, Ordering::AcqRel);
+        if was {
+            let deadline = std::time::Instant::now()
+                + Duration::from_secs_f32(crate::gain::TRANSPORT_FADE_SECONDS)
+                + Duration::from_millis(40);
+            while !self.shared.silent.load(Ordering::Acquire) {
+                if std::time::Instant::now() > deadline {
+                    break; // a stalled stream: cut instead of waiting
+                }
+                std::thread::sleep(Duration::from_millis(2));
+            }
+        }
+        self.flush();
+        if resume && was {
+            self.shared.running.store(true, Ordering::Release);
+        }
+    }
+
     /// Asks the callback to drop queued audio and waits briefly for it.
     pub fn flush(&self) {
         let req = self.shared.flush_request.fetch_add(1, Ordering::AcqRel) + 1;
@@ -330,6 +382,16 @@ fn run_output(
             }
         },
     }
+}
+
+/// Id of the system's default output device (to notice it changed).
+pub fn default_device_id() -> Option<String> {
+    use cpal::traits::{DeviceTrait, HostTrait};
+    cpal::default_host()
+        .default_output_device()?
+        .id()
+        .ok()
+        .map(|id| id.to_string())
 }
 
 mod device {
@@ -468,42 +530,63 @@ mod tests {
 
     #[test]
     fn plays_with_fade_in_and_counts_frames() {
-        let (mut p, mut r, shared) = setup(100);
-        for _ in 0..50 {
+        let (mut p, mut r, shared) = setup(400);
+        for _ in 0..300 {
             p.push(1.0).unwrap();
         }
         shared.running.store(true, Ordering::Relaxed);
-        let mut out = [0.0f32; 20];
+        let mut out = [0.0f32; 200];
         r.render(&mut out);
-        // 10 ms ramp at 1 kHz = 10 frames.
-        assert!(out[0] > 0.0 && out[0] < 0.2);
-        assert!((out[19] - 1.0).abs() < 1e-6);
-        assert_eq!(shared.frames_played.load(Ordering::Relaxed), 20);
+        // Transport fade: 120 ms at 1 kHz = 120 frames, smooth from silence.
+        assert!(out[0] > 0.0 && out[0] < 0.02);
+        assert!((out[59] - 0.5).abs() < 0.02);
+        assert!((out[119] - 1.0).abs() < 1e-6);
+        assert!((out[199] - 1.0).abs() < 1e-6);
+        assert_eq!(shared.frames_played.load(Ordering::Relaxed), 200);
     }
 
     #[test]
     fn pause_fades_then_holds_queue() {
-        let (mut p, mut r, shared) = setup(100);
-        for _ in 0..60 {
+        let (mut p, mut r, shared) = setup(400);
+        for _ in 0..400 {
             p.push(1.0).unwrap();
         }
         shared.running.store(true, Ordering::Relaxed);
-        let mut out = [0.0f32; 20];
+        let mut out = [0.0f32; 200];
         r.render(&mut out);
         shared.running.store(false, Ordering::Relaxed);
         r.render(&mut out);
-        // Fades out over the ramp (10 frames), never jumping to zero, and stops consuming.
-        assert!(out[0] > 0.8);
-        assert_eq!(out[19], 0.0);
+        // Fades out over 120 frames, never jumping to zero, then stops consuming.
+        assert!(out[0] > 0.95);
+        assert!((out[59] - 0.5).abs() < 0.02);
+        assert_eq!(out[199], 0.0);
         let played = shared.frames_played.load(Ordering::Relaxed);
-        assert_eq!(played, 30, "20 playing + 10 fading");
+        // 200 playing + 120 fading (± one frame of float rounding).
+        assert!((320..=321).contains(&played), "played {played}");
         r.render(&mut out);
+        assert!(shared.silent.load(Ordering::Relaxed));
         assert_eq!(
             shared.frames_played.load(Ordering::Relaxed),
             played,
             "held while paused"
         );
-        assert_eq!(p.slots(), 100 - (60 - played as usize));
+        assert_eq!(p.slots(), 400 - (400 - played as usize));
+    }
+
+    #[test]
+    fn volume_changes_stay_quick_while_playing() {
+        let (mut p, mut r, shared) = setup(400);
+        for _ in 0..400 {
+            p.push(1.0).unwrap();
+        }
+        shared.running.store(true, Ordering::Relaxed);
+        let mut out = [0.0f32; 200];
+        r.render(&mut out);
+        shared.volume.store(0.5);
+        let mut out = [0.0f32; 20];
+        r.render(&mut out);
+        // The 10 ms volume ramp, not the 120 ms transport fade.
+        assert!((out[10] - 0.5).abs() < 1e-6);
     }
 
     #[test]

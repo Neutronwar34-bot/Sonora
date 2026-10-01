@@ -5,6 +5,9 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 /// Duration of a full-scale gain change (0 → 1), to avoid clicks.
 pub const RAMP_SECONDS: f32 = 0.010;
+/// Fade of pause, resume, track changes and seeks: long enough to sound
+/// smooth, short enough that the controls still feel instant.
+pub const TRANSPORT_FADE_SECONDS: f32 = 0.12;
 
 /// Perceptual volume curve: slider position (0–1) → linear gain.
 /// Cubic is close to a logarithmic taper and reaches exactly 0 and 1.
@@ -58,11 +61,17 @@ impl Ramp {
     /// Moves one frame toward `target` and returns the gain for that frame.
     #[inline]
     pub fn next(&mut self, target: f32) -> f32 {
+        self.next_by(target, self.step)
+    }
+
+    /// Like `next`, with a custom step per frame (slower transport fades).
+    #[inline]
+    pub fn next_by(&mut self, target: f32, step: f32) -> f32 {
         let diff = target - self.current;
-        if diff.abs() <= self.step {
+        if diff.abs() <= step {
             self.current = target;
         } else {
-            self.current += self.step.copysign(diff);
+            self.current += step.copysign(diff);
         }
         self.current
     }

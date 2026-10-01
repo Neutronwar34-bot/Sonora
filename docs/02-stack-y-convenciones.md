@@ -61,7 +61,7 @@ sonora/
 | Logging | `tracing`, `tracing-subscriber`, `tracing-appender` | logs rotados en el directorio de la app |
 | SQLite | `rusqlite` (feature `bundled`) + `rusqlite_migration` | verifica que FTS5 está activo; si no, activa el flag de compilación |
 | Audio decode | `symphonia` (features `aac`, `isomp4`, `mkv`, `mp3`, `flac`, `ogg`, `vorbis`, `wav`) | |
-| Opus (F2) | `opus` / `audiopus` | compilación estática de libopus |
+| Opus (F2, T5.2) | `symphonia-adapter-libopus` (libopus vía `opusic-sys`) | libopus compilada estática con cmake (Ninja + cl en el PC, toolchain del NDK en Android) |
 | Salida de audio | `cpal` | |
 | Resampling | `rubato` | |
 | Buffer tiempo real | `ringbuf` o `rtrb` | sin locks |
