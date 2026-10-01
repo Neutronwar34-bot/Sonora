@@ -2062,6 +2062,8 @@ html[data-window="mini"] body {
 [data-ui="mini-actions"] {
   display: flex;
   flex-direction: column;
+  justify-content: space-between;
+  align-items: center;
   padding: calc(var(--space-unit) * 1);
 }
 

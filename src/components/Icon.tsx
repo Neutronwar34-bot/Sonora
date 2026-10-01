@@ -33,6 +33,7 @@ const PATHS = {
   moon: "M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z",
   edit: "M4 20h4L19 9l-4-4L4 16zM13 7l4 4",
   pin: "M9 4h6l-1 6 3 3H7l3-3zM12 13v7",
+  devices: "M3 5h12v9H3zM1 17h15M18 8h4v12h-4zM19.5 17h1",
   nowPlaying:
     "M9 18V6l10-2v12M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM19 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z",
 } as const;

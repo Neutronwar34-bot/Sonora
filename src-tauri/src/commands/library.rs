@@ -117,6 +117,53 @@ pub async fn lib_set_liked(
     Ok(())
 }
 
+/// Likes or unlikes many tracks at once (up to 500 per call): one database
+/// write and one refresh, instead of one per track.
+#[tauri::command]
+#[specta::specta]
+pub async fn lib_set_liked_many(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    tracks: Vec<Track>,
+    liked: bool,
+) -> AppResult<u32> {
+    if tracks.len() > 500 {
+        return Err(AppError::new(
+            ErrorCode::InvalidInput,
+            "more than 500 tracks",
+        ));
+    }
+    let ids: Vec<String> = tracks.iter().map(|t| t.video_id.clone()).collect();
+    let targets = library_source::targets(&state);
+    let everywhere = library_source::origin(&state).is_none();
+    let to_ytm = targets.contains(&origins::YTM);
+    let kept = write(&state, move |c| {
+        let on: Vec<&str> = if everywhere && !liked {
+            Vec::new()
+        } else {
+            targets.clone()
+        };
+        likes::set_liked_many(c, &tracks, &on, liked)
+    })
+    .await?;
+    if to_ytm || (everywhere && !liked) {
+        if liked {
+            crate::ytm_account::push_likes(&app, ids.clone());
+        } else {
+            for id in &ids {
+                crate::ytm_account::push_like(&app, id.clone(), false);
+            }
+        }
+    }
+    if let Some(cache) = &state.audio_cache {
+        for (id, k) in ids.iter().zip(&kept) {
+            cache.set_bonus(id, if liked || *k { LIKED_CACHE_BONUS_S } else { 0 });
+        }
+    }
+    changed(&app, LibraryScope::Likes, None);
+    Ok(ids.len() as u32)
+}
+
 #[tauri::command]
 #[specta::specta]
 pub async fn lib_tracks_count(state: State<'_, AppState>, filter: TrackFilter) -> AppResult<u32> {

@@ -46,6 +46,8 @@ export interface TrackListProps {
   onEndReached?: () => void;
   /** Called with the visible index range (inclusive) for lists loaded by ranges. */
   onRangeChange?: (start: number, end: number) => void;
+  /** Loads the rows of `[from, to)` that aren't loaded yet (selections of paged lists). */
+  loadRows?: (from: number, to: number) => Promise<void>;
   /** Overrides playing from a row (e.g. to load the rows around it first). */
   onPlayIndex?: (index: number) => void;
   /** Enables drag-reordering: move rows `from` so they land before `to`. */
@@ -100,8 +102,17 @@ export default function TrackList(props: TrackListProps) {
     void playTracks(props.context, loaded, loaded.indexOf(target));
   };
 
-  const menu = (e: MouseEvent, index: number) => {
+  /** Loads unloaded selected rows first, so "select all" acts on every row. */
+  const loadSelected = async () => {
+    const rows = selectedIndices(sel());
+    if (!props.loadRows || rows.every((i) => props.tracks[i])) return;
+    await props.loadRows(rows[0] ?? 0, (rows[rows.length - 1] ?? 0) + 1);
+  };
+
+  const menu = async (e: MouseEvent, index: number) => {
+    e.preventDefault(); // before any await, or the WebView shows its own menu
     if (!sel().selected.has(index)) setSel(clickRow(sel(), index));
+    await loadSelected();
     const tracks = selectedTracks();
     openTrackMenu(e, tracks, {
       navigate,

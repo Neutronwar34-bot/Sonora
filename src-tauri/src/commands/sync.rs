@@ -142,6 +142,16 @@ pub fn mirror_status(app: tauri::AppHandle) -> crate::mirror::MirrorChanged {
         .unwrap_or_default()
 }
 
+/// Brings the base platform's likes now (the "Sync likes" button), then
+/// YouTube Music's own likes when that account is connected.
+#[tauri::command]
+#[specta::specta]
+pub async fn mirror_sync_likes(app: tauri::AppHandle) -> AppResult<()> {
+    let result = crate::mirror::run_likes(&app).await;
+    let _ = crate::ytm_account::sync(&app).await;
+    result.map_err(|e| AppError::new(ErrorCode::Network, e))
+}
+
 /// Mirrors with the base platform now.
 #[tauri::command]
 #[specta::specta]

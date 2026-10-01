@@ -6,15 +6,17 @@
 -- «Run and enable RLS». Se puede volver a ejecutar sin romper nada.
 
 -- Un dispositivo por instalación. `state` = {track, position_ms, playing,
--- volume, at}; `last_seen` dice si está encendido.
+-- volume}; `state_at` = cuándo se publicó; `last_seen` dice si está encendido.
 create table if not exists public.devices (
   id         uuid primary key,
   user_id    uuid not null references auth.users (id) on delete cascade,
   name       text not null default '',
   kind       text not null default 'desktop' check (kind in ('desktop', 'mobile')),
   state      jsonb not null default '{}',
+  state_at   timestamptz not null default now(),
   last_seen  timestamptz not null default now()
 );
+alter table public.devices add column if not exists state_at timestamptz not null default now();
 create index if not exists devices_user on public.devices (user_id, last_seen desc);
 
 -- Órdenes de un dispositivo a otro de la misma cuenta (pausar, siguiente,
@@ -58,12 +60,13 @@ declare
   cmds jsonb;
   devs jsonb;
 begin
-  insert into public.devices (id, user_id, name, kind, state, last_seen)
-  values (dev, auth.uid(), dev_name, dev_kind, coalesce(dev_state, '{}'), now())
+  insert into public.devices (id, user_id, name, kind, state, state_at, last_seen)
+  values (dev, auth.uid(), dev_name, dev_kind, coalesce(dev_state, '{}'), now(), now())
   on conflict (id) do update
     set name = excluded.name,
         kind = excluded.kind,
         state = coalesce(dev_state, public.devices.state),
+        state_at = case when dev_state is null then public.devices.state_at else now() end,
         last_seen = now()
     where public.devices.user_id = auth.uid();
 
@@ -72,20 +75,26 @@ begin
     where target_device = dev and user_id = auth.uid()
     returning id, from_device, command, created_at
   )
-  select coalesce(jsonb_agg(to_jsonb(taken) order by taken.id), '[]') into cmds from taken;
+  select coalesce(jsonb_agg(jsonb_build_object(
+           'id', taken.id, 'from_device', taken.from_device, 'command', taken.command,
+           'age_ms', (extract(epoch from now() - taken.created_at) * 1000)::bigint
+         ) order by taken.id), '[]')
+    into cmds
+  from taken;
 
   -- Limpieza: órdenes que nadie recogió en un día.
   delete from public.device_commands
   where user_id = auth.uid() and created_at < now() - interval '1 day';
 
   select coalesce(jsonb_agg(jsonb_build_object(
-           'id', d.id, 'name', d.name, 'kind', d.kind, 'state', d.state, 'last_seen', d.last_seen
+           'id', d.id, 'name', d.name, 'kind', d.kind, 'state', d.state,
+           'state_age_ms', (extract(epoch from now() - d.state_at) * 1000)::bigint
          ) order by d.last_seen desc), '[]')
     into devs
   from public.devices d
   where d.user_id = auth.uid() and d.id <> dev and d.last_seen > now() - interval '90 seconds';
 
-  return jsonb_build_object('commands', cmds, 'devices', devs, 'now', now());
+  return jsonb_build_object('commands', cmds, 'devices', devs);
 end;
 $$;
 

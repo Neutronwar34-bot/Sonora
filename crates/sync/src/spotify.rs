@@ -442,6 +442,10 @@ enum Body {
 
 /// Items per web player page.
 const WEB_PAGE: usize = 100;
+/// Per call: big library pages can take long on slow links.
+const CALL_TIMEOUT: Duration = Duration::from_secs(45);
+/// Retries of dropped connections, cut bodies and 5xx.
+const CALL_RETRIES: u32 = 3;
 
 impl SpotifyProvider {
     /// With the OAuth tokens of the user's own Spotify app.
@@ -473,11 +477,26 @@ impl SpotifyProvider {
         self.source.web_player()
     }
 
-    /// One API call: refreshes the token once on 401, reports 429 and 403.
+    /// One API call: refreshes the token once on 401, reports 429 and 403,
+    /// and retries dropped connections, cut bodies and 5xx a few times
+    /// (big library pages are slow: they get a long timeout of their own).
     async fn call(&self, method: reqwest::Method, url: &str, body: Body) -> ProviderResult<String> {
         let mut token = self.source.token(false).await?;
-        for attempt in 0..2 {
-            let mut req = self.http.request(method.clone(), url).bearer_auth(&token);
+        let mut refreshed = false;
+        let mut transient = 0u32;
+        loop {
+            let retry = |transient: &mut u32, why: String| -> ProviderResult<Duration> {
+                *transient += 1;
+                if *transient > CALL_RETRIES {
+                    return Err(ProviderError::Other(why));
+                }
+                Ok(Duration::from_millis(800 * 3u64.pow(*transient - 1)))
+            };
+            let mut req = self
+                .http
+                .request(method.clone(), url)
+                .bearer_auth(&token)
+                .timeout(CALL_TIMEOUT);
             for (name, value) in self.source.headers() {
                 req = req.header(name, value);
             }
@@ -495,13 +514,18 @@ impl SpotifyProvider {
                         .body(bytes.clone());
                 }
             }
-            let res = req
-                .send()
-                .await
-                .map_err(|e| ProviderError::Other(e.to_string()))?;
+            let res = match req.send().await {
+                Ok(res) => res,
+                Err(e) => {
+                    let wait = retry(&mut transient, e.to_string())?;
+                    tokio::time::sleep(wait).await;
+                    continue;
+                }
+            };
             let status = res.status().as_u16();
             match status {
-                401 if attempt == 0 => {
+                401 if !refreshed => {
+                    refreshed = true;
                     token = self.source.token(true).await?;
                     continue;
                 }
@@ -519,18 +543,23 @@ impl SpotifyProvider {
                     let text = res.text().await.unwrap_or_default();
                     return Err(ProviderError::Forbidden(text));
                 }
+                500 | 502 | 503 | 504 => {
+                    let wait = retry(&mut transient, format!("Spotify HTTP {status}"))?;
+                    tokio::time::sleep(wait).await;
+                }
                 s if !(200..300).contains(&s) => {
                     return Err(ProviderError::Other(format!("Spotify HTTP {s}")));
                 }
-                _ => {
-                    return res
-                        .text()
-                        .await
-                        .map_err(|e| ProviderError::Other(e.to_string()));
-                }
+                _ => match res.text().await {
+                    Ok(text) => return Ok(text),
+                    // The body was cut (slow link or a reset): ask again.
+                    Err(e) => {
+                        let wait = retry(&mut transient, e.to_string())?;
+                        tokio::time::sleep(wait).await;
+                    }
+                },
             }
         }
-        Err(ProviderError::NotSignedIn)
     }
 
     async fn get(&self, url: &str) -> ProviderResult<String> {

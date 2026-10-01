@@ -1209,6 +1209,28 @@ impl Player {
         self.apply(step);
     }
 
+    /// Like `play`, but starts the first track at `position_ms` (Connect transfer).
+    pub fn play_at(
+        self: &Arc<Self>,
+        context: PlayContext,
+        tracks: Vec<Track>,
+        start: usize,
+        position_ms: u64,
+    ) {
+        self.finish_current(true);
+        let step = lock(&self.inner).queue.play(context, tracks, start);
+        match step {
+            Step::Play(entry) => {
+                let mut i = lock(&self.inner);
+                i.listened_ms = 0;
+                i.retries = 0;
+                drop(i);
+                self.start(entry, position_ms, true);
+            }
+            other => self.apply(other),
+        }
+    }
+
     pub fn toggle(self: &Arc<Self>) {
         let status = lock(&self.inner).status;
         if status == PlaybackState::Playing {

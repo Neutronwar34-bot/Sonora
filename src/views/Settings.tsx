@@ -3,6 +3,7 @@
 import { createResource, createSignal, For, type JSX, onCleanup, onMount, Show } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import LibrarySourceSwitch, { originLabel } from "../components/LibrarySourceSwitch";
+import SyncLikesButton from "../components/SyncLikesButton";
 import { DEFAULT_SHORTCUTS, type ShortcutAction } from "../hooks/shortcuts";
 import { type LanguagePref, locale, type MessageKey, t } from "../i18n";
 import {
@@ -16,6 +17,7 @@ import {
   type UpdateInfo,
 } from "../ipc";
 import { isAndroid } from "../lib/platform";
+import { deviceName, renameDevice } from "../stores/connect";
 import { onLibraryChanged } from "../stores/library";
 import { settings, updateSettings } from "../stores/settings";
 import { showToast } from "../stores/ui";
@@ -947,6 +949,9 @@ function YouTubeMusic(p: { s: Settings }) {
   };
   const signedIn = (name: string) =>
     showToast(t("accounts.connectedAs", { user: name }), "success");
+  const [expired, { refetch: refetchExpired }] = createResource(() =>
+    ipc.ytmSessionExpired().catch(() => false),
+  );
   return (
     <Show
       when={p.s.accounts.ytm_user}
@@ -1003,6 +1008,24 @@ function YouTubeMusic(p: { s: Settings }) {
       {(user) => (
         <div data-ui="account-form">
           <p data-ui="setting-hint">{t("accounts.connectedAs", { user: user() })}</p>
+          <Show when={expired()}>
+            <p data-ui="setting-hint" role="alert">
+              {t("ytm.expired")}
+            </p>
+            <Dynamic
+              component={slot("Button")}
+              variant="primary"
+              disabled={busy()}
+              onClick={() =>
+                void run(async () => {
+                  signedIn(await ipc.ytmSignInWindow());
+                  refetchExpired();
+                })
+              }
+            >
+              {t("ytm.reconnect")}
+            </Dynamic>
+          </Show>
           <Dynamic
             component={slot("Button")}
             disabled={busy()}
@@ -1561,6 +1584,7 @@ function CloudAccount() {
           >
             {t("cloud.syncNow")}
           </Dynamic>
+          <DeviceName />
           <Dynamic
             component={slot("Button")}
             variant="ghost"
@@ -1572,6 +1596,37 @@ function CloudAccount() {
         </div>
       )}
     </Show>
+  );
+}
+
+/** Connect: how this device shows up on the account's other devices. */
+function DeviceName() {
+  const [value, setValue] = createSignal("");
+  const save = async () => {
+    try {
+      await renameDevice(value());
+      setValue("");
+      showToast(t("connect.renamed"));
+    } catch (e) {
+      showToast(String(e), "error");
+    }
+  };
+  return (
+    <>
+      <p data-ui="setting-hint">{t("connect.nameHint")}</p>
+      <input
+        data-ui="input"
+        type="text"
+        maxLength={40}
+        aria-label={t("connect.name")}
+        placeholder={deviceName() || t("connect.name")}
+        value={value()}
+        onInput={(e) => setValue(e.currentTarget.value)}
+      />
+      <Dynamic component={slot("Button")} disabled={!value().trim()} onClick={() => void save()}>
+        {t("connect.name")}
+      </Dynamic>
+    </>
   );
 }
 
@@ -1699,6 +1754,15 @@ function MirrorRow(p: { s: Settings }) {
           >
             {t("mirror.runNow")}
           </Dynamic>
+          <Show when={status()?.running && status()?.match_total}>
+            <p data-ui="setting-hint" role="status">
+              {t("likes.syncProgress", {
+                done: status()?.match_done ?? 0,
+                total: status()?.match_total ?? 0,
+              })}
+            </p>
+          </Show>
+          <SyncLikesButton showStatus={false} />
         </Show>
         <CopyLikes s={p.s} />
       </div>

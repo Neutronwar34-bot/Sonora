@@ -5,6 +5,7 @@ mod cloud_account;
 mod cloud_social;
 mod cloud_sync;
 mod commands;
+mod connect;
 mod crash;
 mod discord;
 mod discovery;
@@ -219,6 +220,7 @@ pub fn run() {
             cloud_account::start(app.handle());
             cloud_sync::start(app.handle());
             cloud_social::start_presence(app.handle());
+            connect::start(app.handle());
             discovery::start(app.handle().clone());
             ytm_account::start(app.handle().clone());
             sync_jobs::start_background(app.handle().clone());
@@ -280,6 +282,12 @@ pub fn run() {
         .map(|app| {
             app.run(|handle, event| {
                 if let tauri::RunEvent::Exit = event {
+                    // Tell the other devices right away that this one is gone.
+                    let h = handle.clone();
+                    let _ = tauri::async_runtime::block_on(async move {
+                        tokio::time::timeout(std::time::Duration::from_secs(2), connect::leave(&h))
+                            .await
+                    });
                     if let Some(player) = handle.try_state::<Arc<Player>>() {
                         player.save_now();
                     }

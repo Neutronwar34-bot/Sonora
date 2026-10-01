@@ -9,6 +9,7 @@ use crate::commands::{
     app, catalog, cloud, discovery, downloads, library, lyrics, player, scrobble, settings, sync,
     system, tools, update,
 };
+use crate::connect::ConnectDevicesChanged;
 use crate::crash;
 use crate::enrich::EnrichChanged;
 use crate::events::{DownloadsChanged, DownloadsProgress, LibraryChanged, SettingsChanged};
@@ -63,6 +64,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             library::lib_search,
             library::lib_liked_ids,
             library::lib_set_liked,
+            library::lib_set_liked_many,
             library::lib_tracks_count,
             library::lib_tracks_range,
             library::lib_recent_plays,
@@ -89,6 +91,11 @@ pub fn builder() -> Builder<tauri::Wry> {
             cloud::jam_start,
             cloud::jam_join,
             cloud::jam_leave,
+            cloud::connect_info,
+            cloud::connect_command,
+            cloud::connect_transfer_here,
+            cloud::connect_transfer_to,
+            cloud::connect_set_name,
             crash::last_crash,
             update::update_check,
             update::update_install,
@@ -140,6 +147,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             catalog::ytm_home,
             catalog::ytm_sign_in_cookies,
             catalog::ytm_sign_in_window,
+            catalog::ytm_session_expired,
             catalog::ytm_sign_out,
             catalog::spotify_sign_in,
             catalog::spotify_web_sign_in,
@@ -190,7 +198,8 @@ pub fn builder() -> Builder<tauri::Wry> {
             sync::sync_cancel,
             sync::sync_save_report,
             sync::mirror_status,
-            sync::mirror_run_now
+            sync::mirror_run_now,
+            sync::mirror_sync_likes
         ])
         .events(collect_events![
             SettingsChanged,
@@ -202,7 +211,8 @@ pub fn builder() -> Builder<tauri::Wry> {
             DownloadsProgress,
             SyncJobChanged,
             EnrichChanged,
-            MirrorChanged
+            MirrorChanged,
+            ConnectDevicesChanged
         ])
         // Millisecond timestamps and durations fit in f64 without precision loss (< 2^53).
         .dangerously_cast_bigints_to_number()

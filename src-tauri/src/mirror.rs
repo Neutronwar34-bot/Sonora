@@ -48,7 +48,11 @@ const MATCH_CONCURRENCY: usize = 4;
 const ACCEPT_DOUBTFUL: f64 = 0.80;
 /// Songs without an equivalent are searched again after this long.
 const RETRY_MISSES: i64 = 14 * 24 * 3600;
-const MAX_LIKES: usize = 10_000;
+const MAX_LIKES: usize = 20_000;
+/// Budget of the likes-only run ("Sync likes").
+const LIKES_BUDGET: usize = 6000;
+/// Failed searches in a row that pause matching for the rest of a run.
+const MAX_FAILURES: usize = 3;
 /// Largest cover Spotify accepts.
 const MAX_COVER: usize = 256 * 1024;
 
@@ -69,6 +73,11 @@ pub struct MirrorChanged {
     /// Songs not searched yet (the next runs continue).
     pub pending: u32,
     pub error: Option<String>,
+    /// Live progress of the current run's matching: searched so far / to search.
+    pub match_done: u32,
+    pub match_total: u32,
+    /// The current run is the likes-only one (the "Sync likes" button).
+    pub likes_only: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -94,8 +103,10 @@ struct Ctx {
     sp: SpotifyProvider,
     ytm: Ytm,
     budget: AtomicUsize,
-    /// YouTube Music refused a search: stop searching for this run.
+    /// YouTube Music kept refusing searches: stop searching for this run.
     throttled: AtomicBool,
+    /// Searches failed in a row (3 throttle the run; a success resets it).
+    failures: AtomicUsize,
     pushed: AtomicUsize,
     pulled: AtomicUsize,
     /// Distinct songs without an equivalent, and not searched yet.
@@ -211,10 +222,13 @@ impl Ctx {
                 Err(e) => {
                     // Not a miss: try again on a later run.
                     tracing::debug!("match search failed: {e}");
-                    self.throttled.store(true, Ordering::Relaxed);
+                    if self.failures.fetch_add(1, Ordering::Relaxed) + 1 >= MAX_FAILURES {
+                        self.throttled.store(true, Ordering::Relaxed);
+                    }
                     return Local::Pending;
                 }
             }
+            self.failures.store(0, Ordering::Relaxed);
             // Videos only when the songs are not a sure match.
             let songs: Vec<Song> = found.iter().map(Song::from).collect();
             if matches!(
@@ -259,11 +273,31 @@ impl Ctx {
         use futures_util::StreamExt;
         let mut seen = HashSet::new();
         let todo: Vec<&RemoteTrack> = tracks.iter().filter(|t| seen.insert(&t.id)).collect();
+        let total = todo.len();
+        self.progress(0, total);
+        let done = AtomicUsize::new(0);
         futures_util::stream::iter(todo)
-            .for_each_concurrent(MATCH_CONCURRENCY, |r| async move {
-                let _ = self.to_local(r).await;
+            .for_each_concurrent(MATCH_CONCURRENCY, |r| {
+                let done = &done;
+                async move {
+                    let _ = self.to_local(r).await;
+                    let n = done.fetch_add(1, Ordering::Relaxed) + 1;
+                    if n.is_multiple_of(50) || n == total {
+                        self.progress(n, total);
+                    }
+                }
             })
             .await;
+    }
+
+    /// Publishes the matching progress (Settings and Sync show it live).
+    fn progress(&self, done: usize, total: usize) {
+        if let Some(m) = self.app.try_state::<Arc<Mirror>>() {
+            m.set(&self.app, |s| {
+                s.match_done = done as u32;
+                s.match_total = total as u32;
+            });
+        }
     }
 
     /// Notes a song that could not be brought over (yet).
@@ -974,10 +1008,28 @@ impl Mirror {
 
 /// One full mirror run. Returns an error message if a collection failed.
 pub async fn run_once(app: &AppHandle) -> Res<()> {
+    run(app, false).await
+}
+
+/// Only the likes, with a bigger search budget (the "Sync likes" button).
+pub async fn run_likes(app: &AppHandle) -> Res<()> {
+    run(app, true).await
+}
+
+async fn run(app: &AppHandle, likes_only: bool) -> Res<()> {
     let Some(me) = spotify_user(app) else {
         return Ok(());
     };
-    if RUNNING.swap(true, Ordering::SeqCst) {
+    if likes_only {
+        // The button waits for a run in progress instead of doing nothing.
+        let until = std::time::Instant::now() + Duration::from_secs(15 * 60);
+        while RUNNING.swap(true, Ordering::SeqCst) {
+            if std::time::Instant::now() > until {
+                return Err("another sync is still running".into());
+            }
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+    } else if RUNNING.swap(true, Ordering::SeqCst) {
         return Ok(());
     }
     let mirror = app.try_state::<Arc<Mirror>>().map(|m| m.inner().clone());
@@ -985,6 +1037,9 @@ pub async fn run_once(app: &AppHandle) -> Res<()> {
         m.set(app, |s| {
             s.running = true;
             s.error = None;
+            s.likes_only = likes_only;
+            s.match_done = 0;
+            s.match_total = 0;
         });
     }
     let result = async {
@@ -999,8 +1054,13 @@ pub async fn run_once(app: &AppHandle) -> Res<()> {
             db,
             sp: crate::spotify_account::provider(app)?,
             ytm,
-            budget: AtomicUsize::new(MATCH_BUDGET),
+            budget: AtomicUsize::new(if likes_only {
+                LIKES_BUDGET
+            } else {
+                MATCH_BUDGET
+            }),
             throttled: AtomicBool::new(false),
+            failures: AtomicUsize::new(0),
             pushed: AtomicUsize::new(0),
             pulled: AtomicUsize::new(0),
             unmatched: std::sync::Mutex::default(),
@@ -1010,20 +1070,24 @@ pub async fn run_once(app: &AppHandle) -> Res<()> {
         if let Err(e) = mirror_likes(&ctx).await {
             errors.push(format!("likes: {e}"));
         }
-        if let Err(e) = mirror_playlists(&ctx, me.as_deref()).await {
-            errors.push(format!("playlists: {e}"));
-        }
-        if let Err(e) = mirror_albums(&ctx).await {
-            errors.push(format!("albums: {e}"));
-        }
-        if let Err(e) = mirror_artists(&ctx).await {
-            errors.push(format!("artists: {e}"));
+        if !likes_only {
+            if let Err(e) = mirror_playlists(&ctx, me.as_deref()).await {
+                errors.push(format!("playlists: {e}"));
+            }
+            if let Err(e) = mirror_albums(&ctx).await {
+                errors.push(format!("albums: {e}"));
+            }
+            if let Err(e) = mirror_artists(&ctx).await {
+                errors.push(format!("artists: {e}"));
+            }
         }
         let size = |set: &std::sync::Mutex<HashSet<String>>| {
             set.lock().unwrap_or_else(|p| p.into_inner()).len() as u32
         };
         let pending = size(&ctx.pending);
-        MORE.store(pending > 0, Ordering::Relaxed);
+        if !likes_only || pending > 0 {
+            MORE.store(pending > 0, Ordering::Relaxed);
+        }
         let counts = (
             ctx.pushed.load(Ordering::Relaxed) as u32,
             ctx.pulled.load(Ordering::Relaxed) as u32,
@@ -1042,6 +1106,7 @@ pub async fn run_once(app: &AppHandle) -> Res<()> {
     if let Some(m) = &mirror {
         m.set(app, |s| {
             s.running = false;
+            s.likes_only = false;
             s.last_run = Some(sonora_common::cache::unix_now());
             if let Some((pushed, pulled, unmatched, pending)) = outcome {
                 s.pushed = pushed;

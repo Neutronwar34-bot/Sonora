@@ -6,6 +6,7 @@ import { A } from "@solidjs/router";
 import { createMemo, createResource, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import { Dynamic } from "solid-js/web";
+import SyncLikesButton from "../components/SyncLikesButton";
 import { type MessageKey, t } from "../i18n";
 import { type Candidate, events, type ItemView, ipc, type JobView } from "../ipc";
 import { formatDuration } from "../lib/format";
@@ -496,6 +497,13 @@ export default function SyncView() {
         when={reviewJob()}
         fallback={
           <>
+            <section data-ui="sync-likes" aria-labelledby="sync-likes-title">
+              <h2 id="sync-likes-title" data-ui="shelf-title">
+                {t("likes.title")}
+              </h2>
+              <p data-ui="setting-hint">{t("likes.hint")}</p>
+              <SyncLikesButton />
+            </section>
             <NewSync onStarted={() => void load()} />
             <section data-ui="sync-jobs" aria-labelledby="sync-jobs-title">
               <h2 id="sync-jobs-title" data-ui="shelf-title">

@@ -4,6 +4,7 @@ use tauri::AppHandle;
 
 use crate::cloud_account::{self, CloudSignUpResult, CloudStatus};
 use crate::cloud_social::{self, Friend, JamView, SharedPlaylist};
+use crate::connect::{self, ConnectCommand, ConnectInfo};
 use crate::error::{AppError, AppResult, ErrorCode};
 
 #[tauri::command]
@@ -140,4 +141,42 @@ pub async fn jam_join(app: AppHandle, jam_id: String) -> AppResult<()> {
 #[specta::specta]
 pub async fn jam_leave(app: AppHandle) -> AppResult<()> {
     cloud_social::leave_jam(&app).await
+}
+
+/// This device and the other devices of the account (Connect).
+#[tauri::command]
+#[specta::specta]
+pub async fn connect_info(app: AppHandle) -> AppResult<ConnectInfo> {
+    connect::info(&app).await
+}
+
+/// Controls another device of the account.
+#[tauri::command]
+#[specta::specta]
+pub async fn connect_command(
+    app: AppHandle,
+    device_id: String,
+    command: ConnectCommand,
+) -> AppResult<()> {
+    connect::command(&app, &device_id, command).await
+}
+
+/// "Play here": moves what plays on `device_id` to this device.
+#[tauri::command]
+#[specta::specta]
+pub async fn connect_transfer_here(app: AppHandle, device_id: String) -> AppResult<()> {
+    connect::transfer_here(&app, &device_id).await
+}
+
+/// Moves what plays here to `device_id`.
+#[tauri::command]
+#[specta::specta]
+pub async fn connect_transfer_to(app: AppHandle, device_id: String) -> AppResult<()> {
+    connect::transfer_to(&app, &device_id).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn connect_set_name(app: AppHandle, name: String) -> AppResult<()> {
+    connect::set_name(&app, &name).await
 }

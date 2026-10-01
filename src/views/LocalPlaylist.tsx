@@ -343,6 +343,7 @@ export default function LocalPlaylist(p: { id: string }) {
                 context={context()}
                 label={title()}
                 onRangeChange={list.onRange}
+                loadRows={list.loadRows}
                 onPlayIndex={(n) => play(n, "row")}
                 onReorder={fixedItems() ? undefined : (from, to) => void reorder(from, to)}
                 onDropTracks={

@@ -1,14 +1,14 @@
 // Mini player (docs/specs/ui-shell-and-views.md): a second window without
 // borders, always on top. It shares the player through the same events as
 // the main window and follows its theme and language.
-import { createEffect, on, onMount } from "solid-js";
+import { createEffect, on, onMount, Show } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { Icon } from "../components/Icon";
 import { useSmoothPosition } from "../components/PlayerBar";
 import { type LanguagePref, setLanguage, t } from "../i18n";
 import { ipc } from "../ipc";
 import { toTrackView } from "../lib/format";
-import { likedIds, loadLibrary } from "../stores/library";
+import { likedIds, loadLibrary, toggleLiked } from "../stores/library";
 import { loadPlayer, player, playerActions, position } from "../stores/player";
 import { loadSettings, settings } from "../stores/settings";
 import { activeTheme, applyTheme, slot } from "../themes/registry";
@@ -78,6 +78,15 @@ export default function MiniApp() {
         >
           <Icon name="close" size={16} />
         </button>
+        <Show when={state()?.current?.track}>
+          {(tr) => (
+            <Dynamic
+              component={slot("LikeButton")}
+              liked={likedIds().has(tr().video_id)}
+              onToggle={() => void toggleLiked(tr())}
+            />
+          )}
+        </Show>
       </div>
     </div>
   );

@@ -177,6 +177,7 @@ function Songs() {
           context={context}
           label={t("library.tab.songs")}
           onRangeChange={list.onRange}
+          loadRows={list.loadRows}
           onPlayIndex={(i) => void playFromSlice(context, list.slice, list.count(), i, "row")}
         />
       </Show>

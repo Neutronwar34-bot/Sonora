@@ -5,10 +5,13 @@ import { A, useLocation, useNavigate } from "@solidjs/router";
 import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { Icon } from "../../components/Icon";
+import { ConnectWhere } from "../../components/PlayerBar";
 import { type MessageKey, t } from "../../i18n";
 import { artistNames } from "../../lib/format";
 import { watchInsets } from "../../lib/insets";
 import { NAV_ITEMS } from "../../routes";
+import { activeRemote, remoteActions, remotePosition } from "../../stores/connect";
+import { likedIds, toggleLiked } from "../../stores/library";
 import { paletteColors } from "../../stores/palette";
 import { player, playerActions, position } from "../../stores/player";
 import { settings } from "../../stores/settings";
@@ -22,11 +25,25 @@ const TABS = ["/", "/search", "/library", "/friends"] as const;
 
 function MiniPlayer() {
   const navigate = useNavigate();
-  const track = () => player.value?.current?.track ?? null;
-  const playing = () => player.value?.status === "playing";
+  const remote = () => activeRemote();
+  const track = () => remote()?.track ?? player.value?.current?.track ?? null;
+  const playing = () => {
+    const r = remote();
+    return r ? r.playing : player.value?.status === "playing";
+  };
   const progress = () => {
+    const r = remote();
+    if (r) return r.duration_ms > 0 ? Math.min(1, remotePosition(r) / r.duration_ms) : 0;
     const p = position();
     return p.durMs > 0 ? Math.min(1, p.ms / p.durMs) : 0;
+  };
+  const toggle = () => {
+    const r = remote();
+    return r ? remoteActions(r).toggle() : playerActions.toggle();
+  };
+  const next = () => {
+    const r = remote();
+    return r ? remoteActions(r).next() : playerActions.next();
   };
   return (
     <Show when={track()}>
@@ -48,13 +65,19 @@ function MiniPlayer() {
             <span data-ui="title-stack">
               <span data-ui="track-title">{tr().title}</span>
               <span data-ui="track-artists">{artistNames(tr())}</span>
+              <ConnectWhere text />
             </span>
           </button>
+          <Dynamic
+            component={slot("LikeButton")}
+            liked={likedIds().has(tr().video_id)}
+            onToggle={() => void toggleLiked(tr())}
+          />
           <button
             type="button"
             data-ui="icon-button"
             aria-label={t(playing() ? "player.pause" : "player.play")}
-            onClick={() => void playerActions.toggle()}
+            onClick={() => void toggle()}
           >
             <Icon name={playing() ? "pause" : "play"} size={26} />
           </button>
@@ -62,8 +85,8 @@ function MiniPlayer() {
             type="button"
             data-ui="icon-button"
             aria-label={t("player.next")}
-            disabled={!player.value?.has_next}
-            onClick={() => void playerActions.next()}
+            disabled={!(remote()?.has_next ?? player.value?.has_next)}
+            onClick={() => void next()}
           >
             <Icon name="next" size={22} />
           </button>

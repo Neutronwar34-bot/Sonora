@@ -22,6 +22,9 @@ export type {
   BasePlatform,
   BrowseLink,
   Candidate,
+  ConnectCommand,
+  ConnectDevice,
+  ConnectInfo,
   DiscordState,
   DownloadFormat,
   DownloadJob,
@@ -142,6 +145,8 @@ export const ipc = {
   libPlaylistUpload: (id: string, platform: string) =>
     call(commands.libPlaylistUpload(id, platform)),
   libSetLiked: (...a: Args<typeof commands.libSetLiked>) => call(commands.libSetLiked(...a)),
+  libSetLikedMany: (...a: Args<typeof commands.libSetLikedMany>) =>
+    call(commands.libSetLikedMany(...a)),
   libTracksCount: (...a: Args<typeof commands.libTracksCount>) =>
     call(commands.libTracksCount(...a)),
   libTracksRange: (...a: Args<typeof commands.libTracksRange>) =>
@@ -159,6 +164,7 @@ export const ipc = {
   spotifyWebSignIn: () => call(commands.spotifyWebSignIn()),
   mirrorStatus: () => commands.mirrorStatus(),
   mirrorRunNow: () => call(commands.mirrorRunNow()),
+  mirrorSyncLikes: () => call(commands.mirrorSyncLikes()),
   cloudStatus: () => call(commands.cloudStatus()),
   cloudSignUp: (email: string, password: string, name: string) =>
     call(commands.cloudSignUp(email, password, name)),
@@ -179,6 +185,15 @@ export const ipc = {
   jamStart: () => call(commands.jamStart()),
   jamJoin: (id: string) => call(commands.jamJoin(id)),
   jamLeave: () => call(commands.jamLeave()),
+  connectInfo: () => call(commands.connectInfo()),
+  connectCommand: (...a: Args<typeof commands.connectCommand>) =>
+    call(commands.connectCommand(...a)),
+  connectTransferHere: (...a: Args<typeof commands.connectTransferHere>) =>
+    call(commands.connectTransferHere(...a)),
+  connectTransferTo: (...a: Args<typeof commands.connectTransferTo>) =>
+    call(commands.connectTransferTo(...a)),
+  connectSetName: (...a: Args<typeof commands.connectSetName>) =>
+    call(commands.connectSetName(...a)),
   updateCheck: (url: string) => call(commands.updateCheck(url)),
   updateInstall: (url: string) => call(commands.updateInstall(url)),
 
@@ -249,6 +264,7 @@ export const ipc = {
   ytmHome: () => call(commands.ytmHome()),
   ytmSignInCookies: (cookies: string) => call(commands.ytmSignInCookies(cookies)),
   ytmSignInWindow: () => call(commands.ytmSignInWindow()),
+  ytmSessionExpired: () => commands.ytmSessionExpired(),
   ytmSignOut: () => call(commands.ytmSignOut()),
   ytmSyncLibrary: () => call(commands.ytmSyncLibrary()),
   spotifySignIn: () => call(commands.spotifySignIn()),

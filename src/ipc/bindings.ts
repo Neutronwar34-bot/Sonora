@@ -88,6 +88,11 @@ export const commands = {
 	libSearch: (query: string, limit: number) => typedError<Track[], AppError>(__TAURI_INVOKE("lib_search", { query, limit })),
 	libLikedIds: () => typedError<string[], AppError>(__TAURI_INVOKE("lib_liked_ids")),
 	libSetLiked: (track: Track, liked: boolean) => typedError<null, AppError>(__TAURI_INVOKE("lib_set_liked", { track, liked })),
+	/**
+	 *  Likes or unlikes many tracks at once (up to 500 per call): one database
+	 *  write and one refresh, instead of one per track.
+	 */
+	libSetLikedMany: (tracks: Track[], liked: boolean) => typedError<number, AppError>(__TAURI_INVOKE("lib_set_liked_many", { tracks, liked })),
 	libTracksCount: (filter: TrackFilter) => typedError<number, AppError>(__TAURI_INVOKE("lib_tracks_count", { filter })),
 	/**  Rows `offset..offset + limit` of the filtered library (for virtualized lists). */
 	libTracksRange: (filter: TrackFilter, sort: TrackSort, offset: number, limit: number) => typedError<Track[], AppError>(__TAURI_INVOKE("lib_tracks_range", { filter, sort, offset, limit })),
@@ -154,6 +159,15 @@ export const commands = {
 	jamStart: () => typedError<string, AppError>(__TAURI_INVOKE("jam_start")),
 	jamJoin: (jamId: string) => typedError<null, AppError>(__TAURI_INVOKE("jam_join", { jamId })),
 	jamLeave: () => typedError<null, AppError>(__TAURI_INVOKE("jam_leave")),
+	/**  This device and the other devices of the account (Connect). */
+	connectInfo: () => typedError<ConnectInfo, AppError>(__TAURI_INVOKE("connect_info")),
+	/**  Controls another device of the account. */
+	connectCommand: (deviceId: string, command: ConnectCommand) => typedError<null, AppError>(__TAURI_INVOKE("connect_command", { deviceId, command })),
+	/**  "Play here": moves what plays on `device_id` to this device. */
+	connectTransferHere: (deviceId: string) => typedError<null, AppError>(__TAURI_INVOKE("connect_transfer_here", { deviceId })),
+	/**  Moves what plays here to `device_id`. */
+	connectTransferTo: (deviceId: string) => typedError<null, AppError>(__TAURI_INVOKE("connect_transfer_to", { deviceId })),
+	connectSetName: (name: string) => typedError<null, AppError>(__TAURI_INVOKE("connect_set_name", { name })),
 	/**  The note of the last crash, removed once read. */
 	lastCrash: () => __TAURI_INVOKE<string | null>("last_crash"),
 	/**  Looks for a newer version at `url` (a `latest.json`). */
@@ -297,6 +311,8 @@ export const commands = {
 	ytmSignInCookies: (cookies: string) => typedError<string, AppError>(__TAURI_INVOKE("ytm_sign_in_cookies", { cookies })),
 	/**  Signs in to YouTube Music in a login window. Returns the account name. */
 	ytmSignInWindow: () => typedError<string, AppError>(__TAURI_INVOKE("ytm_sign_in_window")),
+	/**  YouTube refused the saved session (expired cookies): sign in again. */
+	ytmSessionExpired: () => __TAURI_INVOKE<boolean>("ytm_session_expired"),
 	ytmSignOut: () => typedError<null, AppError>(__TAURI_INVOKE("ytm_sign_out")),
 	/**  Connects Spotify in the browser (OAuth PKCE). Returns the account name. */
 	spotifySignIn: () => typedError<string, AppError>(__TAURI_INVOKE("spotify_sign_in")),
@@ -415,10 +431,16 @@ export const commands = {
 	mirrorStatus: () => __TAURI_INVOKE<MirrorChanged>("mirror_status"),
 	/**  Mirrors with the base platform now. */
 	mirrorRunNow: () => typedError<null, AppError>(__TAURI_INVOKE("mirror_run_now")),
+	/**
+	 *  Brings the base platform's likes now (the "Sync likes" button), then
+	 *  YouTube Music's own likes when that account is connected.
+	 */
+	mirrorSyncLikes: () => typedError<null, AppError>(__TAURI_INVOKE("mirror_sync_likes")),
 };
 
 /** Events */
 export const events = {
+	connectDevicesChanged: makeEvent<ConnectDevicesChanged>("connect-devices-changed"),
 	downloadsChanged: makeEvent<DownloadsChanged>("downloads-changed"),
 	downloadsProgress: makeEvent<DownloadsProgress>("downloads-progress"),
 	enrichChanged: makeEvent<EnrichChanged>("enrich-changed"),
@@ -614,6 +636,38 @@ export type CloudStatus = {
 	signed_in: boolean,
 	email: string | null,
 	profile: CloudProfile | null,
+};
+
+/**  What a remote device can be told to do. */
+export type ConnectCommand = { type: "play" } | { type: "pause" } | { type: "toggle" } | { type: "next" } | { type: "previous" } | { type: "seek"; position_ms: number } | { type: "volume"; volume: number | null } | 
+/**  Start these tracks (a transfer, or "play on that device"). */
+{ type: "play_tracks"; tracks: Track[]; index: number; position_ms: number; context: PlayContext | null } | 
+/**  Hand this device's playback over to `to` and pause here. */
+{ type: "handoff"; to: string };
+
+/**  Another device of this account, as the UI shows it. */
+export type ConnectDevice = {
+	id: string,
+	name: string,
+	/**  `desktop` or `mobile`. */
+	kind: string,
+	track: Track | null,
+	/**  Position when the state was published, plus the time since (if playing). */
+	position_ms: number,
+	duration_ms: number,
+	playing: boolean,
+	volume: number | null,
+	has_next: boolean,
+};
+
+/**  The other devices changed (new list, or a new state on one of them). */
+export type ConnectDevicesChanged = ConnectDevice[];
+
+export type ConnectInfo = {
+	device_id: string,
+	name: string,
+	kind: string,
+	devices: ConnectDevice[],
 };
 
 export type Diagnostics = {
@@ -924,6 +978,11 @@ export type MirrorChanged = {
 	/**  Songs not searched yet (the next runs continue). */
 	pending: number,
 	error: string | null,
+	/**  Live progress of the current run's matching: searched so far / to search. */
+	match_done: number,
+	match_total: number,
+	/**  The current run is the likes-only one (the "Sync likes" button). */
+	likes_only: boolean,
 };
 
 /**  A genre or mood button on the explore page. */

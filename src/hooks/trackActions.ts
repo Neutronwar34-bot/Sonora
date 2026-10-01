@@ -5,7 +5,7 @@ import { t } from "../i18n";
 import { ipc, type PlayContext, type Track, type WatchSeed } from "../ipc";
 import { downloadTracks, isDownloaded, removeDownloads } from "../stores/downloads";
 import { canEnrich, enrichTracks } from "../stores/enrich";
-import { addToPlaylist, createPlaylist, isLiked, library, setLiked } from "../stores/library";
+import { addToPlaylist, createPlaylist, isLiked, library, setLikedMany } from "../stores/library";
 import { type MenuItem, openContextMenu, showToast } from "../stores/ui";
 
 /** Tracks per IPC call (the backend rejects more than 500). */
@@ -172,9 +172,7 @@ export function openTrackMenu(e: MouseEvent, tracks: Track[], ctx: MenuContext) 
     {
       id: "like",
       label: t(allLiked ? "menu.unlike" : "menu.like"),
-      run: () => {
-        for (const x of tracks) void setLiked(x, !allLiked);
-      },
+      run: () => void setLikedMany(tracks, !allLiked),
     },
     tracks.every((x) => isDownloaded(x.video_id))
       ? {

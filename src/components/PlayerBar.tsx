@@ -6,11 +6,13 @@ import { useLevels } from "../hooks/levels";
 import { t } from "../i18n";
 import { ipc } from "../ipc";
 import { artistNames } from "../lib/format";
+import { activeRemote, remoteActions, remotePosition } from "../stores/connect";
 import { likedIds, toggleLiked } from "../stores/library";
 import { interpolatedPosition, player, playerActions, position } from "../stores/player";
 import { settings, updateSettings } from "../stores/settings";
 import { openContextMenu, rightPanel, togglePanel } from "../stores/ui";
 import { activeTheme, slot } from "../themes/registry";
+import ConnectButton, { openDeviceMenu } from "./ConnectButton";
 import { Icon } from "./Icon";
 
 /** Smoothly advancing position, only while playing and the window is visible. */
@@ -107,11 +109,77 @@ function openPlayerMenu(e: MouseEvent) {
   ]);
 }
 
+/** Position of the remote device the bar controls, ticking while it plays. */
+function useRemotePosition() {
+  const [now, setNow] = createSignal(performance.now());
+  const timer = setInterval(() => {
+    if (activeRemote()?.playing && !document.hidden) setNow(performance.now());
+  }, 500);
+  onCleanup(() => clearInterval(timer));
+  return () => {
+    const r = activeRemote();
+    return r ? remotePosition(r, now()) : 0;
+  };
+}
+
+/** Where the music plays when it's another device (Connect). `text` inside other buttons. */
+export function ConnectWhere(props: { text?: boolean }) {
+  return (
+    <Show when={activeRemote()}>
+      {(r) => (
+        <Show
+          when={!props.text}
+          fallback={
+            <span data-ui="connect-where">
+              <Icon name="devices" size={14} />
+              {t("connect.playingOn", { name: r().name })}
+            </span>
+          }
+        >
+          <button type="button" data-ui="connect-where" onClick={(e) => openDeviceMenu(e)}>
+            <Icon name="devices" size={14} />
+            {t("connect.playingOn", { name: r().name })}
+          </button>
+        </Show>
+      )}
+    </Show>
+  );
+}
+
 export default function PlayerBar() {
-  const pos = useSmoothPosition();
+  const localPos = useSmoothPosition();
+  const remotePos = useRemotePosition();
+  const remote = () => activeRemote();
   const state = () => player.value;
-  const current = () => state()?.current?.track;
-  const playing = () => state()?.status === "playing";
+  const current = () => remote()?.track ?? state()?.current?.track;
+  const playing = () => {
+    const r = remote();
+    return r ? r.playing : state()?.status === "playing";
+  };
+  const pos = () => (remote() ? remotePos() : localPos());
+  // Controls go to the remote device while the bar shows it.
+  const act = {
+    toggle: () => {
+      const r = remote();
+      return r ? remoteActions(r).toggle() : playerActions.toggle();
+    },
+    next: () => {
+      const r = remote();
+      return r ? remoteActions(r).next() : playerActions.next();
+    },
+    previous: () => {
+      const r = remote();
+      return r ? remoteActions(r).previous() : playerActions.previous();
+    },
+    seek: (ms: number) => {
+      const r = remote();
+      return r ? remoteActions(r).seek(ms) : playerActions.seek(ms);
+    },
+    setVolume: (v: number) => {
+      const r = remote();
+      return r ? remoteActions(r).setVolume(v) : playerActions.setVolume(v);
+    },
+  };
 
   return (
     <div data-ui="player-bar">
@@ -132,6 +200,7 @@ export default function PlayerBar() {
                     {tr().title}
                   </A>
                   <span data-ui="mini-artists">{artistNames(tr())}</span>
+                  <ConnectWhere />
                 </div>
               </Show>
               <Dynamic
@@ -155,10 +224,10 @@ export default function PlayerBar() {
             component={slot("TransportControls")}
             playing={playing()}
             canPrevious={!!current()}
-            canNext={state()?.has_next ?? false}
-            onToggle={playerActions.toggle}
-            onPrevious={playerActions.previous}
-            onNext={playerActions.next}
+            canNext={remote()?.has_next ?? state()?.has_next ?? false}
+            onToggle={act.toggle}
+            onPrevious={act.previous}
+            onNext={act.next}
           />
           <Dynamic
             component={slot("RepeatButton")}
@@ -169,9 +238,13 @@ export default function PlayerBar() {
         <Dynamic
           component={slot("ProgressBar")}
           positionMs={pos()}
-          durationMs={position().durMs || state()?.duration_ms || current()?.duration_ms || 0}
+          durationMs={
+            remote()
+              ? remote()?.duration_ms || current()?.duration_ms || 0
+              : position().durMs || state()?.duration_ms || current()?.duration_ms || 0
+          }
           bufferedMs={0}
-          onSeek={playerActions.seek}
+          onSeek={act.seek}
         />
       </div>
 
@@ -193,6 +266,7 @@ export default function PlayerBar() {
             </span>
           )}
         </Show>
+        <ConnectButton />
         <button
           type="button"
           data-ui="icon-button"
@@ -233,9 +307,9 @@ export default function PlayerBar() {
         </button>
         <Dynamic
           component={slot("VolumeControl")}
-          volume={state()?.volume ?? 0.8}
-          muted={state()?.muted ?? false}
-          onVolume={playerActions.setVolume}
+          volume={remote()?.volume ?? state()?.volume ?? 0.8}
+          muted={remote() ? false : (state()?.muted ?? false)}
+          onVolume={act.setVolume}
           onMute={playerActions.toggleMute}
         />
       </div>

@@ -2,6 +2,7 @@
 import { onCleanup, onMount, Show } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import LibrarySourceSwitch from "../components/LibrarySourceSwitch";
+import SyncLikesButton from "../components/SyncLikesButton";
 import TrackList from "../components/TrackList";
 import { createRangeList } from "../hooks/rangeList";
 import { playFromSlice } from "../hooks/trackActions";
@@ -57,6 +58,7 @@ export default function LikedView() {
         >
           {t("page.shuffle")}
         </Dynamic>
+        <SyncLikesButton />
         <LibrarySourceSwitch />
       </Dynamic>
       <Show
@@ -74,6 +76,7 @@ export default function LikedView() {
           context={CONTEXT}
           label={t("nav.liked")}
           onRangeChange={list.onRange}
+          loadRows={list.loadRows}
           onPlayIndex={(i) => play(i, "row")}
         />
       </Show>

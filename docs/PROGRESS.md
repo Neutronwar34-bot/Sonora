@@ -5,7 +5,7 @@ Leyenda: `[ ]` pendiente · `[~]` en curso · `[x]` hecha · `[!]` bloqueada (in
 Formato de nota: `[x] T0.1 — 2026-09-24 — qué se hizo / decisiones / deudas`
 
 ## Tarea actual
-T5.0 Conectar (fase 5, pedidos del 2026-09-30 en `docs/tasks/fase-5.md`) · pendientes con el usuario: T3.16, T4.9
+T5.2 Calidad de audio (fase 5, pedidos del 2026-09-30 en `docs/tasks/fase-5.md`) · pendientes con el usuario: T3.16, T4.9
 
 ## Fase 0 — Fundaciones
 - [x] T0.1 — 2026-09-23 — Plantilla oficial solid-ts integrada; ventana oculta hasta `app_ready` (con respaldo a 5 s); Biome, rustfmt y clippy configurados; workspace Cargo en la raíz (edition 2024). Toolchain local en `../.toolchain` (MSVC portable, rustup, pnpm) con `env.sh`/`env.ps1`. La primera compilación tarda ~30 min en esta máquina.
@@ -115,8 +115,8 @@ T5.0 Conectar (fase 5, pedidos del 2026-09-30 en `docs/tasks/fase-5.md`) · pend
 - [x] T4.10 — 2026-09-29 — APK de release firmado (almacén de claves propio en `.toolchain/keys`, fuera del repositorio; `SONORA_KEYSTORE_PROPERTIES`), icono adaptativo con el de Sonora sobre fondo oscuro. Instalación: copiar el APK al teléfono y abrirlo (permitir «instalar apps desconocidas»); las actualizaciones se instalan igual encima.
 
 ## Fase 5 — Pedidos del usuario (2026-09-30, `docs/tasks/fase-5.md`)
-- [~] T5.0 Conectar PC ↔ celular — SQL `supabase/06_conectar.sql` entregado al usuario.
-- [ ] T5.1 Botón «Sincronizar me gusta» (Me gusta y Sincronizar) y arreglar la importación trabada de ~5.000 me gusta y playlists de Spotify
+- [x] T5.0 — 2026-09-30 — Conectar PC ↔ celular (`src-tauri/src/connect.rs`, `stores/connect.ts`, `ConnectButton.tsx`). Id de dispositivo en `app_state` (`connect.device_id`/`device_name`, nombre editable en Ajustes → Cuenta de Sonora). Bucle con `rpc/connect_sync` cada 1,5 s (alguien controla), 3 s (otro dispositivo encendido) o 20 s (solo); despierta al cambiar la reproducción local. Una sola reproducción por cuenta: empezar aquí pausa los otros. La barra del reproductor y el mini reproductor del celular muestran «Reproduciendo en X» y mandan sus controles (reproducir/pausa, siguiente, anterior, posición, volumen) al otro dispositivo; menú de dispositivos para «Reproducir aquí» (handoff con cola de hasta 200 y posición) o enviar la música allí. `Player::play_at` empieza en una posición. Edad de estados y órdenes calculada en el servidor (sin depender de relojes). **[!] Pendiente:** probar con dos dispositivos reales tras ejecutar `06_conectar.sql`.
+- [x] T5.1 — 2026-09-30 — Causa (log de la app instalada): YouTube Music respondía **403** a las búsquedas porque la sesión guardada caducó, y una sola búsqueda fallida detenía todo el emparejamiento de la pasada; además las páginas grandes de Spotify agotaban el tiempo de 8 s («error decoding response body») y los 500 no se reintentaban. Solo ~500 de ~5.000 me gusta estaban emparejados. Arreglos: el cliente Innertube repite la llamada sin sesión ante 401/403 y lo anota (`session_rejected_at`; Ajustes avisa «sesión caducada» con «Volver a conectar»); el espejo pausa la búsqueda tras 3 fallos seguidos (no 1); Spotify con 45 s por llamada y 3 reintentos ante cortes, cuerpos incompletos y 5xx. Botón «Sincronizar me gusta» (vista Me gusta, Sincronizar y Ajustes): pasada solo de me gusta con presupuesto de 6.000 búsquedas, espera si hay otra pasada en curso, después sincroniza YouTube Music; progreso en vivo «Emparejando canciones: X de Y» (`MirrorChanged.match_done/total`). En el celular el botón sincroniza con la nube.
 - [ ] T5.2 Calidad de audio alta (Opus) sin tirones: investigar decodificadores; opción en PC y Android
 - [x] T5.3 SQL de Conectar entregado antes que todo (ver T5.0)
 - [ ] T5.4 Recomendaciones al final de las playlists
@@ -129,8 +129,8 @@ T5.0 Conectar (fase 5, pedidos del 2026-09-30 en `docs/tasks/fase-5.md`) · pend
 - [ ] T5.11 Portadas personalizadas de las playlists de Spotify
 - [ ] T5.12 Buscar abre con cuadrícula de géneros
 - [ ] T5.13 Artistas seguidos (Spotify y YouTube Music) y avisos de novedades
-- [ ] T5.14 «Añadir a Me gusta» con selección múltiple (Ctrl+A) no funciona
-- [ ] T5.15 Corazón en el mini reproductor
+- [x] T5.14 — 2026-09-30 — Dos causas: con Ctrl+A en listas paginadas solo contaban las filas ya cargadas, y cientos de `lib_set_liked` en paralelo (cada uno con su recarga) se pisaban. Ahora la lista carga las filas que faltan antes del menú (`RangeList.loadRows`, prop `loadRows` en Me gusta, Biblioteca y playlists) y `lib_set_liked_many` guarda hasta 500 por llamada en dos transacciones (`likes::set_liked_many`) con una sola recarga y aviso «N canciones añadidas».
+- [x] T5.15 — 2026-09-30 — Botón de me gusta (slot `LikeButton` del tema) en la ventana del mini reproductor del PC y en el mini reproductor del celular.
 
 ## Bloqueos
 - **Espacio en disco (2026-09-28).** `target/debug` llegó a 131 GB y llenó D: (el enlazador falló con LNK1318). Se borró y el perfil `dev` pasa a `debug = "line-tables-only"` (dependencias sin información de depuración). Un disco lleno también impide escribir la caché de audio: revisar su relación con los tirones en T3.16.

@@ -2,6 +2,7 @@
 //! retries with exponential backoff on network errors and 5xx, and `Retry-After`
 //! handling on 429. Other 4xx responses are returned immediately.
 
+use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
@@ -43,6 +44,8 @@ pub struct InnertubeClient {
     visitor_store: Option<Arc<dyn KvCache>>,
     /// Signed-in session (library, likes); `None` = anonymous.
     session: RwLock<Option<Session>>,
+    /// Unix seconds when YouTube last refused the session (401/403); 0 = never.
+    rejected_at: AtomicI64,
 }
 
 const VISITOR_KEY: &str = "ytm:visitor_id";
@@ -56,6 +59,7 @@ impl InnertubeClient {
             locale: RwLock::new(locale),
             visitor_id: RwLock::new(None),
             visitor_store: None,
+            rejected_at: AtomicI64::new(0),
             session: RwLock::new(None),
         }
     }
@@ -65,6 +69,7 @@ impl InnertubeClient {
         if let Ok(mut s) = self.session.write() {
             *s = session;
         }
+        self.rejected_at.store(0, Ordering::Relaxed);
     }
 
     pub fn session(&self) -> Option<Session> {
@@ -73,6 +78,12 @@ impl InnertubeClient {
 
     pub fn has_session(&self) -> bool {
         self.session.read().is_ok_and(|s| s.is_some())
+    }
+
+    /// When YouTube last refused the signed-in session (unix seconds), if
+    /// it did since it was set: the cookies expired and need a new sign-in.
+    pub fn session_rejected_at(&self) -> Option<i64> {
+        Some(self.rejected_at.load(Ordering::Relaxed)).filter(|t| *t > 0)
     }
 
     pub fn with_visitor_store(mut self, store: Option<Arc<dyn KvCache>>) -> Self {
@@ -132,6 +143,8 @@ impl InnertubeClient {
         );
 
         let mut attempt = 0;
+        // Set after the session was refused: retry the same call signed out.
+        let mut anonymous = false;
         loop {
             let mut req = self
                 .http
@@ -146,7 +159,12 @@ impl InnertubeClient {
             if let Some(v) = self.current_visitor() {
                 req = req.header("X-Goog-Visitor-Id", v);
             }
-            let session = self.session.read().ok().and_then(|s| s.clone());
+            let session = if anonymous {
+                None
+            } else {
+                self.session.read().ok().and_then(|s| s.clone())
+            };
+            let signed = session.is_some();
             if let Some(s) = session {
                 let now = std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
@@ -172,6 +190,23 @@ impl InnertubeClient {
                     .map_or(BASE_BACKOFF * 2u32.pow(attempt), Duration::from_secs)
                     .min(MAX_RETRY_AFTER),
                 Ok(res) if res.status().is_server_error() => BASE_BACKOFF * 2u32.pow(attempt),
+                // Expired or revoked cookies: public calls (search, browse,
+                // radio) still work signed out.
+                Ok(res)
+                    if signed
+                        && matches!(
+                            res.status(),
+                            StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN
+                        ) =>
+                {
+                    let now = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map_or(0, |d| d.as_secs() as i64);
+                    self.rejected_at.store(now, Ordering::Relaxed);
+                    tracing::debug!(endpoint, status = %res.status(), "session refused: retrying signed out");
+                    anonymous = true;
+                    continue;
+                }
                 Ok(res) => return Err(Error::Status(res.status().as_u16())),
                 Err(e) if e.is_timeout() || e.is_connect() || e.is_request() => {
                     if attempt >= MAX_RETRIES {
@@ -277,6 +312,22 @@ mod tests {
             .unwrap_err();
         assert!(matches!(err, Error::Status(400)));
         assert_eq!(hits.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn refused_session_retries_signed_out() {
+        let (base, hits) = serve(vec![(403, "{}"), (200, r#"{"ok":true}"#)]).await;
+        let c = client(base);
+        c.set_session(Some(
+            Session::from_cookie_header("SAPISID=abc; __Secure-3PAPISID=abc").unwrap(),
+        ));
+        let res = c.post("search", json!({}), "").await.unwrap();
+        assert_eq!(res["ok"], true);
+        assert_eq!(hits.load(Ordering::SeqCst), 2);
+        assert!(c.session_rejected_at().is_some());
+        // Signing in again clears the warning.
+        c.set_session(None);
+        assert!(c.session_rejected_at().is_none());
     }
 
     #[tokio::test]

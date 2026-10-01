@@ -162,6 +162,16 @@ pub async fn ytm_sign_in_window(app: tauri::AppHandle) -> AppResult<String> {
         .map_err(|e| AppError::new(ErrorCode::Network, e))
 }
 
+/// YouTube refused the saved session (expired cookies): sign in again.
+#[tauri::command]
+#[specta::specta]
+pub fn ytm_session_expired(state: State<'_, AppState>) -> bool {
+    state
+        .ytm
+        .as_ref()
+        .is_some_and(|y| y.client().has_session() && y.client().session_rejected_at().is_some())
+}
+
 #[tauri::command]
 #[specta::specta]
 pub async fn ytm_sign_out(app: tauri::AppHandle) -> AppResult<()> {

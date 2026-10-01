@@ -14,6 +14,8 @@ export interface RangeList<T> {
   onRange: (start: number, end: number) => void;
   /** Fetches `[from, to)` directly (e.g. to play rows that aren't loaded yet). */
   slice: (from: number, to: number) => Promise<T[]>;
+  /** Loads every page of `[from, to)` into `rows` (e.g. before acting on "select all"). */
+  loadRows: (from: number, to: number) => Promise<void>;
   /** Re-reads the count and the pages already loaded (keeps rows on screen). */
   reload: () => Promise<void>;
 }
@@ -93,6 +95,15 @@ export function createRangeList<T>(
         out.push(...(await fetchRange(off, Math.min(500, to - off))));
       }
       return out;
+    },
+    loadRows: (from, to) => {
+      const total = rows().length;
+      const jobs: Promise<void>[] = [];
+      const last = Math.min(to, total) - 1;
+      for (let p = Math.floor(Math.max(0, from) / PAGE); p * PAGE <= last; p++) {
+        jobs.push(loadPage(p));
+      }
+      return Promise.all(jobs).then(() => undefined);
     },
     reload,
   };

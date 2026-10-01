@@ -87,6 +87,31 @@ export async function setLiked(track: Track, liked: boolean) {
 
 export const toggleLiked = (track: Track) => setLiked(track, !isLiked(track.video_id));
 
+/** Likes or unlikes many tracks: one optimistic update, 500 per IPC call. */
+export async function setLikedMany(tracks: Track[], liked: boolean) {
+  if (tracks.length === 1 && tracks[0]) return setLiked(tracks[0], liked);
+  const prev = likedIds();
+  const next = new Set(prev);
+  for (const x of tracks) {
+    if (liked) next.add(x.video_id);
+    else next.delete(x.video_id);
+  }
+  setLikedIds(next);
+  try {
+    for (let i = 0; i < tracks.length; i += 500) {
+      await ipc.libSetLikedMany(tracks.slice(i, i + 500), liked);
+    }
+    showToast(
+      t(liked ? "liked.addedMany" : "liked.removedMany", { count: tracks.length }),
+      "success",
+    );
+  } catch (e) {
+    setLikedIds(prev);
+    showToast(t("errors.saveFailed"), "error");
+    console.error(e);
+  }
+}
+
 export async function createPlaylist(name: string, tracks: Track[] = []) {
   const info = await ipc.libPlaylistCreate(name, null, tracks.slice(0, 500));
   // Show it at once; the event reload follows.

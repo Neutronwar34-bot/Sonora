@@ -49,6 +49,54 @@ pub fn set_liked_on(
     Ok(false)
 }
 
+/// Bulk `set_liked_on` for every origin in `on` (or `set_liked` when `on` is
+/// empty), in two transactions instead of one per track. Returns, per
+/// track, whether it is still liked.
+pub fn set_liked_many(
+    conn: &mut Connection,
+    tracks: &[Track],
+    on: &[&str],
+    liked: bool,
+) -> Result<Vec<bool>> {
+    upsert_tracks(conn, tracks)?;
+    let now = unix_now();
+    let tx = conn.transaction()?;
+    let mut kept = Vec::with_capacity(tracks.len());
+    for track in tracks {
+        let id = track.video_id.as_str();
+        if on.is_empty() {
+            tx.prepare_cached("UPDATE tracks SET liked_at = ?2 WHERE id = ?1")?
+                .execute((id, liked.then_some(now)))?;
+            if !liked {
+                origins::clear(&tx, LIKE, id)?;
+            } else if origins::of(&tx, LIKE, id)?.is_empty() {
+                origins::add(&tx, LIKE, id, origins::SONORA)?;
+            }
+            kept.push(liked);
+            continue;
+        }
+        let mut still = liked;
+        for origin in on {
+            if liked {
+                tx.prepare_cached(
+                    "UPDATE tracks SET liked_at = COALESCE(liked_at, ?2) WHERE id = ?1",
+                )?
+                .execute((id, now))?;
+                origins::add(&tx, LIKE, id, origin)?;
+            } else if origins::remove(&tx, LIKE, id, origin)? > 0 {
+                still = true;
+            } else {
+                tx.prepare_cached("UPDATE tracks SET liked_at = NULL WHERE id = ?1")?
+                    .execute([id])?;
+                still = false;
+            }
+        }
+        kept.push(still);
+    }
+    tx.commit()?;
+    Ok(kept)
+}
+
 /// Ids of every liked track (the interface keeps them in a set for hearts).
 pub fn liked_ids(conn: &Connection) -> Result<Vec<String>> {
     let mut stmt = conn.prepare_cached("SELECT id FROM tracks WHERE liked_at IS NOT NULL")?;
