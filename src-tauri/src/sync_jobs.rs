@@ -68,7 +68,7 @@ pub struct Candidate {
 }
 
 impl Candidate {
-    fn from_track(t: &Track, score: f64) -> Self {
+    pub(crate) fn from_track(t: &Track, score: f64) -> Self {
         Self {
             id: t.video_id.clone(),
             title: t.title.clone(),
@@ -249,7 +249,7 @@ fn track_from_youtube(r: &RemoteTrack) -> Track {
 }
 
 /// Library candidates for a query: songs first, then videos (YouTube Music).
-async fn library_candidates(ytm: &Ytm, text: &str) -> Res<Vec<Track>> {
+pub(crate) async fn library_candidates(ytm: &Ytm, text: &str) -> Res<Vec<Track>> {
     let mut out = Vec::new();
     for (filter, n) in [(SearchFilter::Songs, 6), (SearchFilter::Videos, 3)] {
         let page = ytm

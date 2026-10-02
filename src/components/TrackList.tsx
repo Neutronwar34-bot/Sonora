@@ -24,6 +24,7 @@ import {
 import { t } from "../i18n";
 import type { PlayContext, Track } from "../ipc";
 import { toTrackView } from "../lib/format";
+import { isTap } from "../lib/platform";
 import { downloadedIds, downloadTracks } from "../stores/downloads";
 import { likedIds, toggleLiked } from "../stores/library";
 import { player } from "../stores/player";
@@ -349,14 +350,19 @@ export default function TrackList(props: TrackListProps) {
                     onDragOver={(e) => onDragOver(e, item.index)}
                     onDrop={(e) => onDrop(e, item.index)}
                     onDragEnd={() => setDropAt(null)}
-                    onClick={(e) =>
+                    onClick={(e) => {
+                      // A tap plays at once; the mouse selects (double click plays).
+                      if (isTap(e) && !e.ctrlKey && !e.shiftKey) {
+                        play(item.index);
+                        return;
+                      }
                       setSel(
                         clickRow(sel(), item.index, {
                           ctrl: e.ctrlKey || e.metaKey,
                           shift: e.shiftKey,
                         }),
-                      )
-                    }
+                      );
+                    }}
                     onDblClick={() => play(item.index)}
                     onContextMenu={(e) => menu(e, item.index)}
                     style={style()}

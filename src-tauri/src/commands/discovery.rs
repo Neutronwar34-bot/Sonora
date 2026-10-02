@@ -47,3 +47,32 @@ pub async fn discovery_refresh_weekly(app: tauri::AppHandle) -> AppResult<u32> {
         .map(|n| n as u32)
         .map_err(AppError::internal)
 }
+
+/// Genres the listener plays, heaviest first (Explore orders its genres by it).
+#[tauri::command]
+#[specta::specta]
+pub async fn taste_genres(app: tauri::AppHandle) -> AppResult<Vec<crate::taste::GenreWeight>> {
+    crate::taste::genres(&app).await
+}
+
+/// "For you" shelves built from the listener's taste.
+#[tauri::command]
+#[specta::specta]
+pub async fn taste_for_you(
+    app: tauri::AppHandle,
+    refresh: bool,
+) -> AppResult<Vec<crate::taste::ForYouShelf>> {
+    crate::taste::for_you(&app, refresh).await
+}
+
+/// Asks the DJ for a set ("algo tranquilo", "rock de los 2000"...; empty:
+/// "for you"). `local` is the listener's clock (greetings, "in June").
+#[tauri::command]
+#[specta::specta]
+pub async fn dj_request(
+    app: tauri::AppHandle,
+    text: String,
+    local: crate::dj::LocalNow,
+) -> AppResult<crate::dj::DjSet> {
+    crate::dj::request(&app, &text, local).await
+}

@@ -26,6 +26,7 @@ pub mod smart;
 pub mod stats;
 pub mod stream_urls;
 pub mod sync_store;
+pub mod taste;
 pub mod tracks;
 
 pub use db::Database;

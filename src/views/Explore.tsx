@@ -4,11 +4,13 @@ import { A, useParams, useSearchParams } from "@solidjs/router";
 import { createResource, For, type JSX, Match, Show, Switch } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { ShelfCards } from "../components/Cards";
+import ForYouShelves from "../components/ForYouShelves";
 import { t } from "../i18n";
 import { type HomePage, ipc } from "../ipc";
+import { orderByTaste } from "../lib/genres";
 import { slot } from "../themes/registry";
 
-const TABS = ["charts", "moods", "releases"] as const;
+const TABS = ["for_you", "charts", "moods", "releases"] as const;
 type Tab = (typeof TABS)[number];
 
 /** A catalog page: loading, error with retry, or its shelves. */
@@ -58,6 +60,7 @@ function catalog(fetch: () => Promise<HomePage>) {
 /** Mood and genre tiles (also the start screen of Search). */
 export function Moods() {
   const [moods, { refetch }] = createResource(() => ipc.ytmMoodCategories().catch(() => null));
+  const [genres] = createResource(() => ipc.tasteGenres().catch(() => []));
   return (
     <Switch>
       <Match when={moods.loading && !moods()}>
@@ -81,7 +84,7 @@ export function Moods() {
               <section data-ui="mood-section" aria-label={s.title}>
                 <h2 data-ui="section-title">{s.title}</h2>
                 <ul data-ui="mood-grid">
-                  <For each={s.categories}>
+                  <For each={orderByTaste(s.categories, genres() ?? [])}>
                     {(c) => (
                       <li>
                         <A
@@ -107,7 +110,7 @@ export function Moods() {
 export default function ExploreView() {
   const [params, setParams] = useSearchParams<{ tab?: string }>();
   const tab = (): Tab =>
-    (TABS as readonly string[]).includes(params.tab ?? "") ? (params.tab as Tab) : "charts";
+    (TABS as readonly string[]).includes(params.tab ?? "") ? (params.tab as Tab) : "for_you";
   const Charts = catalog(ipc.ytmCharts);
   const Releases = catalog(ipc.ytmNewReleases);
   return (
@@ -117,9 +120,12 @@ export default function ExploreView() {
         component={slot("Tabs")}
         tabs={TABS.map((id) => ({ id, label: t(`explore.tab.${id}`) }))}
         active={tab()}
-        onChange={(id: string) => setParams({ tab: id === "charts" ? undefined : id })}
+        onChange={(id: string) => setParams({ tab: id === "for_you" ? undefined : id })}
       />
       <div data-ui="tab-panel">
+        <Show when={tab() === "for_you"}>
+          <ForYouShelves empty />
+        </Show>
         <Show when={tab() === "charts"}>
           <Charts />
         </Show>

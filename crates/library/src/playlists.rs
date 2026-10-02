@@ -163,6 +163,17 @@ fn with_smart_summary(conn: &Connection, mut info: PlaylistInfo) -> PlaylistInfo
     info
 }
 
+/// Playlists Spotify makes for the listener (Daily Mix, Discover Weekly,
+/// Release Radar...: ids starting with `37i9`), as brought by the mirror.
+pub fn spotify_made(conn: &Connection) -> Result<Vec<PlaylistInfo>> {
+    let sql = format!(
+        "{INFO_SQL} WHERE p.system_kind IS NULL AND p.remote_spotify_id LIKE '37i9%' ORDER BY p.name"
+    );
+    let mut stmt = conn.prepare_cached(&sql)?;
+    let rows = stmt.query_map([], info_from_row)?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
 /// The user's playlists in sidebar order (pinned first); generated ones aside.
 pub fn list(conn: &Connection) -> Result<Vec<PlaylistInfo>> {
     let sql = format!("{INFO_SQL} WHERE p.system_kind IS NULL ORDER BY p.pinned DESC, p.position");

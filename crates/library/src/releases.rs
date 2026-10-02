@@ -49,19 +49,22 @@ pub fn artists_to_check(conn: &Connection, now: i64, limit: usize) -> Result<Vec
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
 }
 
-/// Stores what an artist page shows (`releases` newest first).
+/// Stores what an artist page shows (`releases` newest first). Returns the
+/// releases seen for the first time since an earlier check (to announce
+/// them); the very first check of an artist announces nothing.
 pub fn record(
     conn: &mut Connection,
     artist_id: &str,
     releases: &[AlbumSummary],
     now: i64,
-) -> Result<()> {
+) -> Result<Vec<AlbumSummary>> {
     let tx = conn.transaction()?;
     let checked: Option<Option<i64>> = tx
         .prepare_cached("SELECT releases_checked_at FROM artists WHERE id = ?1")?
         .query_row([artist_id], |r| r.get(0))
         .optional()?;
     let first_check = !matches!(checked, Some(Some(_)));
+    let mut fresh = Vec::new();
     let this_year = year_of(now);
     {
         let mut insert = tx.prepare_cached(
@@ -75,7 +78,10 @@ pub fn record(
                 } else {
                     0
                 };
-            insert.execute((artist_id, &r.id, serde_json::to_string(r)?, seen))?;
+            let added = insert.execute((artist_id, &r.id, serde_json::to_string(r)?, seen))?;
+            if added > 0 && !first_check {
+                fresh.push(r.clone());
+            }
         }
     }
     tx.execute(
@@ -83,7 +89,7 @@ pub fn record(
         (artist_id, now),
     )?;
     tx.commit()?;
-    Ok(())
+    Ok(fresh)
 }
 
 /// Releases first seen since `since`, newest first (one row per album).
@@ -146,10 +152,13 @@ mod tests {
             db.read(move |c| artists_to_check(c, now, 20)).unwrap(),
             ["UCa"]
         );
-        db.write_blocking(move |c| {
-            record(c, "UCa", &[album("new25", 2025), album("old", 2019)], now)
-        })
-        .unwrap();
+        let fresh = db
+            .write_blocking(move |c| {
+                record(c, "UCa", &[album("new25", 2025), album("old", 2019)], now)
+            })
+            .unwrap();
+        // The first check sets a baseline: nothing to announce.
+        assert!(fresh.is_empty());
         // Baseline: only this year's latest counts.
         let r = db.read(move |c| recent(c, now - RECENT_S)).unwrap();
         assert_eq!(
@@ -164,15 +173,20 @@ mod tests {
         );
         // Next check finds a new single.
         let later = now + CHECK_EVERY_S + 1;
-        db.write_blocking(move |c| {
-            record(
-                c,
-                "UCa",
-                &[album("single", 2025), album("new25", 2025)],
-                later,
-            )
-        })
-        .unwrap();
+        let fresh = db
+            .write_blocking(move |c| {
+                record(
+                    c,
+                    "UCa",
+                    &[album("single", 2025), album("new25", 2025)],
+                    later,
+                )
+            })
+            .unwrap();
+        assert_eq!(
+            fresh.iter().map(|a| a.id.as_str()).collect::<Vec<_>>(),
+            ["single"]
+        );
         let r = db.read(move |c| recent(c, later - RECENT_S)).unwrap();
         assert_eq!(
             r.iter().map(|a| a.id.as_str()).collect::<Vec<_>>(),

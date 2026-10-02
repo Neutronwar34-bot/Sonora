@@ -66,7 +66,128 @@ fn height_param(query: Option<&str>) -> u32 {
         .unwrap_or(DEFAULT_HEIGHT)
 }
 
-/// Answers one `sonora://localhost/video/<id>` request.
+/// Blocks of the video kept in memory (about 48 MB): playback and short
+/// seeks are served from here instead of waiting for YouTube.
+const CACHED_BLOCKS: usize = 24;
+/// Blocks fetched ahead of the one being played (T5.38: the video stuttered
+/// while each block was only fetched when the WebView asked for it).
+const AHEAD: u64 = 2;
+/// One block can take a while on a slow link (the shared client gives 8 s).
+const BLOCK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+
+type BlockKey = (String, u32, u64);
+
+struct BlockCache {
+    blocks: std::collections::HashMap<BlockKey, Arc<Vec<u8>>>,
+    order: std::collections::VecDeque<BlockKey>,
+    fetching: std::collections::HashSet<BlockKey>,
+}
+
+static CACHE: std::sync::LazyLock<std::sync::Mutex<BlockCache>> = std::sync::LazyLock::new(|| {
+    std::sync::Mutex::new(BlockCache {
+        blocks: std::collections::HashMap::new(),
+        order: std::collections::VecDeque::new(),
+        fetching: std::collections::HashSet::new(),
+    })
+});
+
+fn cached(key: &BlockKey) -> Option<Arc<Vec<u8>>> {
+    CACHE.lock().ok()?.blocks.get(key).cloned()
+}
+
+fn store(key: BlockKey, data: Arc<Vec<u8>>) {
+    let Ok(mut c) = CACHE.lock() else { return };
+    c.fetching.remove(&key);
+    if c.blocks.insert(key.clone(), data).is_none() {
+        c.order.push_back(key);
+    }
+    while c.order.len() > CACHED_BLOCKS {
+        if let Some(old) = c.order.pop_front() {
+            c.blocks.remove(&old);
+        }
+    }
+}
+
+/// Fetches block `index` (CHUNK bytes from `index * CHUNK`) of the stream.
+async fn fetch_block(
+    resolver: &Resolver,
+    id: &str,
+    height: u32,
+    index: u64,
+) -> Result<(Arc<Vec<u8>>, sonora_resolver::innertube::VideoStream), StatusCode> {
+    let http = sonora_common::http::shared().map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    for attempt in 0..2 {
+        let stream = resolver.resolve_video(id, height).await.map_err(|e| {
+            tracing::debug!(id, "video not available: {e}");
+            StatusCode::NOT_FOUND
+        })?;
+        let start = index * CHUNK;
+        if stream.content_length.is_some_and(|t| start >= t) {
+            return Err(StatusCode::RANGE_NOT_SATISFIABLE);
+        }
+        let mut end = start + CHUNK - 1;
+        if let Some(total) = stream.content_length {
+            end = end.min(total - 1);
+        }
+        let mut req = http
+            .get(&stream.url)
+            .timeout(BLOCK_TIMEOUT)
+            .header(header::RANGE, format!("bytes={start}-{end}"));
+        for (k, v) in &stream.headers {
+            req = req.header(k.as_str(), v.as_str());
+        }
+        let res = req.send().await.map_err(|e| {
+            tracing::debug!(id, "video request failed: {e}");
+            StatusCode::BAD_GATEWAY
+        })?;
+        let status = res.status();
+        if (status == StatusCode::FORBIDDEN || status == StatusCode::GONE) && attempt == 0 {
+            // Expired or refused URL: resolve again once.
+            resolver.invalidate_video(id);
+            continue;
+        }
+        if !status.is_success() {
+            return Err(StatusCode::BAD_GATEWAY);
+        }
+        let body = res
+            .bytes()
+            .await
+            .map_err(|_| StatusCode::BAD_GATEWAY)?
+            .to_vec();
+        return Ok((Arc::new(body), stream));
+    }
+    Err(StatusCode::BAD_GATEWAY)
+}
+
+/// Starts fetching the blocks after `index` that aren't cached or on their way.
+fn prefetch(resolver: Arc<Resolver>, id: String, height: u32, index: u64, total: Option<u64>) {
+    for next in index + 1..=index + AHEAD {
+        if total.is_some_and(|t| next * CHUNK >= t) {
+            break;
+        }
+        let key = (id.clone(), height, next);
+        {
+            let Ok(mut c) = CACHE.lock() else { return };
+            if c.blocks.contains_key(&key) || !c.fetching.insert(key.clone()) {
+                continue;
+            }
+        }
+        let (resolver, id) = (resolver.clone(), id.clone());
+        tauri::async_runtime::spawn(async move {
+            match fetch_block(&resolver, &id, height, next).await {
+                Ok((data, _)) => store(key, data),
+                Err(_) => {
+                    if let Ok(mut c) = CACHE.lock() {
+                        c.fetching.remove(&key);
+                    }
+                }
+            }
+        });
+    }
+}
+
+/// Answers one `sonora://localhost/video/<id>` request: the rest of the
+/// block that contains the requested byte, from memory when possible.
 pub async fn handle(
     resolver: Option<Arc<Resolver>>,
     id: &str,
@@ -84,66 +205,57 @@ pub async fn handle(
         .get(header::RANGE)
         .and_then(|v| v.to_str().ok())
         .map(str::to_owned);
-    let Ok(http) = sonora_common::http::shared() else {
-        return plain(StatusCode::SERVICE_UNAVAILABLE);
+    // The stream's size and type (resolution is cached by the resolver).
+    let stream = match resolver.resolve_video(id, height).await {
+        Ok(s) => s,
+        Err(e) => {
+            tracing::debug!(id, "video not available: {e}");
+            return plain(StatusCode::NOT_FOUND);
+        }
     };
-    for attempt in 0..2 {
-        let stream = match resolver.resolve_video(id, height).await {
-            Ok(s) => s,
-            Err(e) => {
-                tracing::debug!(id, "video not available: {e}");
-                return plain(StatusCode::NOT_FOUND);
+    let Some((start, asked_end)) = requested_range(range.as_deref(), stream.content_length) else {
+        return plain(StatusCode::RANGE_NOT_SATISFIABLE);
+    };
+    let index = start / CHUNK;
+    let key = (id.to_owned(), height, index);
+    let block = match cached(&key) {
+        Some(b) => b,
+        None => match fetch_block(&resolver, id, height, index).await {
+            Ok((b, _)) => {
+                store(key, b.clone());
+                b
             }
-        };
-        let Some((start, end)) = requested_range(range.as_deref(), stream.content_length) else {
-            return plain(StatusCode::RANGE_NOT_SATISFIABLE);
-        };
-        let mut req = http
-            .get(&stream.url)
-            .header(header::RANGE, format!("bytes={start}-{end}"));
-        for (k, v) in &stream.headers {
-            req = req.header(k.as_str(), v.as_str());
-        }
-        let res = match req.send().await {
-            Ok(r) => r,
-            Err(e) => {
-                tracing::debug!(id, "video request failed: {e}");
-                return plain(StatusCode::BAD_GATEWAY);
-            }
-        };
-        let status = res.status();
-        if (status == StatusCode::FORBIDDEN || status == StatusCode::GONE) && attempt == 0 {
-            // Expired or refused URL: resolve again once.
-            resolver.invalidate_video(id);
-            continue;
-        }
-        if !status.is_success() {
-            return plain(StatusCode::BAD_GATEWAY);
-        }
-        let upstream_range = res.headers().get(header::CONTENT_RANGE).cloned();
-        let body = match res.bytes().await {
-            Ok(b) => b.to_vec(),
-            Err(_) => return plain(StatusCode::BAD_GATEWAY),
-        };
-        let content_range = upstream_range.unwrap_or_else(|| {
-            let total = stream
-                .content_length
-                .map_or_else(|| "*".to_owned(), |t| t.to_string());
-            let last = start + (body.len() as u64).saturating_sub(1);
-            HeaderValue::from_str(&format!("bytes {start}-{last}/{total}"))
-                .unwrap_or(HeaderValue::from_static("bytes */*"))
-        });
-        return Response::builder()
-            .status(StatusCode::PARTIAL_CONTENT)
-            .header(header::CONTENT_TYPE, stream.mime.as_str())
-            .header(header::ACCEPT_RANGES, "bytes")
-            .header(header::CONTENT_RANGE, content_range)
-            .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
-            .header(header::CACHE_CONTROL, "no-store")
-            .body(body)
-            .unwrap_or_else(|_| plain(StatusCode::INTERNAL_SERVER_ERROR));
+            Err(status) => return plain(status),
+        },
+    };
+    prefetch(
+        resolver.clone(),
+        id.to_owned(),
+        height,
+        index,
+        stream.content_length,
+    );
+    let offset = (start - index * CHUNK) as usize;
+    if offset >= block.len() {
+        return plain(StatusCode::RANGE_NOT_SATISFIABLE);
     }
-    plain(StatusCode::BAD_GATEWAY)
+    let available_end = index * CHUNK + block.len() as u64 - 1;
+    let end = asked_end.min(available_end);
+    let body = block[offset..=(offset + (end - start) as usize)].to_vec();
+    let total = stream
+        .content_length
+        .map_or_else(|| "*".to_owned(), |t| t.to_string());
+    let content_range = HeaderValue::from_str(&format!("bytes {start}-{end}/{total}"))
+        .unwrap_or(HeaderValue::from_static("bytes */*"));
+    Response::builder()
+        .status(StatusCode::PARTIAL_CONTENT)
+        .header(header::CONTENT_TYPE, stream.mime.as_str())
+        .header(header::ACCEPT_RANGES, "bytes")
+        .header(header::CONTENT_RANGE, content_range)
+        .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+        .header(header::CACHE_CONTROL, "no-store")
+        .body(body)
+        .unwrap_or_else(|_| plain(StatusCode::INTERNAL_SERVER_ERROR))
 }
 
 #[cfg(test)]

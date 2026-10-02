@@ -14,6 +14,7 @@ pub fn migrations() -> Migrations<'static> {
         M::up(include_str!("../migrations/009_mirror.sql")),
         M::up(include_str!("../migrations/010_cloud.sql")),
         M::up(include_str!("../migrations/011_origins.sql")),
+        M::up(include_str!("../migrations/012_artist_tags.sql")),
     ])
 }
 

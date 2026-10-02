@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Tonearm: on the record while playing, lifted when paused. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="56dp" android:height="96dp"
+    android:viewportWidth="56" android:viewportHeight="96">
+    <group android:rotation="-8" android:pivotX="40" android:pivotY="12">
+        <path android:fillColor="#C8CCD6" android:pathData="M34,6 A6,6 0 1,1 46,6 A6,6 0 1,1 34,6 Z" />
+        <path android:strokeColor="#C8CCD6" android:strokeWidth="4" android:strokeLineCap="round"
+            android:pathData="M40,12 L40,64 L26,84" />
+        <path android:fillColor="#E9EBF0" android:pathData="M20,80 L32,80 L32,92 L20,92 Z" />
+    </group>
+</vector>

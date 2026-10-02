@@ -78,3 +78,27 @@ Botón de me gusta en el mini reproductor (ventana flotante del PC y mini reprod
 
 ### T5.19 Playlists duplicadas (encontrado al revisar T5.1)
 207 copias de playlists de Spotify creadas el 29-09 por el fallo de RLS de la nube. Repararlas una vez y evitar que vuelvan.
+
+## Pedidos del 2026-10-02 (tras probar la 0.2.4)
+
+El DJ no aparecía porque se hizo después de la 0.2.4 (sale en la 0.2.5). Lista del usuario, con sus palabras entre comillas:
+
+- **T5.20 Me gusta de Spotify completos y revisión manual (urgente).** «mis me gusta de Spotify sigue sin traerlos todos, y tampoco me deja, como en la sincronización normal, revisar cuáles no se sincronizaron para elegirlo manualmente».
+- **T5.21 Espejo automático de todo (urgente).** «si yo le doy like a una canción en Sonora AUTOMÁTICAMENTE debe mandar eso para que en mi Spotify y en mi YouTube quede ese like, igual con las playlist y todo».
+- **T5.22 Celular: la tarjeta «Me gusta» de la biblioteca tiene otro tamaño.**
+- **T5.23 Botones que necesitan doble clic (urgente).** «la mayoría de botones me obligan a darle doble click para que funcionen».
+- **T5.24 Origen dividido en el celular.** Con la cuenta de Sonora, el celular no separa lo que viene de Spotify, de YouTube Music y de Sonora (en el PC sí).
+- **T5.25 Celular: hoja «Más» y efecto ovalado.** El efecto animado ovalado en la punta tapa y corta el texto de la primera opción (también en otros sitios). Inicio en el celular como Spotify: 2 filas de 2–3 playlists recientes por fila y debajo las secciones, en vez de playlists ocupando toda la pantalla.
+- **T5.26 «Sonora» en vez de «Buenos días»** en el saludo de Inicio.
+- **T5.27 Descubrimiento semanal elegible y por género.** Elegir si viene de YouTube Music o de Spotify; Spotify tiene el general y uno por género que cambia cada semana: replicarlo lo más fiel posible y que se actualice solo.
+- **T5.28 Me gusta que se borra (urgente).** «a veces cuando le doy like a una canción no se guarda, se borra el like».
+- **T5.29 Explorar más personalizado.** Un algoritmo con todo lo guardado para recomendar; que no salga reguetón a quien no lo escucha.
+- **T5.30 Wrapped mucho más animado y dinámico**, inspirado en el de Spotify.
+- **T5.31 Notificación y widgets con personalidad.** Un disco girando o una animación (pixel o normal, p. ej. un café) que muestre lo que suena.
+- **T5.32 Esqueletos de carga** («fantasmas» de lo que va a aparecer) mientras algo carga.
+- **T5.33 Pantalla de carga animada** con el logo de Sonora mientras carga lo principal.
+- **T5.34 Conectar: dos dispositivos sonando a la vez (urgente).** Al poner música en el PC el celular siguió sonando; pausando el celular aparece lo del otro dispositivo, pero al tocar la barra se abre la canción local en vez de la remota.
+- **T5.35 Pantalla «Reproduciendo ahora» como Spotify (urgente).** También se descuadra de tamaño en el celular, y falta un botón para añadir la canción a una playlist desde ahí. Al tocar la barra, la barra no debe seguir visible; mostrar letra y «A continuación» al bajar; «Ver portada» a veces se pone gigante y se rompe; portada por defecto y vídeo opcional.
+- **T5.36 Enlaces sin subrayado y «A continuación» con imágenes.** Los textos que llevan a otras páginas no deben verse subrayados; en «Reproduciendo ahora», título, de dónde viene (playlist/álbum) y al bajar artista, letra, etc.; «A continuación» con portadas como Spotify.
+- **T5.37 Otras apps de vídeo en el celular (urgente).** «cuando coloco otro video, digamos un reel en mi celular, la música no se pausa ni se baja el volumen, y cuando dejo de verlo el reproductor se traba y sigue como reproduciendo pero sin sonido».
+- **T5.38 El vídeo se traba** al reproducirse en «Reproduciendo ahora».

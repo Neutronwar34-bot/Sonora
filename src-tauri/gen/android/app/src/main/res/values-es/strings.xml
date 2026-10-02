@@ -1,12 +1,15 @@
 <resources>
     <string name="play">Reproducir</string>
-    <string name="pause">Pausar</string>
+    <string name="pause">Pausa</string>
     <string name="next">Siguiente</string>
     <string name="previous">Anterior</string>
     <string name="like">Me gusta</string>
     <string name="unlike">Quitar me gusta</string>
     <string name="widget_small">Sonora: reproducir y siguiente</string>
-    <string name="widget_medium">Sonora: ahora suena</string>
+    <string name="widget_medium">Sonora: sonando ahora</string>
+    <string name="widget_vinyl">Sonora: vinilo</string>
+    <string name="widget_cafe">Sonora: café pixel</string>
+    <string name="widget_now_playing">Sonando ahora</string>
     <string name="loading">Cargando…</string>
     <string name="tap_to_open">Toca para abrir Sonora y seguir escuchando</string>
 </resources>

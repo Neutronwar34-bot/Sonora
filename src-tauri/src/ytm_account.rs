@@ -34,6 +34,8 @@ pub struct YtmSyncReport {
     pub likes_added: u32,
     pub playlists_imported: u32,
     pub tracks_added: u32,
+    /// Subscribed artists followed here for the first time (release alerts).
+    pub artists_followed: u32,
 }
 
 static SYNCING: AtomicBool = AtomicBool::new(false);
@@ -294,6 +296,37 @@ async fn sync_inner(app: &AppHandle, ytm: &Ytm) -> Result<YtmSyncReport, String>
     if report.playlists_imported > 0 || report.tracks_added > 0 {
         changed(app, LibraryScope::Playlists);
     }
+    // Subscriptions: followed here too, so their releases are announced.
+    match ytm.get_library_artists().await {
+        Ok(artists) if !artists.is_empty() => {
+            let added = db
+                .write(move |c| {
+                    let mut n = 0u32;
+                    for a in &artists {
+                        let was =
+                            sonora_library::origins::of(c, sonora_library::origins::ARTIST, &a.id)?;
+                        sonora_library::collection::set_artist_followed_on(
+                            c,
+                            a,
+                            sonora_library::origins::YTM,
+                            true,
+                        )?;
+                        if was.is_empty() {
+                            n += 1;
+                        }
+                    }
+                    Ok(n)
+                })
+                .await
+                .map_err(|e| e.to_string())?;
+            report.artists_followed = added;
+            if added > 0 {
+                changed(app, LibraryScope::Artists);
+            }
+        }
+        Ok(_) => {}
+        Err(e) => tracing::debug!("YouTube Music subscriptions not read: {e}"),
+    }
     Ok(report)
 }
 
@@ -375,7 +408,73 @@ pub fn push_likes(app: &AppHandle, video_ids: Vec<String>) {
 }
 
 /// Syncs a minute after startup, then every 6 hours, while signed in.
+/// Wait after the last edit of a playlist before sending it to YouTube Music.
+const PLAYLIST_PUSH_DELAY: Duration = Duration::from_secs(30);
+
+/// Songs added in Sonora to a playlist that also lives on YouTube Music are
+/// sent there too (an automatic export that only adds what is missing),
+/// half a minute after the last edit.
+fn follow_playlists(app: &AppHandle) {
+    let pending: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, Instant>>> =
+        std::sync::Arc::default();
+    let queue = pending.clone();
+    LibraryChanged::listen(app, move |e| {
+        let e = e.payload;
+        if e.scope != LibraryScope::PlaylistItems {
+            return;
+        }
+        let Some(id) = e.playlist_id else { return };
+        if let Ok(mut q) = queue.lock() {
+            q.insert(id, Instant::now());
+        }
+    });
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        loop {
+            tokio::time::sleep(Duration::from_secs(10)).await;
+            let due: Vec<String> = match pending.lock() {
+                Ok(mut q) => {
+                    let ready: Vec<String> = q
+                        .iter()
+                        .filter(|(_, at)| at.elapsed() >= PLAYLIST_PUSH_DELAY)
+                        .map(|(id, _)| id.clone())
+                        .collect();
+                    for id in &ready {
+                        q.remove(id);
+                    }
+                    ready
+                }
+                Err(_) => Vec::new(),
+            };
+            if due.is_empty() || !ytm(&app).is_ok_and(|y| y.client().has_session()) {
+                continue;
+            }
+            let Ok(db) = app.state::<AppState>().db().await else {
+                continue;
+            };
+            for id in due {
+                let pid = id.clone();
+                let info = db
+                    .read(move |c| sonora_library::playlists::get(c, &pid))
+                    .ok()
+                    .flatten();
+                let Some(info) = info
+                    .filter(|p| p.remote_ytm_id.is_some() && p.origins.iter().any(|o| o == "ytm"))
+                else {
+                    continue;
+                };
+                if let Err(e) =
+                    crate::sync_jobs::start(&app, "export", "ytm", &info.id, &info.name, true).await
+                {
+                    tracing::debug!(playlist = info.name, "not sent to YouTube Music: {e}");
+                }
+            }
+        }
+    });
+}
+
 pub fn start(app: AppHandle) {
+    follow_playlists(&app);
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(FIRST_SYNC_DELAY).await;
         loop {

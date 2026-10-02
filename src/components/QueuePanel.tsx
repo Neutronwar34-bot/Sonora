@@ -11,7 +11,7 @@ import { Icon } from "./Icon";
 
 const ENTRY_MIME = "application/x-sonora-queue-entry";
 
-function contextName(c: PlayContext | null | undefined): string {
+export function contextName(c: PlayContext | null | undefined): string {
   if (!c) return "";
   switch (c.kind) {
     case "playlist":

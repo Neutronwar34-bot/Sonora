@@ -10,7 +10,7 @@
 //! matcher; decisions are kept in `sync_matches`, so each song is searched
 //! once.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
@@ -350,53 +350,139 @@ impl Ctx {
 
 // ------------------------------------------------------------------- likes
 
+/// Base of the likes mirror, keyed by library song (video id).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+struct LikesState {
+    items: Vec<String>,
+    /// Songs liked here and sent to Spotify, and when: Spotify may take a
+    /// while to list them (or list an equivalent id), so for a while their
+    /// absence there is not an unlike.
+    pushed: BTreeMap<String, i64>,
+}
+
+/// How long a like sent to Spotify is protected from looking "removed there".
+const PUSH_GRACE_S: i64 = 2 * 24 * 3600;
+/// Mirror state kind of liked Spotify songs with no equivalent here.
+pub const UNMATCHED_LIKES: &str = "unmatched_like";
+
 async fn mirror_likes(ctx: &Ctx) -> Res<()> {
     let remote = ctx.sp.saved_tracks(MAX_LIKES).await.map_err(err)?;
     ctx.prematch(&remote).await;
+    // Keys are library songs, not Spotify ids: Spotify sometimes swaps a
+    // song's id for an equivalent one (relinking), which compared by id
+    // looked like an unlike there and removed the like here.
     let mut remote_keys = Vec::new();
+    let mut spotify_of: HashMap<String, String> = HashMap::new();
     let mut by_key: HashMap<String, Track> = HashMap::new();
+    let mut unmatched: Vec<RemoteTrack> = Vec::new();
     for r in &remote {
         match ctx.to_local(r).await {
             Local::Found(t) => {
-                remote_keys.push(r.id.clone());
-                by_key.insert(r.id.clone(), t);
+                remote_keys.push(t.video_id.clone());
+                spotify_of
+                    .entry(t.video_id.clone())
+                    .or_insert_with(|| r.id.clone());
+                by_key.insert(t.video_id.clone(), t);
+            }
+            Local::Missing => {
+                ctx.note(r, &Local::Missing);
+                unmatched.push(r.clone());
             }
             other => ctx.note(r, &other),
         }
     }
+    store_unmatched(ctx, &unmatched).await?;
+
     let liked = ctx
         .db
         .read(|c| likes::liked_ids_on(c, Some(SPOTIFY)))
         .map_err(err)?;
     let mut local_keys = Vec::new();
     for vid in liked {
-        let v = vid.clone();
-        let Some(t) = ctx.db.read(move |c| tracks::get(c, &v)).ok().flatten() else {
-            continue;
-        };
-        if let Some(sid) = ctx.to_remote(&t).await {
-            local_keys.push(sid.clone());
-            by_key.entry(sid).or_insert(t);
+        if !by_key.contains_key(&vid) {
+            let v = vid.clone();
+            let Some(t) = ctx.db.read(move |c| tracks::get(c, &v)).ok().flatten() else {
+                continue;
+            };
+            by_key.insert(vid.clone(), t);
+        }
+        local_keys.push(vid);
+    }
+
+    let mut base: LikesState = ctx.read_state("likes_v2", "");
+    if base.items.is_empty() {
+        // First run with song keys: translate the old base (Spotify ids).
+        let old: SetState = ctx.read_state("likes", "");
+        let ids = old.items;
+        base.items = ctx
+            .db
+            .read(move |c| {
+                let mut out = Vec::new();
+                for sid in &ids {
+                    if let Some(v) = mirror_store::local_for(c, PROVIDER, sid)? {
+                        out.push(v);
+                    }
+                }
+                Ok(out)
+            })
+            .map_err(err)?;
+    }
+    let now = sonora_common::cache::unix_now();
+    base.pushed.retain(|_, at| now - *at < PUSH_GRACE_S);
+    let mut m = merge_set(&base.items, &local_keys, &remote_keys);
+    // Sent lately and not listed yet: send again instead of unliking here.
+    let (protected, removals): (Vec<String>, Vec<String>) = m
+        .pull_remove
+        .drain(..)
+        .partition(|k| base.pushed.contains_key(k));
+    m.pull_remove = removals;
+    m.push_add.extend(protected.iter().cloned());
+    for k in &protected {
+        if !m.merged.contains(k) {
+            m.merged.push(k.clone());
         }
     }
-    let base: SetState = ctx.read_state("likes", "");
-    let m = merge_set(&base.items, &local_keys, &remote_keys);
+
+    // Spotify ids of what goes there (searched once when unknown).
+    let mut add_ids = Vec::new();
+    let mut unsent = Vec::new();
+    for v in &m.push_add {
+        let sid = match spotify_of.get(v) {
+            Some(s) => Some(s.clone()),
+            None => match by_key.get(v) {
+                Some(t) => ctx.to_remote(t).await,
+                None => None,
+            },
+        };
+        match sid {
+            Some(s) => {
+                add_ids.push(s);
+                base.pushed.insert(v.clone(), now);
+            }
+            // No equivalent there (yet): keep it out of the base, so the next
+            // run tries again instead of reading it as removed on Spotify.
+            None => unsent.push(v.clone()),
+        }
+    }
+    let remove_ids: Vec<String> = m
+        .push_remove
+        .iter()
+        .filter_map(|v| spotify_of.get(v).cloned())
+        .collect();
     let uris = |ids: &[String]| -> Vec<String> {
         ids.iter().map(|id| format!("spotify:track:{id}")).collect()
     };
-    if !m.push_add.is_empty() {
+    if !add_ids.is_empty() {
+        ctx.sp.set_saved(&uris(&add_ids), true).await.map_err(err)?;
+    }
+    if !remove_ids.is_empty() {
         ctx.sp
-            .set_saved(&uris(&m.push_add), true)
+            .set_saved(&uris(&remove_ids), false)
             .await
             .map_err(err)?;
     }
-    if !m.push_remove.is_empty() {
-        ctx.sp
-            .set_saved(&uris(&m.push_remove), false)
-            .await
-            .map_err(err)?;
-    }
-    ctx.count(&ctx.pushed, m.push_add.len() + m.push_remove.len());
+    ctx.count(&ctx.pushed, add_ids.len() + remove_ids.len());
     let changes: Vec<(Track, bool)> = m
         .pull_add
         .iter()
@@ -417,8 +503,145 @@ async fn mirror_likes(ctx: &Ctx) -> Res<()> {
             .map_err(err)?;
         changed(&ctx.app, LibraryScope::Likes, None);
     }
-    ctx.write_state("likes", "", &SetState { items: m.merged })
+    let items: Vec<String> = m
+        .merged
+        .into_iter()
+        .filter(|k| !unsent.contains(k))
+        .collect();
+    ctx.write_state(
+        "likes_v2",
+        "",
+        &LikesState {
+            items,
+            pushed: base.pushed,
+        },
+    )
+    .await
+}
+
+/// Keeps the list of liked Spotify songs with no equivalent here (for the
+/// manual review), replacing the previous one.
+async fn store_unmatched(ctx: &Ctx, list: &[RemoteTrack]) -> Res<()> {
+    let rows: Vec<(String, String)> = list
+        .iter()
+        .filter_map(|r| Some((r.id.clone(), serde_json::to_string(r).ok()?)))
+        .collect();
+    ctx.db
+        .write(move |c| {
+            let keep: HashSet<&str> = rows.iter().map(|(k, _)| k.as_str()).collect();
+            for old in mirror_store::keys(c, UNMATCHED_LIKES)? {
+                if !keep.contains(old.as_str()) {
+                    mirror_store::remove(c, UNMATCHED_LIKES, &old)?;
+                }
+            }
+            for (k, json) in &rows {
+                // Skipped by the user in the review: not listed again.
+                let skipped = sync_store::find_match(c, PROVIDER, k, LIBRARY)?
+                    .is_some_and(|m| m.manual && m.target_id.is_none());
+                if skipped {
+                    mirror_store::remove(c, UNMATCHED_LIKES, k)?;
+                } else {
+                    mirror_store::set(c, UNMATCHED_LIKES, k, json)?;
+                }
+            }
+            Ok(())
+        })
         .await
+        .map_err(err)
+}
+
+/// A liked Spotify song with no equivalent found here (manual review).
+#[derive(Debug, Clone, Serialize, Type)]
+pub struct UnmatchedLike {
+    pub id: String,
+    pub title: String,
+    pub artists: Vec<String>,
+    pub album: Option<String>,
+    pub duration_ms: Option<u64>,
+    pub thumbnail: Option<String>,
+}
+
+/// Liked Spotify songs the mirror could not match, for the user to choose.
+pub async fn unmatched_likes(app: &AppHandle) -> Res<Vec<UnmatchedLike>> {
+    let db = app.state::<AppState>().db().await.map_err(|e| e.message)?;
+    db.read(|c| {
+        let mut out = Vec::new();
+        for k in mirror_store::keys(c, UNMATCHED_LIKES)? {
+            if let Some(json) = mirror_store::get(c, UNMATCHED_LIKES, &k)?
+                && let Ok(r) = serde_json::from_str::<RemoteTrack>(&json)
+            {
+                out.push(UnmatchedLike {
+                    id: r.id,
+                    title: r.title,
+                    artists: r.artists,
+                    album: r.album,
+                    duration_ms: r.duration_ms,
+                    thumbnail: r.thumbnail,
+                });
+            }
+        }
+        out.sort_by(|a, b| {
+            a.artists
+                .first()
+                .cmp(&b.artists.first())
+                .then(a.title.cmp(&b.title))
+        });
+        Ok(out)
+    })
+    .map_err(err)
+}
+
+/// Searches YouTube Music for one unmatched like, scored against it.
+pub async fn search_like(
+    app: &AppHandle,
+    id: &str,
+    query: &str,
+) -> Res<Vec<crate::sync_jobs::Candidate>> {
+    let db = app.state::<AppState>().db().await.map_err(|e| e.message)?;
+    let key = id.to_owned();
+    let source: RemoteTrack = db
+        .read(move |c| mirror_store::get(c, UNMATCHED_LIKES, &key))
+        .map_err(err)?
+        .and_then(|j| serde_json::from_str(&j).ok())
+        .ok_or("song not in the review list")?;
+    let ytm = app
+        .state::<AppState>()
+        .ytm
+        .clone()
+        .ok_or("catalog client unavailable")?;
+    let song = Song::from(&source);
+    let found = crate::sync_jobs::library_candidates(&ytm, query).await?;
+    let mut out: Vec<crate::sync_jobs::Candidate> = found
+        .iter()
+        .map(|t| {
+            crate::sync_jobs::Candidate::from_track(t, matcher::score_songs(&song, &Song::from(t)))
+        })
+        .collect();
+    out.sort_by(|a, b| b.score.total_cmp(&a.score));
+    Ok(out)
+}
+
+/// The user's choice for an unmatched like: a song (liked here at once and
+/// remembered for good) or `None` (skip it, not listed again).
+pub async fn choose_like(app: &AppHandle, id: &str, track: Option<Track>) -> Res<()> {
+    let db = app.state::<AppState>().db().await.map_err(|e| e.message)?;
+    let key = id.to_owned();
+    db.write(move |c| {
+        let decision = StoredMatch {
+            target_id: track.as_ref().map(|t| t.video_id.clone()),
+            score: Some(1.0),
+            manual: true,
+        };
+        sync_store::save_match(c, PROVIDER, &key, LIBRARY, &decision)?;
+        if let Some(t) = &track {
+            likes::set_liked_on(c, t, SPOTIFY, true)?;
+        }
+        mirror_store::remove(c, UNMATCHED_LIKES, &key)
+    })
+    .await
+    .map_err(err)?;
+    changed(app, LibraryScope::Likes, None);
+    Ok(())
 }
 
 // --------------------------------------------------------------- playlists

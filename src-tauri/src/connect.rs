@@ -51,6 +51,8 @@ pub struct ConnectDevice {
     pub playing: bool,
     pub volume: f32,
     pub has_next: bool,
+    /// Unix ms when playback started there (0 = not playing).
+    pub started_at: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Type)]
@@ -102,6 +104,9 @@ struct DeviceState {
     playing: bool,
     volume: f32,
     has_next: bool,
+    /// Unix ms when playback started on that device (0 = not playing).
+    #[serde(default)]
+    started_at: i64,
 }
 
 #[derive(Debug, Deserialize)]
@@ -148,6 +153,8 @@ struct Local {
     /// A remote command is being applied (its playback must not claim).
     applying_until: i64,
     was_playing: bool,
+    /// Unix ms when playback started here (0 = not playing).
+    play_started_at: i64,
     started: bool,
 }
 
@@ -197,8 +204,9 @@ fn is_playing(status: PlaybackState) -> bool {
     )
 }
 
-fn state_of(view: &PlayerStateView) -> DeviceState {
+fn state_of(view: &PlayerStateView, started_at: i64) -> DeviceState {
     DeviceState {
+        started_at,
         track: view.current.as_ref().map(|e| e.track.clone()),
         position_ms: view.position_ms,
         duration_ms: view.duration_ms,
@@ -227,6 +235,7 @@ fn device_of(row: DeviceRow) -> ConnectDevice {
         playing: s.playing,
         volume: s.volume,
         has_next: s.has_next,
+        started_at: s.started_at,
     }
 }
 
@@ -294,8 +303,13 @@ pub fn start(app: &AppHandle) {
             let wake = {
                 let mut l = lock(&c);
                 // Playing by choice here (not by a remote order) takes over.
-                if playing && !l.was_playing && l.applying_until < now_ms() {
-                    l.claim = true;
+                if playing && !l.was_playing {
+                    l.play_started_at = now_ms();
+                    if l.applying_until < now_ms() {
+                        l.claim = true;
+                    }
+                } else if !playing {
+                    l.play_started_at = 0;
                 }
                 l.was_playing = playing;
                 l.published.as_ref() != Some(&key)
@@ -334,7 +348,8 @@ async fn step(app: &AppHandle, c: &Arc<Connect>) -> AppResult<Duration> {
     identity(app, c).await?;
     let player = player(app)?;
     let view = player.state();
-    let state = state_of(&view);
+    let my_start = lock(c).play_started_at;
+    let state = state_of(&view, my_start);
     let now = now_ms();
     let key = (
         state.track.as_ref().map(|t| t.video_id.clone()),
@@ -382,6 +397,17 @@ async fn step(app: &AppHandle, c: &Arc<Connect>) -> AppResult<Duration> {
     };
     if changed {
         let _ = ConnectDevicesChanged(devices.clone()).emit(app);
+    }
+    // Only one device plays: if another one started after this one (its
+    // pause order may have been lost), this one steps back by itself.
+    if state.playing
+        && my_start > 0
+        && devices
+            .iter()
+            .any(|d| d.playing && d.started_at > my_start + 1500)
+    {
+        tracing::info!("connect: another device took over playback, pausing here");
+        player.pause();
     }
     // Only one device of the account plays: starting here pauses the others.
     if claim {

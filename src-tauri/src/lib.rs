@@ -9,6 +9,7 @@ mod connect;
 mod crash;
 mod discord;
 mod discovery;
+mod dj;
 mod downloads;
 mod enrich;
 mod error;
@@ -31,6 +32,7 @@ mod spotify_account;
 mod spotify_web;
 mod state;
 mod sync_jobs;
+mod taste;
 #[cfg(desktop)]
 mod tray;
 mod video;
@@ -167,6 +169,7 @@ pub fn run() {
     let result = builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
         .manage(AppState::new(init.as_ref().map(|(paths, _)| paths)))
         .register_asynchronous_uri_scheme_protocol("sonora", |ctx, request, responder| {
             let state = ctx.app_handle().state::<AppState>();
@@ -222,6 +225,7 @@ pub fn run() {
             cloud_social::start_presence(app.handle());
             connect::start(app.handle());
             discovery::start(app.handle().clone());
+            taste::start(app.handle());
             ytm_account::start(app.handle().clone());
             sync_jobs::start_background(app.handle().clone());
             let local = local_files::LocalLibrary::new(app.handle().clone());

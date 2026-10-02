@@ -13,6 +13,7 @@ import QueuePanel from "./components/QueuePanel";
 import { ShareDialogHost } from "./components/ShareDialog";
 import Shortcuts from "./components/Shortcuts";
 import SmartPlaylistEditor from "./components/SmartPlaylistEditor";
+import Splash from "./components/Splash";
 import { useDynamicAccent } from "./hooks/dynamicAccent";
 import { type LanguagePref, locale, setLanguage, setVoice, storeLanguagePref, t } from "./i18n";
 import { ipc } from "./ipc";
@@ -174,7 +175,12 @@ function App() {
     ),
   );
 
-  return <Router root={Layout}>{routes}</Router>;
+  return (
+    <>
+      <Router root={Layout}>{routes}</Router>
+      <Splash />
+    </>
+  );
 }
 
 export default App;

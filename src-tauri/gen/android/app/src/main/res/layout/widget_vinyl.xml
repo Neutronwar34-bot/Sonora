@@ -1,0 +1,180 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- "Vinyl" widget (T5.31): a record that spins while the music plays, with
+     the cover on its label and the tonearm on it; lifted when paused. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_vinyl_bg"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:padding="10dp">
+
+    <FrameLayout
+        android:layout_width="108dp"
+        android:layout_height="108dp">
+
+        <ViewFlipper
+            android:id="@+id/vinyl_spin"
+            android:layout_width="104dp"
+            android:layout_height="104dp"
+            android:layout_gravity="center_vertical|start"
+            android:autoStart="true"
+            android:flipInterval="110">
+            <ImageView
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:importantForAccessibility="no"
+                android:src="@drawable/vinyl_0" />
+            <ImageView
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:importantForAccessibility="no"
+                android:src="@drawable/vinyl_1" />
+            <ImageView
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:importantForAccessibility="no"
+                android:src="@drawable/vinyl_2" />
+            <ImageView
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:importantForAccessibility="no"
+                android:src="@drawable/vinyl_3" />
+            <ImageView
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:importantForAccessibility="no"
+                android:src="@drawable/vinyl_4" />
+            <ImageView
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:importantForAccessibility="no"
+                android:src="@drawable/vinyl_5" />
+            <ImageView
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:importantForAccessibility="no"
+                android:src="@drawable/vinyl_6" />
+            <ImageView
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:importantForAccessibility="no"
+                android:src="@drawable/vinyl_7" />
+        </ViewFlipper>
+
+        <ImageView
+            android:id="@+id/vinyl_still"
+            android:layout_width="104dp"
+            android:layout_height="104dp"
+            android:layout_gravity="center_vertical|start"
+            android:importantForAccessibility="no"
+            android:src="@drawable/vinyl_0"
+            android:visibility="gone" />
+
+        <ImageView
+            android:id="@+id/widget_cover"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:layout_gravity="center_vertical|start"
+            android:layout_marginStart="32dp"
+            android:contentDescription="@string/app_name"
+            android:scaleType="centerCrop" />
+
+        <ImageView
+            android:id="@+id/vinyl_arm"
+            android:layout_width="34dp"
+            android:layout_height="60dp"
+            android:layout_gravity="top|end"
+            android:importantForAccessibility="no"
+            android:src="@drawable/tonearm_on" />
+    </FrameLayout>
+
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="12dp"
+        android:layout_weight="1"
+        android:orientation="vertical">
+
+        <TextView
+            android:id="@+id/widget_now"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:letterSpacing="0.12"
+            android:text="@string/widget_now_playing"
+            android:textAllCaps="true"
+            android:textColor="#FF7D95FF"
+            android:textSize="10sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/widget_title"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="marquee"
+            android:marqueeRepeatLimit="marquee_forever"
+            android:singleLine="true"
+            android:textColor="#FFFFFFFF"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/widget_artist"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:textColor="#B3FFFFFF"
+            android:textSize="13sp" />
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <ImageButton
+                android:id="@+id/widget_previous"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:background="@android:color/transparent"
+                android:contentDescription="@string/previous"
+                android:padding="8dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/w_prev" />
+
+            <ImageButton
+                android:id="@+id/widget_toggle"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:layout_marginHorizontal="4dp"
+                android:background="@drawable/widget_play_bg"
+                android:contentDescription="@string/play"
+                android:padding="10dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/w_play" />
+
+            <ImageButton
+                android:id="@+id/widget_next"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:background="@android:color/transparent"
+                android:contentDescription="@string/next"
+                android:padding="8dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/w_next" />
+
+            <ImageButton
+                android:id="@+id/widget_like"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:background="@android:color/transparent"
+                android:contentDescription="@string/like"
+                android:padding="9dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/w_heart" />
+        </LinearLayout>
+    </LinearLayout>
+</LinearLayout>

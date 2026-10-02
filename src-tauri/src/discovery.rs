@@ -29,7 +29,19 @@ const RADAR_SIZE: usize = 50;
 const HEAVY_SCORE: f64 = 3.0;
 
 pub const DAILY_PREFIX: &str = "daily_mix:";
+pub const GENRE_PREFIX: &str = "genre_mix:";
+pub const DECADE_PREFIX: &str = "decade_mix:";
+pub const ARTIST_PREFIX: &str = "artist_mix:";
+/// Genres below this share of the listening get no mix.
+const GENRE_MIN_SHARE: f64 = 0.08;
+const MAX_GENRE_MIXES: usize = 4;
+const MAX_DECADE_MIXES: usize = 2;
+const MAX_ARTIST_MIXES: usize = 3;
+/// Songs a decade needs before it gets a mix.
+const DECADE_MIN_SONGS: usize = 15;
 pub const DISCOVER_WEEKLY: &str = "discover_weekly";
+/// The weekly genre discovery (its stored name is the genre id).
+pub const DISCOVER_GENRE: &str = "discover_genre";
 pub const RELEASE_RADAR: &str = "release_radar";
 
 pub fn start(app: AppHandle) {
@@ -79,26 +91,49 @@ async fn cycle(app: &AppHandle) -> Result<(), String> {
         tracing::info!(mixes = n, "daily mixes regenerated");
         changed(app);
     }
+    let own = |k: &str| {
+        k.starts_with(GENRE_PREFIX) || k.starts_with(DECADE_PREFIX) || k.starts_with(ARTIST_PREFIX)
+    };
+    if updated(&own).is_none_or(|t| t < mixes::day_start(now)) {
+        let n = sonora_mixes(&db, &ytm, now).await?;
+        tracing::info!(mixes = n, "genre, decade and artist mixes regenerated");
+        changed(app);
+    }
     let weekly_at = updated(&|k| k == DISCOVER_WEEKLY);
-    match base_weekly(&state, &db).await? {
-        // The base platform's own, refreshed by the mirror: copy it whenever
-        // it changed (Spotify renews it on Mondays).
-        Some((id, at)) => {
+    let stale = weekly_at.is_none_or(|t| t < mixes::week_start(now));
+    match (weekly_from(&state), base_weekly(&state, &db).await?) {
+        // Spotify's own, refreshed by the mirror: copied whenever it changed
+        // (Spotify renews it on Mondays).
+        (WeeklyFrom::Spotify, Some((id, at))) => {
             if weekly_at.is_none_or(|t| t < at) {
                 let n = copy_weekly(&db, &id).await?;
                 tracing::info!(tracks = n, "weekly discovery copied from Spotify");
                 changed(app);
             }
         }
-        None => {
-            if weekly_at.is_none_or(|t| t < mixes::week_start(now)) {
-                let n = weekly_discovery(&db, &ytm, now).await?;
-                tracing::info!(tracks = n, "weekly discovery regenerated");
-                changed(app);
-            }
+        (WeeklyFrom::Ytm, _) if stale => {
+            let n = match ytm_weekly(&ytm).await {
+                Some(tracks) => store_weekly(&db, tracks, "YouTube Music").await?,
+                None => weekly_discovery(&db, &ytm, now).await?,
+            };
+            tracing::info!(tracks = n, "weekly discovery refreshed (YouTube Music)");
+            changed(app);
         }
+        (WeeklyFrom::Ytm, _) => {}
+        _ if stale => {
+            let n = weekly_discovery(&db, &ytm, now).await?;
+            tracing::info!(tracks = n, "weekly discovery regenerated");
+            changed(app);
+        }
+        _ => {}
     }
-    if release_radar(&db, &ytm, now).await? {
+    // Genre discovery like Spotify's: one of the listener's genres a week.
+    if updated(&|k| k == DISCOVER_GENRE).is_none_or(|t| t < mixes::week_start(now)) {
+        let n = genre_weekly(&db, &ytm, now).await?;
+        tracing::info!(tracks = n, "genre weekly discovery regenerated");
+        changed(app);
+    }
+    if release_radar(app, &db, &ytm, now).await? {
         changed(app);
     }
     Ok(())
@@ -205,23 +240,230 @@ async fn daily_mixes(db: &Arc<Database>, ytm: &Ytm, now: i64) -> Result<usize, S
     Ok(kept.len())
 }
 
+/// Sonora's own mixes (T5.10): one per main genre the listener plays (from
+/// MusicBrainz tags), per decade with enough songs, and per top artist.
+/// Half known songs, half new ones from radios, regenerated daily.
+async fn sonora_mixes(db: &Arc<Database>, ytm: &Ytm, now: i64) -> Result<usize, String> {
+    use sonora_library::taste;
+    let artists = read(db, move |c| taste::artist_affinity(c, now)).await?;
+    let tags = read(db, taste::all_tags).await?;
+    let heard = read(db, mixes::heard_track_ids).await?;
+    let mut kept: Vec<String> = Vec::new();
+    let store = |kind: String, name: String, desc: String, mix: Vec<Track>| {
+        let db = db.clone();
+        async move {
+            if mix.len() < 10 {
+                return Ok::<Option<String>, String>(None);
+            }
+            let k = kind.clone();
+            db.write(move |c| playlists::upsert_system(c, &k, &name, Some(&desc), &mix))
+                .await
+                .map_err(|e| e.to_string())?;
+            Ok(Some(kind))
+        }
+    };
+
+    // By genre.
+    let genres: Vec<&'static str> = taste::genre_weights(&artists, &tags)
+        .into_iter()
+        .filter(|(_, w)| *w >= GENRE_MIN_SHARE)
+        .map(|(g, _)| g)
+        .take(MAX_GENRE_MIXES)
+        .collect();
+    for genre in genres {
+        let who: Vec<String> = taste::artists_of_genre(genre, &artists, &tags)
+            .into_iter()
+            .take(8)
+            .map(|a| a.id.clone())
+            .collect();
+        let ids = who.clone();
+        let known = read(db, move |c| taste::known_tracks_by(c, &ids, MIX_SIZE)).await?;
+        let mut radios = Vec::new();
+        for seed in known.iter().take(3) {
+            radios.push(
+                radio(ytm, &seed.video_id)
+                    .await
+                    .into_iter()
+                    .filter(|t| !heard.contains(&t.video_id))
+                    .collect(),
+            );
+        }
+        let mix = mixes::assemble_mix(&known, &interleave(radios), MIX_SIZE);
+        if let Some(k) = store(
+            format!("{GENRE_PREFIX}{genre}"),
+            genre.to_owned(),
+            String::new(),
+            mix,
+        )
+        .await?
+        {
+            kept.push(k);
+        }
+    }
+
+    // By decade.
+    let decades = read(db, |c| taste::decades(c, DECADE_MIN_SONGS)).await?;
+    for (decade, _) in decades.into_iter().take(MAX_DECADE_MIXES) {
+        let known = read(db, move |c| taste::decade_tracks(c, decade, MIX_SIZE)).await?;
+        let mut radios = Vec::new();
+        for seed in known.iter().take(2) {
+            radios.push(
+                radio(ytm, &seed.video_id)
+                    .await
+                    .into_iter()
+                    .filter(|t| t.year.is_none_or(|y| (i64::from(y) / 10) * 10 == decade))
+                    .collect(),
+            );
+        }
+        let mix = mixes::assemble_mix(&known, &interleave(radios), MIX_SIZE);
+        if let Some(k) = store(
+            format!("{DECADE_PREFIX}{decade}"),
+            decade.to_string(),
+            String::new(),
+            mix,
+        )
+        .await?
+        {
+            kept.push(k);
+        }
+    }
+
+    // By artist (their radio, which brings similar artists too).
+    for a in artists
+        .iter()
+        .filter(|a| !a.id.starts_with("name:"))
+        .take(MAX_ARTIST_MIXES)
+    {
+        let ids = vec![a.id.clone()];
+        let known = read(db, move |c| taste::known_tracks_by(c, &ids, 15)).await?;
+        let Some(seed) = known.first() else { continue };
+        let fresh = radio(ytm, &seed.video_id).await;
+        let mix = mixes::assemble_mix(&known, &fresh, MIX_SIZE);
+        if let Some(k) = store(
+            format!("{ARTIST_PREFIX}{}", a.id),
+            a.name.clone(),
+            a.name.clone(),
+            mix,
+        )
+        .await?
+        {
+            kept.push(k);
+        }
+    }
+
+    for prefix in [GENRE_PREFIX, DECADE_PREFIX, ARTIST_PREFIX] {
+        let keep = kept.clone();
+        db.write(move |c| playlists::remove_system_except(c, prefix, &keep))
+            .await
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(kept.len())
+}
+
+/// "New from <artist>": a system notification (PC and Android), unless the
+/// listener turned them off.
+fn announce_release(app: &AppHandle, artist: &str, album: &AlbumSummary) {
+    use tauri_plugin_notification::{NotificationExt, PermissionState};
+    let state = app.state::<AppState>();
+    let (on, english) = state
+        .settings
+        .lock()
+        .map(|s| {
+            (
+                s.library.notify_releases,
+                matches!(s.appearance.language, sonora_common::settings::Language::En),
+            )
+        })
+        .unwrap_or((false, false));
+    if !on {
+        return;
+    }
+    let n = app.notification();
+    if n.permission_state()
+        .is_ok_and(|p| p != PermissionState::Granted)
+        && n.request_permission()
+            .is_ok_and(|p| p != PermissionState::Granted)
+    {
+        return;
+    }
+    let title = if english {
+        format!("New from {artist}")
+    } else {
+        format!("Nuevo de {artist}")
+    };
+    if let Err(e) = n.builder().title(title).body(&album.title).show() {
+        tracing::debug!("release notification not shown: {e}");
+    }
+}
+
 /// Spotify's "Discover Weekly" (id, last refresh) when the user takes it
 /// from the base platform and the mirror brought it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum WeeklyFrom {
+    Spotify,
+    Ytm,
+    Sonora,
+}
+
+/// Where the weekly discovery comes from (setting; "auto" = base platform).
+fn weekly_from(state: &AppState) -> WeeklyFrom {
+    use sonora_common::settings::WeeklySource;
+    let Ok(s) = state.settings.lock() else {
+        return WeeklyFrom::Sonora;
+    };
+    match s.library.weekly_source {
+        WeeklySource::Spotify => WeeklyFrom::Spotify,
+        WeeklySource::Ytm => WeeklyFrom::Ytm,
+        WeeklySource::Sonora => WeeklyFrom::Sonora,
+        WeeklySource::Auto if !s.library.weekly_from_base => WeeklyFrom::Sonora,
+        WeeklySource::Auto if s.accounts.spotify_user.is_some() => WeeklyFrom::Spotify,
+        WeeklySource::Auto if state.ytm.as_ref().is_some_and(|y| y.client().has_session()) => {
+            WeeklyFrom::Ytm
+        }
+        WeeklySource::Auto => WeeklyFrom::Sonora,
+    }
+}
+
+/// Spotify's "Discover Weekly" (id, last refresh) when it is the source and
+/// the mirror brought it.
 async fn base_weekly(
     state: &AppState,
     db: &Arc<Database>,
 ) -> Result<Option<(String, i64)>, String> {
-    use sonora_common::settings::BasePlatform;
-    // Spotify is the base whenever it's connected (the mirror runs then).
-    let from_spotify = state.settings.lock().is_ok_and(|s| {
-        s.library.weekly_from_base
-            && (s.accounts.spotify_user.is_some()
-                || s.accounts.base_platform == BasePlatform::Spotify)
-    });
-    if !from_spotify {
+    if weekly_from(state) != WeeklyFrom::Spotify {
         return Ok(None);
     }
     read(db, playlists::spotify_discover_weekly).await
+}
+
+/// YouTube Music's own discovery mix ("Discover Mix" / "Mix de
+/// descubrimientos" on the signed-in home page), if it has one.
+async fn ytm_weekly(ytm: &Ytm) -> Option<Vec<Track>> {
+    let home = ytm.get_home().await.ok()?;
+    let id = home
+        .shelves
+        .iter()
+        .flat_map(|s| s.items.iter())
+        .find_map(|i| match i {
+            sonora_common::ShelfItem::Playlist(p) => {
+                let t = p.title.to_lowercase();
+                (t.contains("discover") || t.contains("descubr")).then(|| p.id.clone())
+            }
+            _ => None,
+        })?;
+    let list = ytm.get_playlist_all(&id, 100).await.ok()?;
+    (!list.tracks.is_empty()).then_some(list.tracks)
+}
+
+async fn store_weekly(db: &Arc<Database>, tracks: Vec<Track>, from: &str) -> Result<usize, String> {
+    let n = tracks.len();
+    let from = from.to_owned();
+    db.write(move |c| {
+        playlists::upsert_system(c, DISCOVER_WEEKLY, "Discover Weekly", Some(&from), &tracks)
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    Ok(n)
 }
 
 async fn copy_weekly(db: &Arc<Database>, from: &str) -> Result<usize, String> {
@@ -255,11 +497,61 @@ pub async fn refresh_weekly(app: &AppHandle) -> Result<usize, String> {
     if base_weekly(&state, &db).await?.is_some() {
         let _ = crate::mirror::run_once(app).await;
     }
-    let n = match base_weekly(&state, &db).await? {
-        Some((id, _)) => copy_weekly(&db, &id).await?,
-        None => weekly_discovery(&db, &ytm, unix_now()).await?,
+    let n = match (weekly_from(&state), base_weekly(&state, &db).await?) {
+        (_, Some((id, _))) => copy_weekly(&db, &id).await?,
+        (WeeklyFrom::Ytm, _) => match ytm_weekly(&ytm).await {
+            Some(tracks) => store_weekly(&db, tracks, "YouTube Music").await?,
+            None => weekly_discovery(&db, &ytm, unix_now()).await?,
+        },
+        _ => weekly_discovery(&db, &ytm, unix_now()).await?,
     };
+    let _ = genre_weekly(&db, &ytm, unix_now()).await;
     changed(app);
+    Ok(n)
+}
+
+/// "Discover Weekly · <genre>": 30 songs never heard, from radios of the
+/// listener's artists of this week's genre (genres take turns by week).
+async fn genre_weekly(db: &Arc<Database>, ytm: &Ytm, now: i64) -> Result<usize, String> {
+    use sonora_library::taste;
+    let artists = read(db, move |c| taste::artist_affinity(c, now)).await?;
+    let tags = read(db, taste::all_tags).await?;
+    let genres: Vec<&'static str> = taste::genre_weights(&artists, &tags)
+        .into_iter()
+        .filter(|(_, w)| *w >= 0.05)
+        .map(|(g, _)| g)
+        .take(6)
+        .collect();
+    if genres.is_empty() {
+        return Ok(0);
+    }
+    let week = (now / (7 * DAY)) as usize;
+    let genre = genres[week % genres.len()];
+    let heard = read(db, mixes::heard_track_ids).await?;
+    let seeds: Vec<String> = taste::artists_of_genre(genre, &artists, &tags)
+        .into_iter()
+        .take(6)
+        .map(|a| a.id.clone())
+        .collect();
+    let known = read(db, move |c| taste::known_tracks_by(c, &seeds, 6)).await?;
+    let mut radios = Vec::new();
+    for seed in known.iter().take(5) {
+        radios.push(radio(ytm, &seed.video_id).await);
+    }
+    let mut seen = HashSet::new();
+    let picks: Vec<Track> = interleave(radios)
+        .into_iter()
+        .filter(|t| !heard.contains(&t.video_id) && seen.insert(t.video_id.clone()))
+        .take(DISCOVERY_SIZE)
+        .collect();
+    if picks.is_empty() {
+        return Ok(0);
+    }
+    let n = picks.len();
+    let g = genre.to_owned();
+    db.write(move |c| playlists::upsert_system(c, DISCOVER_GENRE, &g, Some(&g), &picks))
+        .await
+        .map_err(|e| e.to_string())?;
     Ok(n)
 }
 
@@ -301,7 +593,12 @@ async fn weekly_discovery(db: &Arc<Database>, ytm: &Ytm, now: i64) -> Result<usi
 }
 
 /// Checks due artists; rebuilds the radar playlist when something was checked.
-async fn release_radar(db: &Arc<Database>, ytm: &Ytm, now: i64) -> Result<bool, String> {
+async fn release_radar(
+    app: &AppHandle,
+    db: &Arc<Database>,
+    ytm: &Ytm,
+    now: i64,
+) -> Result<bool, String> {
     let due = read(db, move |c| releases::artists_to_check(c, now, 20)).await?;
     if due.is_empty() {
         return Ok(false);
@@ -315,13 +612,18 @@ async fn release_radar(db: &Arc<Database>, ytm: &Ytm, now: i64) -> Result<bool, 
                 continue;
             }
         };
+        let name = artist.name.clone();
         let mut found: Vec<AlbumSummary> =
             artist.albums.into_iter().chain(artist.singles).collect();
         // Newest first (stable: each carousel is already newest first).
         found.sort_by_key(|a| std::cmp::Reverse(a.year));
-        db.write(move |c| releases::record(c, &id, &found, now))
+        let fresh = db
+            .write(move |c| releases::record(c, &id, &found, now))
             .await
             .map_err(|e| e.to_string())?;
+        for album in fresh.iter().take(3) {
+            announce_release(app, &name, album);
+        }
     }
     let recent = read(db, move |c| releases::recent(c, now - releases::RECENT_S)).await?;
     let mut tracks = Vec::new();

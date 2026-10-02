@@ -26,6 +26,7 @@ export type {
   ConnectDevice,
   ConnectInfo,
   DiscordState,
+  DjSet,
   DownloadFormat,
   DownloadJob,
   DownloadProgress,
@@ -33,7 +34,9 @@ export type {
   EnrichChanged,
   EqualizerSettings,
   ExportFormat,
+  ForYouShelf,
   Friend,
+  GenreWeight,
   HomePage,
   HomeShelf,
   ImportReport,
@@ -80,9 +83,11 @@ export type {
   TrackFilter,
   TrackSort,
   TrackSortKey,
+  UnmatchedLike,
   UpdateInfo,
   WatchPlaylist,
   WatchSeed,
+  WeeklySource,
 } from "./bindings";
 
 export { events };
@@ -165,6 +170,11 @@ export const ipc = {
   mirrorStatus: () => commands.mirrorStatus(),
   mirrorRunNow: () => call(commands.mirrorRunNow()),
   mirrorSyncLikes: () => call(commands.mirrorSyncLikes()),
+  mirrorUnmatchedLikes: () => call(commands.mirrorUnmatchedLikes()),
+  mirrorSearchLike: (...a: Args<typeof commands.mirrorSearchLike>) =>
+    call(commands.mirrorSearchLike(...a)),
+  mirrorChooseLike: (...a: Args<typeof commands.mirrorChooseLike>) =>
+    call(commands.mirrorChooseLike(...a)),
   cloudStatus: () => call(commands.cloudStatus()),
   cloudSignUp: (email: string, password: string, name: string) =>
     call(commands.cloudSignUp(email, password, name)),
@@ -315,6 +325,9 @@ export const ipc = {
   discoveryMixes: () => call(commands.discoveryMixes()),
   discoveryNewReleases: () => call(commands.discoveryNewReleases()),
   discoveryRefreshWeekly: () => call(commands.discoveryRefreshWeekly()),
+  tasteGenres: () => call(commands.tasteGenres()),
+  djRequest: (...a: Args<typeof commands.djRequest>) => call(commands.djRequest(...a)),
+  tasteForYou: (...a: Args<typeof commands.tasteForYou>) => call(commands.tasteForYou(...a)),
   playlistRecommendations: (...a: Args<typeof commands.playlistRecommendations>) =>
     call(commands.playlistRecommendations(...a)),
   discordStatus: () => commands.discordStatus(),

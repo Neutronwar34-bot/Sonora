@@ -236,6 +236,28 @@ pub fn parse_library_playlists(json: &Value) -> Vec<sonora_common::PlaylistSumma
         .collect()
 }
 
+/// Artists the user subscribes to (`FEmusic_library_corpus_artists`). Library
+/// artist pages (`MPLA` + channel id) become plain channel ids.
+pub fn parse_library_artists(json: &Value) -> Vec<sonora_common::ArtistSummary> {
+    let Some(shelf) = find_key(json, "musicShelfRenderer") else {
+        return Vec::new();
+    };
+    arr(shelf.get("contents"))
+        .iter()
+        .filter_map(|i| i.get("musicResponsiveListItemRenderer"))
+        .filter_map(|i| crate::parse::items::parse_list_item(i, false))
+        .filter_map(|item| match item {
+            ShelfItem::Artist(mut a) => {
+                if let Some(id) = a.id.strip_prefix("MPLA") {
+                    a.id = id.to_owned();
+                }
+                a.id.starts_with("UC").then_some(a)
+            }
+            _ => None,
+        })
+        .collect()
+}
+
 pub fn parse_home_continuation(json: &Value) -> HomePage {
     home_from(nav!(
         json,

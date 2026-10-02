@@ -46,6 +46,7 @@ tauri-plugin-dialog = "2"
 keyring = { version = "3", features = ["windows-native", "apple-native", "sync-secret-service", "crypto-rust"] }
 notify = { version = "8", default-features = false }
 zip = { version = "2", default-features = false, features = ["deflate"] }
+tauri-plugin-notification = "2"
 
 [target.'cfg(target_os = "android")'.dependencies]
 jni = "0.21"

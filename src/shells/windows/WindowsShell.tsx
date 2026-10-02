@@ -33,6 +33,7 @@ import { activeTheme, slot } from "../../themes/registry";
 import type { ShellProps } from "../classic/ClassicShell";
 import { createWindowManager, nextInCycle, type WindowManager, type WinId } from "./wm";
 import "./windows.css";
+import { isTap } from "../../lib/platform";
 
 function ShellIcon(p: { name: string; size: 16 | 32 }) {
   return <Dynamic component={slot("ShellIcon")} name={p.name} size={p.size} />;
@@ -414,6 +415,7 @@ export default function WindowsShell(props: ShellProps) {
                 <button
                   type="button"
                   data-ui="desktop-icon"
+                  onClick={(e) => isTap(e) && go(d.href)}
                   onDblClick={() => go(d.href)}
                   onKeyDown={(e) => e.key === "Enter" && go(d.href)}
                 >

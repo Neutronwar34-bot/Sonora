@@ -181,6 +181,9 @@ pub fn builder() -> Builder<tauri::Wry> {
             discovery::discovery_new_releases,
             discovery::playlist_recommendations,
             discovery::discovery_refresh_weekly,
+            discovery::taste_genres,
+            discovery::taste_for_you,
+            discovery::dj_request,
             lyrics::lyrics_get,
             lyrics::lyrics_set_offset,
             scrobble::scrobble_status,
@@ -201,7 +204,10 @@ pub fn builder() -> Builder<tauri::Wry> {
             sync::sync_save_report,
             sync::mirror_status,
             sync::mirror_run_now,
-            sync::mirror_sync_likes
+            sync::mirror_sync_likes,
+            sync::mirror_unmatched_likes,
+            sync::mirror_search_like,
+            sync::mirror_choose_like
         ])
         .events(collect_events![
             SettingsChanged,

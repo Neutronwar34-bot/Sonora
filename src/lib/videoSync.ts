@@ -2,11 +2,15 @@
 // small drifts are corrected by playing slightly faster or slower (no
 // visible jump), large ones by seeking.
 
-/** Drift tolerated without correction (docs/specs/ui-shell-and-views.md). */
-export const TOLERANCE_MS = 150;
-/** Beyond this a seek is cheaper than catching up. */
-export const SEEK_MS = 1000;
-const NUDGE = 0.05;
+/**
+ * Drift tolerated without correction. 150 ms (the first spec) made the video
+ * change speed all the time with a position that arrives 4 times a second,
+ * which showed as stutter (T5.38).
+ */
+export const TOLERANCE_MS = 300;
+/** Beyond this a seek is cheaper than catching up (seeks rebuffer: rare). */
+export const SEEK_MS = 2500;
+const NUDGE = 0.03;
 
 export interface SyncStep {
   /** Seek the video here (seconds), if set. */

@@ -135,7 +135,8 @@ export interface SlotProps {
   };
   Input: { value: string; label: string; placeholder?: string; onInput: (v: string) => void };
   EmptyState: WithChildren & { title: string; message: string };
-  Loading: { label: string };
+  /** Skeleton while something loads: list rows (default) or cards. */
+  Loading: { label: string; shape?: "rows" | "cards" };
   EqualizerPanel: {
     bands: number[];
     preamp: number;

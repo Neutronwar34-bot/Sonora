@@ -384,6 +384,15 @@ export const commands = {
 	playlistRecommendations: (playlistId: string, round: number) => typedError<Track[], AppError>(__TAURI_INVOKE("playlist_recommendations", { playlistId, round })),
 	/**  "Refresh" on the weekly discovery. Returns its number of songs. */
 	discoveryRefreshWeekly: () => typedError<number, AppError>(__TAURI_INVOKE("discovery_refresh_weekly")),
+	/**  Genres the listener plays, heaviest first (Explore orders its genres by it). */
+	tasteGenres: () => typedError<GenreWeight[], AppError>(__TAURI_INVOKE("taste_genres")),
+	/**  "For you" shelves built from the listener's taste. */
+	tasteForYou: (refresh: boolean) => typedError<ForYouShelf[], AppError>(__TAURI_INVOKE("taste_for_you", { refresh })),
+	/**
+	 *  Asks the DJ for a set ("algo tranquilo", "rock de los 2000"...; empty:
+	 *  "for you"). `local` is the listener's clock (greetings, "in June").
+	 */
+	djRequest: (text: string, local: LocalNow) => typedError<DjSet, AppError>(__TAURI_INVOKE("dj_request", { text, local })),
 	/**  Lyrics of `track` (cached, or fetched now). `None`: nobody has them. */
 	lyricsGet: (track: Track) => typedError<{
 	/**  `lrclib`, `ytm` or `file`. */
@@ -440,6 +449,22 @@ export const commands = {
 	 *  YouTube Music's own likes when that account is connected.
 	 */
 	mirrorSyncLikes: () => typedError<null, AppError>(__TAURI_INVOKE("mirror_sync_likes")),
+	/**  Liked Spotify songs with no equivalent found (manual review). */
+	mirrorUnmatchedLikes: () => typedError<UnmatchedLike[], AppError>(__TAURI_INVOKE("mirror_unmatched_likes")),
+	/**  Searches YouTube Music for one unmatched like. */
+	mirrorSearchLike: (id: string, query: string) => typedError<Candidate[], AppError>(__TAURI_INVOKE("mirror_search_like", { id, query })),
+	/**  Picks the song for an unmatched like (`None`: skip it). */
+	mirrorChooseLike: (id: string, track: {
+	video_id: string,
+	title: string,
+	artists: ArtistRef[],
+	album: AlbumRef | null,
+	duration_ms: number | null,
+	thumbnail: Thumb | null,
+	explicit: boolean,
+	kind: TrackKind,
+	year: number | null,
+} | null) => typedError<null, AppError>(__TAURI_INVOKE("mirror_choose_like", { id, track })),
 };
 
 /** Events */
@@ -662,6 +687,8 @@ export type ConnectDevice = {
 	playing: boolean,
 	volume: number | null,
 	has_next: boolean,
+	/**  Unix ms when playback started there (0 = not playing). */
+	started_at: number,
 };
 
 /**  The other devices changed (new list, or a new state on one of them). */
@@ -688,6 +715,21 @@ export type DiscordState =
 "off" | 
 /**  Enabled, waiting for Discord to be open. */
 "waiting" | "connected";
+
+/**  A line the DJ says before the song at `index` of the set. */
+export type DjLine = {
+	index: number,
+	text: string,
+};
+
+export type DjSet = {
+	/**  What the set is ("Rock de los 2000", "Para ti"). */
+	title: string,
+	/**  What the DJ says first. */
+	intro: string,
+	tracks: Track[],
+	lines: DjLine[],
+};
 
 export type DownloadFormat = "m4a" | "opus" | "mp3";
 
@@ -797,12 +839,34 @@ export type FfmpegStatus = {
 
 export type Field = "title" | "artist" | "album" | "year" | "duration_ms" | "play_count" | "skip_count" | "liked" | "downloaded" | "kind" | "added_at" | "last_played_at";
 
+/**
+ *  One "For you" shelf. `kind`: `because` (songs like `subject`'s),
+ *  `similar` (artists like `subject`), `spotify` (the base platform's own
+ *  mixes), `mixes` (Sonora's genre, decade and artist mixes) or `genre`
+ *  (catalog playlists of the listener's genre `subject`).
+ */
+export type ForYouShelf = {
+	kind: string,
+	subject: string,
+	tracks: Track[],
+	artists: ArtistSummary[],
+	playlists: PlaylistInfo[],
+	/**  Catalog items (playlists of a genre). */
+	catalog: ShelfItem[],
+};
+
 export type Friend = {
 	id: string,
 	name: string,
 	/**  `accepted`, `incoming` (they asked) or `outgoing` (waiting for them). */
 	status: string,
 	now_playing: NowPlaying | null,
+};
+
+export type GenreWeight = {
+	/**  Stable id (`rock`, `hiphop`, `reggaeton`...): the UI names it. */
+	genre: string,
+	weight: number | null,
 };
 
 export type Habits = {
@@ -925,6 +989,10 @@ export type LibrarySettings = {
 	 *  it has one; otherwise, and when off, Sonora makes its own.
 	 */
 	weekly_from_base?: boolean,
+	/**  A system notification when a followed artist releases something. */
+	notify_releases?: boolean,
+	/**  Where "Discover Weekly" comes from (T5.27). */
+	weekly_source?: WeeklySource,
 };
 
 /**
@@ -935,6 +1003,13 @@ export type LibrarySettings = {
 export type LibrarySource = 
 /**  Sonora, YouTube Music and Spotify together. */
 "all" | "ytm" | "spotify";
+
+/**  The listener's local clock (sent by the page: Rust has no time zone). */
+export type LocalNow = {
+	year: number,
+	month: number,
+	hour: number,
+};
 
 export type LocalScanStatus = {
 	scanning: boolean,
@@ -1514,6 +1589,16 @@ export type TrackSortKey =
 /**  Date added (for the liked filter: date liked). */
 "added" | "title" | "artist" | "album" | "duration" | "plays";
 
+/**  A liked Spotify song with no equivalent found here (manual review). */
+export type UnmatchedLike = {
+	id: string,
+	title: string,
+	artists: string[],
+	album: string | null,
+	duration_ms: number | null,
+	thumbnail: string | null,
+};
+
 export type UpdateInfo = {
 	version: string,
 	notes: string | null,
@@ -1537,10 +1622,17 @@ export type WatchSeed = {
 	params: string | null,
 };
 
+/**  Source of the weekly discovery. */
+export type WeeklySource = 
+/**  The base platform: Spotify when connected, else YouTube Music, else Sonora. */
+"auto" | "spotify" | "ytm" | "sonora";
+
 export type YtmSyncReport = {
 	likes_added: number,
 	playlists_imported: number,
 	tracks_added: number,
+	/**  Subscribed artists followed here for the first time (release alerts). */
+	artists_followed: number,
 };
 
 /* Tauri Specta runtime */

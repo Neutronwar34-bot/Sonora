@@ -16,6 +16,7 @@ import {
   type SettingsPatch,
   type StreamFormat,
   type UpdateInfo,
+  type WeeklySource,
 } from "../ipc";
 import { isAndroid } from "../lib/platform";
 import { deviceName, renameDevice } from "../stores/connect";
@@ -899,6 +900,13 @@ function LibraryFolders(p: { s: Settings }) {
   };
   return (
     <Group id="library" title={t("settings.section.library")}>
+      <Row label={t("settings.notifyReleases")} hint={t("settings.notifyReleasesHint")}>
+        <Check
+          label={t("settings.notifyReleases")}
+          checked={p.s.library.notify_releases ?? true}
+          onChange={(notify_releases) => patch("library", { notify_releases })}
+        />
+      </Row>
       <Row label={t("settings.localFolders")} hint={t("settings.localFoldersHint")}>
         <div data-ui="account-form">
           <For each={folders()}>
@@ -1775,10 +1783,16 @@ function MirrorRow(p: { s: Settings }) {
             </p>
           </Show>
           <SyncLikesButton showStatus={false} />
-          <Check
-            label={t("weekly.fromBase")}
-            checked={p.s.library.weekly_from_base ?? true}
-            onChange={(weekly_from_base) => patch("library", { weekly_from_base })}
+          <Select<WeeklySource>
+            label={t("weekly.source")}
+            value={p.s.library.weekly_source ?? "auto"}
+            options={[
+              { value: "auto", label: t("weekly.source.auto") },
+              { value: "spotify", label: "Spotify" },
+              { value: "ytm", label: "YouTube Music" },
+              { value: "sonora", label: "Sonora" },
+            ]}
+            onChange={(weekly_source) => patch("library", { weekly_source })}
           />
         </Show>
         <CopyLikes s={p.s} />

@@ -74,6 +74,8 @@ const FILL_SLICE: Duration = Duration::from_millis(15);
 /// can fail for a moment: retry this often, for this long, before giving up.
 const REOPEN_RETRY: Duration = Duration::from_millis(400);
 const REOPEN_FOR: Duration = Duration::from_secs(12);
+/// Silence while "playing" (audio queued, none consumed) that reopens the output.
+const OUTPUT_STALL: Duration = Duration::from_millis(1500);
 /// How often the system default output device is checked (PC).
 const DEFAULT_DEVICE_EVERY: Duration = Duration::from_secs(2);
 
@@ -388,6 +390,9 @@ pub(crate) struct Engine {
     /// System default output device last seen, and when it was checked.
     default_device: Option<String>,
     default_checked: Instant,
+    /// Output watchdog: frames played at the last check and since when.
+    stall_frames: u64,
+    stall_since: Instant,
 }
 
 impl Engine {
@@ -425,6 +430,8 @@ impl Engine {
             reopen_retry: None,
             default_device: None,
             default_checked: Instant::now(),
+            stall_frames: 0,
+            stall_since: Instant::now(),
         }
     }
 
@@ -510,6 +517,7 @@ impl Engine {
                 self.retry_reopen();
             }
             self.follow_default_device();
+            self.watch_output();
             if let Err(e) = self.fill() {
                 let id = self.deck.as_ref().map(|c| c.id.clone());
                 self.error(id, &e);
@@ -1337,6 +1345,28 @@ impl Engine {
                 self.reopen_output();
             }
             _ => self.default_device = now,
+        }
+    }
+
+    /// A device that stopped asking for audio without reporting an error
+    /// (Android: another app's video took the output) leaves the player
+    /// "playing" in silence: if nothing was consumed for a while although
+    /// audio is queued, the output is reopened.
+    fn watch_output(&mut self) {
+        let playing = self.shared.running.load(Ordering::Relaxed)
+            && self.deck.is_some()
+            && self.reopen_retry.is_none();
+        let queued = self.output.as_ref().map_or(0, Output::queued_frames);
+        let frames = self.frames_played();
+        if !playing || queued == 0 || frames != self.stall_frames {
+            self.stall_frames = frames;
+            self.stall_since = Instant::now();
+            return;
+        }
+        if self.stall_since.elapsed() >= OUTPUT_STALL {
+            tracing::warn!("audio output stopped consuming: reopening it");
+            self.stall_since = Instant::now();
+            self.reopen_output();
         }
     }
 

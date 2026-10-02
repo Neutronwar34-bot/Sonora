@@ -34,6 +34,7 @@ const PATHS = {
   edit: "M4 20h4L19 9l-4-4L4 16zM13 7l4 4",
   pin: "M9 4h6l-1 6 3 3H7l3-3zM12 13v7",
   devices: "M3 5h12v9H3zM1 17h15M18 8h4v12h-4zM19.5 17h1",
+  dj: "M4 14v-2a8 8 0 0 1 16 0v2M4 14h3v6H5a1 1 0 0 1-1-1zM20 14h-3v6h2a1 1 0 0 0 1-1zM12 4v3M9 9h6",
   nowPlaying:
     "M9 18V6l10-2v12M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM19 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z",
 } as const;

@@ -458,11 +458,14 @@ pub async fn lib_playlist_create(
             .ok_or_else(|| sonora_library::Error::Other("playlist vanished".into()))
     })
     .await?;
-    // A playlist made in a platform's view lives on that platform too.
-    if let Some(platform) = library_source::origin(&state)
-        && let Err(e) = upload(&app, &state, &info, platform).await
+    // A new playlist lives on every connected platform too.
+    for platform in library_source::targets(&state)
+        .into_iter()
+        .filter(|p| *p != origins::SONORA)
     {
-        tracing::warn!("new playlist not uploaded: {}", e.message);
+        if let Err(e) = upload(&app, &state, &info, platform).await {
+            tracing::warn!(platform, "new playlist not uploaded: {}", e.message);
+        }
     }
     changed(&app, LibraryScope::Playlists, Some(&info.id));
     Ok(info)

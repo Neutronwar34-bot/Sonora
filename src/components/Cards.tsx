@@ -4,15 +4,19 @@ import { For, Match, Switch } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { playAlbum, playPlaylist, playTracks } from "../hooks/trackActions";
 import { t } from "../i18n";
-import type {
-  AlbumSummary,
-  ArtistSummary,
-  PlayContext,
-  PlaylistSummary,
-  ShelfItem,
-  Track,
+import {
+  type AlbumSummary,
+  type ArtistSummary,
+  ipc,
+  type PlayContext,
+  type PlaylistInfo,
+  type PlaylistSummary,
+  type ShelfItem,
+  type Track,
 } from "../ipc";
 import { albumKindLabel, artistNames } from "../lib/format";
+import { playlistBlurb, playlistTitle } from "../lib/playlistName";
+import { showToast } from "../stores/ui";
 import { slot } from "../themes/registry";
 
 export function AlbumCard(p: { album: AlbumSummary; showArtist?: boolean }) {
@@ -107,5 +111,34 @@ export function ShelfCards(p: { items: ShelfItem[] }) {
         </Switch>
       )}
     </For>
+  );
+}
+
+/** Plays a library playlist (generated mixes included) from the start. */
+export async function playLocalPlaylist(p: PlaylistInfo) {
+  try {
+    const items = await ipc.libPlaylistItems(p.id, 0, 500);
+    const tracks = items.map((i) => i.track);
+    if (tracks.length > 0) {
+      await playTracks({ kind: "playlist", id: p.id, name: playlistTitle(p) }, tracks, 0);
+    }
+  } catch {
+    showToast(t("errors.playFailed"), "error");
+  }
+}
+
+/** A library playlist or generated mix as a card. */
+export function LocalPlaylistCard(p: { playlist: PlaylistInfo }) {
+  const navigate = useNavigate();
+  return (
+    <Dynamic
+      component={slot("PlaylistCard")}
+      id={p.playlist.id}
+      title={playlistTitle(p.playlist)}
+      subtitle={playlistBlurb(p.playlist) || t("page.songs", { count: p.playlist.track_count })}
+      thumbUrl={p.playlist.thumb_url}
+      onOpen={() => navigate(`/playlist/${p.playlist.id}`)}
+      onPlay={() => void playLocalPlaylist(p.playlist)}
+    />
   );
 }

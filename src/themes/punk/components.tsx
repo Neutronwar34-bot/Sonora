@@ -172,9 +172,7 @@ function CoverArt(p: SlotProps["CoverArt"]) {
   return (
     <Show
       when={p.url}
-      fallback={
-        <div data-ui="cover" data-empty style={{ width: `${p.size}px`, height: `${p.size}px` }} />
-      }
+      fallback={<div data-ui="cover" data-empty style={{ "--cover-size": `${p.size}px` }} />}
     >
       {(url) => (
         <img

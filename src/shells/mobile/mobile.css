@@ -302,3 +302,60 @@ html[data-mobile] [data-shell="mobile"] [data-ui="track-header"] > :nth-child(3)
 [data-shell="mobile"] [data-view="library"] [data-ui="card-play"] {
   display: none;
 }
+
+/* Android's overscroll glow (an oval at the edge of scrolling areas) covered
+   the first items of sheets and lists (T5.25): no glow anywhere. */
+html[data-mobile],
+html[data-mobile] body,
+html[data-mobile] [data-scroll],
+html[data-mobile] [data-ui="sheet"],
+html[data-mobile] [data-ui="context-menu"],
+html[data-mobile] [data-shell="mobile"] [data-ui="shelf-items"] {
+  overscroll-behavior: none;
+}
+
+/* Taps without the grey flash of the WebView. */
+html[data-mobile] * {
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Home on a phone (T5.25): recent playlists as two rows of compact tiles,
+   like Spotify, with the sections below. */
+[data-shell="mobile"] [data-view="home"] [data-ui="quick-grid"] {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: calc(var(--space-unit) * 2);
+  margin: calc(var(--space-unit) * 2) 0 calc(var(--space-unit) * 5);
+}
+
+[data-shell="mobile"] [data-view="home"] [data-ui="quick-grid"] > :nth-child(n + 7) {
+  display: none;
+}
+
+@media (max-width: 360px) {
+  [data-shell="mobile"] [data-view="home"] [data-ui="quick-grid"] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+[data-shell="mobile"] [data-view="home"] [data-ui="quick-tile"] {
+  gap: calc(var(--space-unit) * 2);
+  min-height: 48px;
+  padding: 0;
+  font-size: 12px;
+  line-height: 1.2;
+}
+
+[data-shell="mobile"] [data-view="home"] [data-ui="quick-tile"] [data-ui="cover"],
+[data-shell="mobile"] [data-view="home"] [data-ui="quick-icon"] {
+  width: 48px;
+  height: 48px;
+  flex: none;
+}
+
+[data-shell="mobile"] [data-view="home"] [data-ui="quick-title"] {
+  display: -webkit-box;
+  overflow: hidden;
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}

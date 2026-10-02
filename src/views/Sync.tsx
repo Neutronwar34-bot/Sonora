@@ -7,6 +7,7 @@ import { createMemo, createResource, createSignal, For, onCleanup, onMount, Show
 import { createStore, reconcile } from "solid-js/store";
 import { Dynamic } from "solid-js/web";
 import SyncLikesButton from "../components/SyncLikesButton";
+import UnmatchedLikes from "../components/UnmatchedLikes";
 import { type MessageKey, t } from "../i18n";
 import { type Candidate, events, type ItemView, ipc, type JobView } from "../ipc";
 import { formatDuration } from "../lib/format";
@@ -226,7 +227,7 @@ function NewSync(p: { onStarted: (id: number) => void }) {
   );
 }
 
-function CandidateButton(p: { c: Candidate; chosen: boolean; onPick: () => void }) {
+export function CandidateButton(p: { c: Candidate; chosen: boolean; onPick: () => void }) {
   return (
     <button
       type="button"
@@ -503,6 +504,7 @@ export default function SyncView() {
               </h2>
               <p data-ui="setting-hint">{t("likes.hint")}</p>
               <SyncLikesButton />
+              <UnmatchedLikes />
             </section>
             <NewSync onStarted={() => void load()} />
             <section data-ui="sync-jobs" aria-labelledby="sync-jobs-title">

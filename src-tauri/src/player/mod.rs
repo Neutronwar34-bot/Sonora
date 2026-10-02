@@ -929,48 +929,80 @@ impl Player {
             .is_ok_and(|s| s.playback.autoplay_radio)
     }
 
-    /// Autoplay (docs/specs/player-queue.md): 25 radio tracks seeded by the
-    /// current one, without what was played in the last hour. Returns true if
-    /// the queue now continues.
+    /// Autoplay (docs/specs/player-queue.md, T5.7): radios of the current
+    /// song and the last ones the listener let play, blended (songs more
+    /// radios agree on first), without what played in the last 3 hours or
+    /// artists skipped 3+ times lately, with one of the listener's own songs
+    /// every fifth. Returns true if the queue now continues.
     async fn extend_with_radio(&self, token: u64) -> bool {
+        use sonora_library::mixes;
         let Some(seed) = lock(&self.inner).queue.current().map(|e| e.track.clone()) else {
             return false;
         };
         let Some(ytm) = self.app.state::<crate::state::AppState>().ytm.clone() else {
             return false;
         };
-        let watch = sonora_common::WatchSeed {
-            video_id: Some(seed.video_id.clone()),
-            playlist_id: None,
-            params: None,
-        };
-        let radio = match ytm.get_watch_playlist(&watch, true, None).await {
-            Ok(r) => r,
-            Err(e) => {
-                tracing::warn!("autoplay radio failed: {e}");
-                return false;
+        let since = sonora_common::cache::unix_now() - 3 * 3600;
+        let db = self.database();
+        let plays: Vec<mixes::PlayRow> = db
+            .as_ref()
+            .and_then(|db| db.read(move |c| mixes::plays_since(c, since)).ok())
+            .unwrap_or_default();
+        let mut exclude: std::collections::HashSet<String> =
+            plays.iter().map(|p| p.track_id.clone()).collect();
+        exclude.insert(seed.video_id.clone());
+        let mut skips: std::collections::HashMap<&str, u32> = std::collections::HashMap::new();
+        for p in plays.iter().filter(|p| p.skipped) {
+            *skips.entry(p.artist.as_str()).or_default() += 1;
+        }
+        let banned: std::collections::HashSet<String> = skips
+            .into_iter()
+            .filter(|(_, n)| *n >= 3)
+            .map(|(a, _)| a.to_owned())
+            .collect();
+        // Seeds: the current song, then the last two listened to the end.
+        let mut seeds = vec![seed.video_id.clone()];
+        for p in plays.iter().rev().filter(|p| !p.skipped) {
+            if seeds.len() >= 3 {
+                break;
             }
-        };
-        let hour_ago = sonora_common::cache::unix_now() - 3600;
-        let recent: std::collections::HashSet<String> = self
-            .database()
+            if !seeds.contains(&p.track_id) {
+                seeds.push(p.track_id.clone());
+            }
+        }
+        let mut radios = Vec::new();
+        for id in &seeds {
+            let watch = sonora_common::WatchSeed {
+                video_id: Some(id.clone()),
+                playlist_id: None,
+                params: None,
+            };
+            match ytm.get_watch_playlist(&watch, true, None).await {
+                Ok(r) => radios.push(r.tracks),
+                Err(e) => tracing::debug!("autoplay radio failed: {e}"),
+            }
+        }
+        if radios.is_empty() {
+            return false;
+        }
+        // The listener's own songs by the artists these radios lead with.
+        let artists: Vec<String> = radios
+            .iter()
+            .flat_map(|r| r.iter().take(8))
+            .filter_map(|t| t.artists.first().and_then(|a| a.id.clone()))
+            .collect();
+        let familiar = db
+            .as_ref()
             .and_then(|db| {
-                db.read(move |c| sonora_library::tracks::played_since(c, hour_ago))
+                db.read(move |c| sonora_library::taste::known_tracks_by(c, &artists, 15))
                     .ok()
             })
-            .unwrap_or_default()
-            .into_iter()
-            .collect();
+            .unwrap_or_default();
+        let tracks = mixes::autoplay_queue(radios, familiar, &exclude, &banned, 5, 25);
         let mut i = lock(&self.inner);
         if i.token != token || i.queue.peek_auto_next().is_some() {
             return i.queue.peek_auto_next().is_some();
         }
-        let tracks: Vec<Track> = radio
-            .tracks
-            .into_iter()
-            .filter(|t| t.video_id != seed.video_id && !recent.contains(&t.video_id))
-            .take(25)
-            .collect();
         if tracks.is_empty() {
             return false;
         }

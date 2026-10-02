@@ -157,6 +157,10 @@ class PlaybackService : Service() {
    * player (Android closed the paused app), offers to open Sonora.
    */
   private fun userCommand(code: Int, loads: Boolean) {
+    // Playing from a button: hold the audio focus before Rust starts.
+    if (code == SonoraNative.PLAY || code == SonoraNative.TOGGLE || loads) {
+      requestFocus()
+    }
     if (loads) {
       val s = (current ?: placeholder()).copy(playing = true, loading = true)
       current = s
@@ -222,10 +226,13 @@ class PlaybackService : Service() {
       )
       // Ducking for notifications is left to the system.
       .setWillPauseWhenDucked(false)
-      .setOnAudioFocusChangeListener(focusListener)
+      // On the main thread explicitly: Rust calls in from its own thread.
+      .setOnAudioFocusChangeListener(focusListener, handler)
       .build()
-    am.requestAudioFocus(req)
-    focusRequest = req
+    // Only a granted request is kept; a failed one is asked again next time.
+    if (am.requestAudioFocus(req) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
+      focusRequest = req
+    }
   }
 
   private fun abandonFocus() {
@@ -297,6 +304,15 @@ class PlaybackService : Service() {
     SonoraWidget.refresh(this, s, art)
   }
 
+  /** The cover's average color, a little darker so white text stays readable. */
+  private fun averageColor(art: Bitmap): Int {
+    val px = Bitmap.createScaledBitmap(art, 1, 1, true).getPixel(0, 0)
+    val r = (android.graphics.Color.red(px) * 0.7).toInt()
+    val g = (android.graphics.Color.green(px) * 0.7).toInt()
+    val b = (android.graphics.Color.blue(px) * 0.7).toInt()
+    return android.graphics.Color.rgb(r, g, b)
+  }
+
   /** The media notification; `status` replaces the artist line. */
   private fun buildNotification(s: State, art: Bitmap?, status: String?): Notification {
     val open = PendingIntent.getActivity(
@@ -308,6 +324,10 @@ class PlaybackService : Service() {
       .setContentTitle(s.title)
       .setContentText(status ?: s.artist)
       .setLargeIcon(art)
+      .apply {
+        // Tinted with the cover's color (older Android shows it; 13+ draws its own player).
+        art?.let { setColor(averageColor(it)).setColorized(true) }
+      }
       .setContentIntent(open)
       .setOnlyAlertOnce(true)
       .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)

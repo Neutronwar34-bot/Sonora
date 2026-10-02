@@ -458,6 +458,24 @@ pub struct LibrarySettings {
     /// it has one; otherwise, and when off, Sonora makes its own.
     #[serde(default = "yes")]
     pub weekly_from_base: bool,
+    /// A system notification when a followed artist releases something.
+    #[serde(default = "yes")]
+    pub notify_releases: bool,
+    /// Where "Discover Weekly" comes from (T5.27).
+    #[serde(default)]
+    pub weekly_source: WeeklySource,
+}
+
+/// Source of the weekly discovery.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum WeeklySource {
+    /// The base platform: Spotify when connected, else YouTube Music, else Sonora.
+    #[default]
+    Auto,
+    Spotify,
+    Ytm,
+    Sonora,
 }
 
 impl Default for LibrarySettings {
@@ -466,6 +484,8 @@ impl Default for LibrarySettings {
             local_folders: Vec::new(),
             source: LibrarySource::default(),
             weekly_from_base: true,
+            notify_releases: true,
+            weekly_source: WeeklySource::Auto,
         }
     }
 }

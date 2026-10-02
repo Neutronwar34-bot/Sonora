@@ -1,7 +1,8 @@
 //! The library source the views show (docs/specs/base-platform.md, "Library
 //! sources"): everything, only YouTube Music or only Spotify. Likes, saves
-//! and new playlists go where the view is; in the "all" view they go to
-//! Sonora and to every connected platform.
+//! and new playlists go to every connected platform whatever the view (the
+//! user's request of 2026-10-02: a like in Sonora is a like on Spotify and
+//! on YouTube Music), and in the "all" view to Sonora as well.
 
 use sonora_common::settings::LibrarySource;
 use sonora_library::origins;
@@ -41,15 +42,14 @@ pub fn connected(state: &AppState) -> Vec<&'static str> {
     out
 }
 
-/// Where something the user adds now goes: the view's platform, or Sonora
-/// and every connected platform.
+/// Where something the user adds now goes: every connected platform, plus
+/// the view's own platform (or Sonora in the "all" view).
 pub fn targets(state: &AppState) -> Vec<&'static str> {
-    match origin(state) {
-        Some(o) => vec![o],
-        None => {
-            let mut all = vec![origins::SONORA];
-            all.extend(connected(state));
-            all
+    let mut all = vec![origin(state).unwrap_or(origins::SONORA)];
+    for p in connected(state) {
+        if !all.contains(&p) {
+            all.push(p);
         }
     }
+    all
 }

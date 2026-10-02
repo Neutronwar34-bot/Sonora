@@ -66,6 +66,9 @@ struct CloudPlaylist {
     description: String,
     #[serde(default)]
     deleted: bool,
+    /// Where it comes from (`supabase/07_origenes.sql`; absent before it).
+    #[serde(default)]
+    origins: Vec<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -136,8 +139,44 @@ impl Ctx {
 
 // ------------------------------------------------ likes, albums, artists
 
-/// Local items of a kind, keyed by id, with their JSON.
+/// Where an item comes from (Sonora, YouTube Music, Spotify) travels inside
+/// its JSON, so every device can split the library by origin (T5.24).
+const ORIGINS_FIELD: &str = "_origins";
+
+fn origins_of(v: &Value) -> Vec<String> {
+    v.get(ORIGINS_FIELD)
+        .and_then(Value::as_array)
+        .map(|a| {
+            a.iter()
+                .filter_map(|o| o.as_str().map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Local items of a kind, keyed by id, with their JSON (origins included).
 fn local_items(db: &Database, kind: &str) -> Res<HashMap<String, Value>> {
+    let mut out = local_models(db, kind)?;
+    let ids: Vec<String> = out.keys().cloned().collect();
+    let k = kind.to_owned();
+    let origins: HashMap<String, Vec<String>> = db
+        .read(move |c| {
+            let mut m = HashMap::new();
+            for id in &ids {
+                m.insert(id.clone(), sonora_library::origins::of(c, &k, id)?);
+            }
+            Ok(m)
+        })
+        .map_err(err)?;
+    for (id, v) in &mut out {
+        if let (Some(list), Value::Object(map)) = (origins.get(id), v) {
+            map.insert(ORIGINS_FIELD.into(), json!(list));
+        }
+    }
+    Ok(out)
+}
+
+fn local_models(db: &Database, kind: &str) -> Res<HashMap<String, Value>> {
     let mut out = HashMap::new();
     match kind {
         "like" => {
@@ -163,25 +202,71 @@ fn local_items(db: &Database, kind: &str) -> Res<HashMap<String, Value>> {
     Ok(out)
 }
 
+/// Adds the origins the cloud knows to a local item (never removes any).
+async fn add_origins(db: &Database, kind: &str, id: &str, list: Vec<String>) -> Res<()> {
+    if list.is_empty() {
+        return Ok(());
+    }
+    let (k, id) = (kind.to_owned(), id.to_owned());
+    db.write(move |c| {
+        for o in &list {
+            sonora_library::origins::add(c, &k, &id, o)?;
+        }
+        Ok(())
+    })
+    .await
+    .map_err(err)
+}
+
 async fn apply_local(db: &Database, kind: &str, data: Value, on: bool) -> Res<()> {
+    // Added with its origins when the cloud knows them (a Spotify like stays
+    // a Spotify like); removed from every origin.
+    let origins = if on { origins_of(&data) } else { Vec::new() };
     match kind {
         "like" => {
             let t: Track = serde_json::from_value(data).map_err(err)?;
-            db.write(move |c| likes::set_liked(c, &t, on))
-                .await
-                .map_err(err)
+            db.write(move |c| {
+                if origins.is_empty() {
+                    likes::set_liked(c, &t, on)
+                } else {
+                    for o in &origins {
+                        likes::set_liked_on(c, &t, o, true)?;
+                    }
+                    Ok(())
+                }
+            })
+            .await
+            .map_err(err)
         }
         "album" => {
             let a: AlbumSummary = serde_json::from_value(data).map_err(err)?;
-            db.write(move |c| collection::set_album_saved(c, &a, None, on))
-                .await
-                .map_err(err)
+            db.write(move |c| {
+                if origins.is_empty() {
+                    collection::set_album_saved(c, &a, None, on)
+                } else {
+                    for o in &origins {
+                        collection::set_album_saved_on(c, &a, o, true)?;
+                    }
+                    Ok(())
+                }
+            })
+            .await
+            .map_err(err)
         }
         _ => {
             let a: ArtistSummary = serde_json::from_value(data).map_err(err)?;
-            db.write(move |c| collection::set_artist_followed(c, &a, on))
-                .await
-                .map_err(err)
+            db.write(move |c| {
+                if origins.is_empty() {
+                    collection::set_artist_followed(c, &a, on)
+                } else {
+                    for o in &origins {
+                        collection::set_artist_followed_on(c, &a, o, true)?;
+                    }
+                    Ok(())
+                }
+            })
+            .await
+            .map_err(err)
         }
     }
 }
@@ -233,6 +318,39 @@ async fn sync_set(ctx: &Ctx, kind: &str) -> Res<()> {
             pulled = true;
         }
     }
+    // Items on both sides: origins are united (each side adds what it lacks).
+    let mut grown = Vec::new();
+    for k in m
+        .merged
+        .iter()
+        .filter(|k| local.contains_key(*k) && remote.contains_key(*k))
+    {
+        let (l, r) = (origins_of(&local[k]), origins_of(&remote[k]));
+        let missing_here: Vec<String> = r.iter().filter(|o| !l.contains(o)).cloned().collect();
+        if !missing_here.is_empty() {
+            add_origins(&ctx.db, kind, k, missing_here).await?;
+            pulled = true;
+        }
+        if l.iter().any(|o| !r.contains(o)) {
+            let mut d = local[k].clone();
+            let mut all = r.clone();
+            all.extend(l.into_iter().filter(|o| !r.contains(o)));
+            if let Value::Object(map) = &mut d {
+                map.insert(ORIGINS_FIELD.into(), json!(all));
+            }
+            grown.push(json!({ "user_id": ctx.me, "kind": kind, "item_id": k, "data": d, "deleted": false }));
+        }
+    }
+    for chunk in grown.chunks(500) {
+        ctx.cloud
+            .upsert(
+                "library_items",
+                &Value::Array(chunk.to_vec()),
+                "user_id,kind,item_id",
+            )
+            .await
+            .map_err(err)?;
+    }
     for k in &m.pull_remove {
         if let Some(d) = local.get(k) {
             apply_local(&ctx.db, kind, d.clone(), false).await?;
@@ -276,6 +394,59 @@ async fn write_items(ctx: &Ctx, cloud_id: &str, tracks: &[Track]) -> Res<()> {
             .collect();
         ctx.cloud
             .insert("playlist_items", &Value::Array(rows))
+            .await
+            .map_err(err)?;
+    }
+    Ok(())
+}
+
+/// The project has the playlists' `origins` column (script 07).
+static ORIGINS_COLUMN: AtomicBool = AtomicBool::new(false);
+
+/// Unites a playlist's origins here and in the cloud (none is ever removed),
+/// so the phone shows Spotify and YouTube Music playlists in their views.
+async fn sync_origins(ctx: &Ctx, local_id: &str, remote: &CloudPlaylist, mine: bool) -> Res<()> {
+    if !ORIGINS_COLUMN.load(Ordering::Relaxed) {
+        return Ok(());
+    }
+    let l = local_id.to_owned();
+    let local: Vec<String> = ctx
+        .db
+        .read(move |c| playlists::get(c, &l))
+        .map_err(err)?
+        .map(|p| p.origins)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|o| o != sonora_library::origins::SONORA)
+        .collect();
+    let missing_here: Vec<String> = remote
+        .origins
+        .iter()
+        .filter(|o| !local.contains(o) && o.as_str() != sonora_library::origins::SONORA)
+        .cloned()
+        .collect();
+    if !missing_here.is_empty() {
+        let l = local_id.to_owned();
+        ctx.db
+            .write(move |c| {
+                for o in &missing_here {
+                    sonora_library::origins::add(c, sonora_library::origins::PLAYLIST, &l, o)?;
+                }
+                Ok(())
+            })
+            .await
+            .map_err(err)?;
+        ctx.changed(LibraryScope::Playlists, None);
+    }
+    if mine && local.iter().any(|o| !remote.origins.contains(o)) {
+        let mut all = remote.origins.clone();
+        all.extend(local.into_iter().filter(|o| !remote.origins.contains(o)));
+        ctx.cloud
+            .update(
+                "playlists",
+                &format!("id={}", eq(&remote.id)),
+                &json!({ "origins": all }),
+            )
             .await
             .map_err(err)?;
     }
@@ -403,11 +574,27 @@ async fn sync_playlist(
 }
 
 async fn sync_playlists(ctx: &Ctx) -> Res<()> {
-    let rows: Vec<CloudPlaylist> = ctx
+    // With the origins column when the project has it (script 07).
+    let rows: Vec<CloudPlaylist> = match ctx
         .cloud
-        .select("playlists", "select=id,owner_id,name,description,deleted")
+        .select(
+            "playlists",
+            "select=id,owner_id,name,description,deleted,origins",
+        )
         .await
-        .map_err(err)?;
+    {
+        Ok(rows) => {
+            ORIGINS_COLUMN.store(true, Ordering::Relaxed);
+            rows
+        }
+        Err(_) => {
+            ORIGINS_COLUMN.store(false, Ordering::Relaxed);
+            ctx.cloud
+                .select("playlists", "select=id,owner_id,name,description,deleted")
+                .await
+                .map_err(err)?
+        }
+    };
     // Deleted on another device: delete the copy here too (only unlinking
     // it would upload it again as a new playlist).
     let deleted_mine: HashSet<String> = rows
@@ -516,6 +703,9 @@ async fn sync_playlists(ctx: &Ctx) -> Res<()> {
         if let Err(e) = sync_playlist(ctx, &local_id, p, mine || member).await {
             tracing::warn!(playlist = p.name, "cloud sync failed: {e}");
         }
+        if let Err(e) = sync_origins(ctx, &local_id, p, mine).await {
+            tracing::debug!(playlist = p.name, "playlist origins not synced: {e}");
+        }
     }
     // Playlists made on this device: upload them.
     for p in &local {
@@ -541,9 +731,13 @@ async fn sync_playlists(ctx: &Ctx) -> Res<()> {
             name: p.name.clone(),
             description: p.description.clone().unwrap_or_default(),
             deleted: false,
+            origins: Vec::new(),
         };
         if let Err(e) = sync_playlist(ctx, &p.id, &remote, true).await {
             tracing::warn!(playlist = p.name, "cloud upload failed: {e}");
+        }
+        if let Err(e) = sync_origins(ctx, &p.id, &remote, true).await {
+            tracing::debug!(playlist = p.name, "playlist origins not synced: {e}");
         }
     }
     Ok(())

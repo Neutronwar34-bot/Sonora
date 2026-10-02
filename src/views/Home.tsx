@@ -4,23 +4,22 @@
 import { A, useNavigate } from "@solidjs/router";
 import { createResource, For, onCleanup, Show } from "solid-js";
 import { Dynamic } from "solid-js/web";
-import { AlbumCard, ArtistCard, ShelfCards, TrackCard } from "../components/Cards";
+import {
+  AlbumCard,
+  ArtistCard,
+  LocalPlaylistCard,
+  ShelfCards,
+  TrackCard,
+} from "../components/Cards";
+import ForYouShelves from "../components/ForYouShelves";
 import { Icon } from "../components/Icon";
-import { playTracks } from "../hooks/trackActions";
 import { t } from "../i18n";
-import { ipc, type PlaylistInfo, type Track } from "../ipc";
+import { ipc, type Track } from "../ipc";
 import { coverUrl } from "../lib/images";
-import { playlistBlurb, playlistTitle } from "../lib/playlistName";
+import { playlistTitle } from "../lib/playlistName";
 import { library, onLibraryChanged } from "../stores/library";
-import { showToast } from "../stores/ui";
+import { settings } from "../stores/settings";
 import { slot } from "../themes/registry";
-
-function greeting(): string {
-  const h = new Date().getHours();
-  return t(
-    h < 6 ? "home.night" : h < 12 ? "home.morning" : h < 20 ? "home.afternoon" : "home.night",
-  );
-}
 
 /** Distinct recently played tracks, newest first. */
 async function recentTracks(): Promise<Track[]> {
@@ -34,18 +33,6 @@ async function recentTracks(): Promise<Track[]> {
     if (out.length === 12) break;
   }
   return out;
-}
-
-async function playLocal(p: PlaylistInfo) {
-  try {
-    const items = await ipc.libPlaylistItems(p.id, 0, 500);
-    const tracks = items.map((i) => i.track);
-    if (tracks.length > 0) {
-      await playTracks({ kind: "playlist", id: p.id, name: playlistTitle(p) }, tracks, 0);
-    }
-  } catch {
-    showToast(t("errors.playFailed"), "error");
-  }
 }
 
 function QuickTile(p: { href: string; title: string; thumb: string | null; icon?: "heart" }) {
@@ -66,27 +53,13 @@ function QuickTile(p: { href: string; title: string; thumb: string | null; icon?
   );
 }
 
-function MixCard(p: { mix: PlaylistInfo }) {
-  const navigate = useNavigate();
-  return (
-    <Dynamic
-      component={slot("PlaylistCard")}
-      id={p.mix.id}
-      title={playlistTitle(p.mix)}
-      subtitle={playlistBlurb(p.mix) || t("page.songs", { count: p.mix.track_count })}
-      thumbUrl={p.mix.thumb_url}
-      onOpen={() => navigate(`/playlist/${p.mix.id}`)}
-      onPlay={() => void playLocal(p.mix)}
-    />
-  );
-}
-
 export default function HomeView() {
   const navigate = useNavigate();
   const [recent, { refetch }] = createResource(() => recentTracks().catch(() => []));
   const [mixes, mixesCtl] = createResource(() => ipc.discoveryMixes().catch(() => []));
   const [releases, releasesCtl] = createResource(() => ipc.discoveryNewReleases().catch(() => []));
   const [home] = createResource(() => ipc.ytmHome().catch(() => null));
+  const ytmPersonal = () => !!settings.value?.accounts.ytm_user;
   onCleanup(
     onLibraryChanged((e) => {
       if (e.scope === "mixes") {
@@ -111,7 +84,8 @@ export default function HomeView() {
   return (
     <section data-ui="view" data-view="home">
       <h1 class="visually-hidden">{t("nav.home")}</h1>
-      <Dynamic component={slot("PageTitle")} text={greeting()} decorative />
+      {/* The app's name instead of "Good morning" (the user's request). */}
+      <Dynamic component={slot("PageTitle")} text="Sonora" decorative />
 
       <div data-ui="quick-grid">
         <QuickTile href="/liked" title={t("nav.liked")} thumb={null} icon="heart" />
@@ -140,7 +114,7 @@ export default function HomeView() {
 
       <Show when={(mixes()?.length ?? 0) > 0}>
         <Dynamic component={slot("ShelfRow")} title={t("home.mixes")} layout="row">
-          <For each={mixes()}>{(m) => <MixCard mix={m} />}</For>
+          <For each={mixes()}>{(m) => <LocalPlaylistCard playlist={m} />}</For>
         </Dynamic>
       </Show>
 
@@ -159,7 +133,12 @@ export default function HomeView() {
         </Dynamic>
       </Show>
 
-      <For each={home()?.shelves ?? []}>
+      {/* What the listener plays first; the catalog's generic shelves after. */}
+      <ForYouShelves skip={["mixes"]} />
+
+      {/* Without a YouTube Music session these are the country's generic
+          shelves (not the listener's taste): they stay in Explore → Charts. */}
+      <For each={ytmPersonal() ? (home()?.shelves ?? []) : []}>
         {(shelf) => (
           <Dynamic component={slot("ShelfRow")} title={shelf.title} layout="row">
             <ShelfCards items={shelf.items} />

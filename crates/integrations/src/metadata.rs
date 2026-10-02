@@ -379,6 +379,16 @@ impl MetadataClient {
     }
 
     /// Completes an AcoustID match with MusicBrainz details.
+    /// MusicBrainz tags (genre-like words with vote counts) of the artist
+    /// called `name`: the best search match with a near-identical name, or
+    /// none. One request (rate limited like every MusicBrainz call).
+    pub async fn artist_tags(&self, name: &str) -> Result<Vec<(String, u32)>> {
+        let query = format!("artist:\"{}\"", name.replace('"', ""));
+        let path = format!("artist/?query={}&fmt=json&limit=5", url_encode(&query));
+        let body = self.musicbrainz(&path).await?;
+        Ok(pick_artist_tags(&body, name))
+    }
+
     pub async fn complete(&self, e: &mut Enrichment, known: &Known) -> Result<()> {
         let rec = self
             .musicbrainz(&format!(
@@ -399,6 +409,62 @@ impl MetadataClient {
         apply_release(e, &release);
         Ok(())
     }
+}
+
+/// Percent-encodes a query value.
+fn url_encode(value: &str) -> String {
+    value
+        .bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                (b as char).to_string()
+            }
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
+}
+
+fn normalized(name: &str) -> String {
+    name.chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
+/// Tags of the first search result whose name matches `name` (ignoring
+/// case, spaces and punctuation) with a high score.
+fn pick_artist_tags(body: &Value, name: &str) -> Vec<(String, u32)> {
+    let want = normalized(name);
+    let Some(found) = body
+        .get("artists")
+        .and_then(Value::as_array)
+        .and_then(|list| {
+            list.iter().find(|a| {
+                a.get("score").and_then(Value::as_u64).unwrap_or(0) >= 85
+                    && a.get("name")
+                        .and_then(Value::as_str)
+                        .is_some_and(|n| normalized(n) == want)
+            })
+        })
+    else {
+        return Vec::new();
+    };
+    let mut tags: Vec<(String, u32)> = found
+        .get("tags")
+        .and_then(Value::as_array)
+        .map(|tags| {
+            tags.iter()
+                .filter_map(|t| {
+                    let name = t.get("name")?.as_str()?.to_owned();
+                    let count = t.get("count").and_then(Value::as_i64).unwrap_or(1).max(1) as u32;
+                    Some((name, count))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    tags.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    tags.truncate(12);
+    tags
 }
 
 #[cfg(test)]
@@ -490,6 +556,21 @@ mod tests {
             pick(&body, &Known::default()),
             Err(MetadataError::InvalidKey(_))
         ));
+    }
+
+    #[test]
+    fn artist_tags_come_from_the_matching_result() {
+        let body = serde_json::json!({ "artists": [
+            { "name": "Other", "score": 100, "tags": [{ "name": "pop", "count": 9 }] },
+            { "name": "Bad Bunny", "score": 98, "tags": [
+                { "name": "latin trap", "count": 2 },
+                { "name": "reggaeton", "count": 5 }
+            ] }
+        ] });
+        let tags = pick_artist_tags(&body, "bad bunny");
+        assert_eq!(tags[0], ("reggaeton".to_owned(), 5));
+        assert_eq!(tags.len(), 2);
+        assert!(pick_artist_tags(&body, "Nobody").is_empty());
     }
 
     #[test]

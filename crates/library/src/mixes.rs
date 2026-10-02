@@ -254,6 +254,74 @@ pub fn limit_runs(mut tracks: Vec<Track>, max_run: usize) -> Vec<Track> {
     tracks
 }
 
+/// Key of a track's main artist, as `PlayRow::artist` writes it.
+pub fn artist_key(t: &Track) -> String {
+    match t.artists.first() {
+        Some(a) => {
+            a.id.clone()
+                .unwrap_or_else(|| format!("name:{}", a.name.to_lowercase()))
+        }
+        None => String::new(),
+    }
+}
+
+/// Autoplay (T5.7): blends several radios (songs more radios agree on
+/// first), drops what was heard lately, the seeds and artists the listener
+/// keeps skipping, slips in one of the listener's own songs every
+/// `familiar_every`, and avoids runs of one artist.
+pub fn autoplay_queue(
+    radios: Vec<Vec<Track>>,
+    familiar: Vec<Track>,
+    exclude: &HashSet<String>,
+    banned_artists: &HashSet<String>,
+    familiar_every: usize,
+    size: usize,
+) -> Vec<Track> {
+    let mut votes: HashMap<String, usize> = HashMap::new();
+    for r in &radios {
+        for t in r {
+            *votes.entry(t.video_id.clone()).or_default() += 1;
+        }
+    }
+    let longest = radios.iter().map(Vec::len).max().unwrap_or(0);
+    let mut order = Vec::new();
+    for i in 0..longest {
+        for r in &radios {
+            if let Some(t) = r.get(i) {
+                order.push(t.clone());
+            }
+        }
+    }
+    let mut seen: HashSet<String> = HashSet::new();
+    let ok = |t: &Track, seen: &mut HashSet<String>| {
+        !exclude.contains(&t.video_id)
+            && !banned_artists.contains(&artist_key(t))
+            && seen.insert(t.video_id.clone())
+    };
+    let mut fresh: Vec<(usize, usize, Track)> = order
+        .into_iter()
+        .enumerate()
+        .filter(|(_, t)| ok(t, &mut seen))
+        .map(|(i, t)| (votes.get(&t.video_id).copied().unwrap_or(0), i, t))
+        .collect();
+    fresh.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+    let mut familiar = familiar.into_iter().filter(|t| ok(t, &mut seen));
+    let mut out = Vec::with_capacity(size);
+    let mut fresh = fresh.into_iter().map(|(_, _, t)| t);
+    while out.len() < size {
+        let pick = if familiar_every > 0 && (out.len() + 1) % familiar_every == 0 {
+            familiar.next().or_else(|| fresh.next())
+        } else {
+            fresh.next().or_else(|| familiar.next())
+        };
+        match pick {
+            Some(t) => out.push(t),
+            None => break,
+        }
+    }
+    limit_runs(out, 2)
+}
+
 /// A daily mix: about half known tracks, half fresh ones from radios,
 /// alternating, `size` long, without long runs of one artist.
 pub fn assemble_mix(known: &[Track], fresh: &[Track], size: usize) -> Vec<Track> {
@@ -356,6 +424,27 @@ mod tests {
             kind: TrackKind::Song,
             year: None,
         }
+    }
+
+    #[test]
+    fn autoplay_blends_radios_and_respects_the_listener() {
+        let radios = vec![
+            vec![track("a", "x"), track("shared", "y"), track("heard", "z")],
+            vec![
+                track("shared", "y"),
+                track("b", "w"),
+                track("skipme", "bad"),
+            ],
+        ];
+        let familiar = vec![track("mine", "x"), track("a", "x")];
+        let exclude: HashSet<String> = ["heard".to_owned()].into();
+        let banned: HashSet<String> = ["bad".to_owned()].into();
+        let got: Vec<String> = autoplay_queue(radios, familiar, &exclude, &banned, 3, 10)
+            .into_iter()
+            .map(|t| t.video_id)
+            .collect();
+        // The song both radios agree on leads; one familiar song every third.
+        assert_eq!(got, ["shared", "a", "mine", "b"]);
     }
 
     #[test]

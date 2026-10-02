@@ -44,7 +44,10 @@ export default function VideoPane(p: { track: Track; fallback: () => unknown }) 
     if (playing() && video.paused) void video.play().catch(() => undefined);
     if (!playing() && !video.paused) video.pause();
     const step = syncStep(video.currentTime * 1000, interpolatedPosition(), speed());
-    if (step.seekTo !== undefined) video.currentTime = step.seekTo;
+    // Never seek again while the last seek is still buffering.
+    if (step.seekTo !== undefined && !video.seeking && video.readyState >= 3) {
+      video.currentTime = step.seekTo;
+    }
     if (video.playbackRate !== step.playbackRate) video.playbackRate = step.playbackRate;
   };
   const timer = setInterval(tick, 250);

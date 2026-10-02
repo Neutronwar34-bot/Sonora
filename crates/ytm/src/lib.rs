@@ -396,6 +396,17 @@ impl Ytm {
         Ok(browse::parse_library_playlists(&json))
     }
 
+    /// Artists the user subscribes to on YouTube Music. Not cached.
+    pub async fn get_library_artists(&self) -> Result<Vec<sonora_common::ArtistSummary>> {
+        self.require_session()?;
+        let json = Self::browse(
+            &self.client,
+            json!({ "browseId": "FEmusic_library_corpus_artists" }),
+        )
+        .await?;
+        Ok(browse::parse_library_artists(&json))
+    }
+
     /// Likes, dislikes or clears the rating of a song.
     pub async fn rate_song(&self, video_id: &str, rating: Rating) -> Result<()> {
         self.require_session()?;

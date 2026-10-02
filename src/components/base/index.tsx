@@ -168,7 +168,9 @@ function CoverArt(p: SlotProps["CoverArt"]) {
     <Show
       when={p.url}
       fallback={
-        <div data-ui="cover" data-empty style={{ width: `${p.size}px`, height: `${p.size}px` }} />
+        // A size hint, not inline width/height: cards and grids size covers
+        // in CSS, and a fixed placeholder looked bigger than its neighbors.
+        <div data-ui="cover" data-empty style={{ "--cover-size": `${p.size}px` }} />
       }
     >
       {(url) => (
@@ -635,11 +637,23 @@ function MiniPlayer(p: SlotProps["MiniPlayer"]) {
   );
 }
 
+/** "Ghosts" of what is coming (T5.32): rows or cards that shimmer. */
 function Loading(p: SlotProps["Loading"]) {
+  const cards = () => p.shape === "cards";
   return (
-    <div data-ui="loading" role="status" aria-live="polite">
-      <span data-ui="spinner" aria-hidden="true" />
+    <div data-ui="loading" data-shape={cards() ? "cards" : "rows"} role="status" aria-live="polite">
       <span class="visually-hidden">{p.label}</span>
+      <For each={Array.from({ length: cards() ? 6 : 7 }, (_, i) => i)}>
+        {(i) => (
+          <div data-ui="skeleton-item" aria-hidden="true" style={{ "--i": i }}>
+            <span data-ui="skeleton-block" data-part="cover" />
+            <span data-ui="skeleton-lines">
+              <span data-ui="skeleton-block" data-part="title" />
+              <span data-ui="skeleton-block" data-part="sub" />
+            </span>
+          </div>
+        )}
+      </For>
     </div>
   );
 }

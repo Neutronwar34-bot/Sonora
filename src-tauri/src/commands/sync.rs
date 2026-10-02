@@ -160,3 +160,40 @@ pub async fn mirror_run_now(app: tauri::AppHandle) -> AppResult<()> {
         .await
         .map_err(|e| AppError::new(ErrorCode::Network, e))
 }
+
+/// Liked Spotify songs with no equivalent found (manual review).
+#[tauri::command]
+#[specta::specta]
+pub async fn mirror_unmatched_likes(
+    app: tauri::AppHandle,
+) -> AppResult<Vec<crate::mirror::UnmatchedLike>> {
+    crate::mirror::unmatched_likes(&app)
+        .await
+        .map_err(AppError::internal)
+}
+
+/// Searches YouTube Music for one unmatched like.
+#[tauri::command]
+#[specta::specta]
+pub async fn mirror_search_like(
+    app: tauri::AppHandle,
+    id: String,
+    query: String,
+) -> AppResult<Vec<Candidate>> {
+    crate::mirror::search_like(&app, &id, &query)
+        .await
+        .map_err(|e| AppError::new(ErrorCode::Network, e))
+}
+
+/// Picks the song for an unmatched like (`None`: skip it).
+#[tauri::command]
+#[specta::specta]
+pub async fn mirror_choose_like(
+    app: tauri::AppHandle,
+    id: String,
+    track: Option<sonora_common::Track>,
+) -> AppResult<()> {
+    crate::mirror::choose_like(&app, &id, track)
+        .await
+        .map_err(AppError::internal)
+}

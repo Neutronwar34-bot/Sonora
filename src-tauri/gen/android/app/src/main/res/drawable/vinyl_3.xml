@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Vinyl disc, frame 3 of the spin (widgets animate by flipping frames). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="120dp" android:height="120dp"
+    android:viewportWidth="120" android:viewportHeight="120">
+    <path android:fillColor="#111111"
+        android:pathData="M60,2 A58,58 0 1,1 59.9,2 Z" />
+    <path android:strokeColor="#262626" android:strokeWidth="1"
+        android:pathData="M60,10 A50,50 0 1,1 59.9,10 Z M60,18 A42,42 0 1,1 59.9,18 Z M60,26 A34,34 0 1,1 59.9,26 Z" />
+    <group android:rotation="135" android:pivotX="60" android:pivotY="60">
+        <path android:strokeColor="#55FFFFFF" android:strokeWidth="3" android:strokeLineCap="round"
+            android:pathData="M60,8 A52,52 0 0,1 100,26" />
+        <path android:strokeColor="#22FFFFFF" android:strokeWidth="2" android:strokeLineCap="round"
+            android:pathData="M60,112 A52,52 0 0,1 20,94" />
+    </group>
+    <path android:fillColor="#7D95FF"
+        android:pathData="M60,36 A24,24 0 1,1 59.9,36 Z" />
+</vector>

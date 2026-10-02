@@ -10,8 +10,9 @@ Se hace una sola vez, en tu proyecto de Supabase → **SQL Editor** → «New qu
 | 4 | `04_tiempo_real.sql` | No (activa avisos en tiempo real) | No debería preguntar. Si lo hace, «Run». |
 | 5 | `05_arreglo_politicas.sql` | No (corrige dos reglas) | «Run». Solo si ya habías ejecutado el 3 antes del 29-09-2026 (el 3 actual ya lo incluye). |
 | 6 | `06_conectar.sql` | Sí (`devices`, `device_commands`) | **«Run and enable RLS»** (el script ya activa RLS y crea sus reglas). Hace falta para «Conectar»: ver y controlar desde el celular lo que suena en el PC y al revés. |
+| 7 | `07_origenes.sql` | No (añade una columna) | «Run». Para que el celular separe las playlists por origen (Spotify, YouTube Music, Sonora). Sin él todo sigue funcionando, solo sin esa separación en las playlists. |
 
-**Estado (2026-09-30):** el usuario ya ejecutó 1–4. Le faltan el **5** (si no lo hizo tras el error de RLS del 29-09; repetirlo no hace daño) y el **6**.
+**Estado (2026-10-02):** el usuario ya ejecutó 1–4 y, por lo visto en Conectar, el 6. Por si acaso: repetir el **5** no hace daño; falta el **7**.
 
 - **Nunca** elijas «Run without RLS»: dejaría las tablas abiertas a cualquiera que tenga la clave pública.
 - Todos los scripts se pueden volver a ejecutar sin romper nada (usan `if not exists` y `drop policy if exists`).
