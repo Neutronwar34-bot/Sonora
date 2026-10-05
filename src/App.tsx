@@ -3,6 +3,7 @@ import { type Component, createEffect, createSignal, lazy, on, onMount, Show } f
 import { Dynamic } from "solid-js/web";
 import CommandPalette from "./components/CommandPalette";
 import EqualizerPanel from "./components/EqualizerPanel";
+import IntroVideo from "./components/IntroVideo";
 import LegalNotice from "./components/LegalNotice";
 import LyricsPanel from "./components/LyricsPanel";
 import MainNav from "./components/MainNav";
@@ -175,10 +176,14 @@ function App() {
     ),
   );
 
+  const [introDone, setIntroDone] = createSignal(false);
   return (
     <>
       <Router root={Layout}>{routes}</Router>
-      <Splash />
+      {/* Mamut's intro first, then Sonora's loading screen (the app loads behind both). */}
+      <Show when={introDone()} fallback={<IntroVideo onDone={() => setIntroDone(true)} />}>
+        <Splash />
+      </Show>
     </>
   );
 }

@@ -161,6 +161,31 @@ pub async fn mirror_run_now(app: tauri::AppHandle) -> AppResult<()> {
         .map_err(|e| AppError::new(ErrorCode::Network, e))
 }
 
+/// Starts importing every liked Spotify song (progress by events).
+#[tauri::command]
+#[specta::specta]
+pub async fn mirror_import_likes(app: tauri::AppHandle) -> AppResult<()> {
+    tauri::async_runtime::spawn(async move {
+        if let Err(e) = crate::mirror::import_likes(&app).await {
+            tracing::warn!("likes import failed: {e}");
+        }
+    });
+    Ok(())
+}
+
+/// Starts giving back to Spotify the liked songs a sync bug removed there
+/// (progress by the likes import events). Only adds.
+#[tauri::command]
+#[specta::specta]
+pub async fn mirror_restore_likes(app: tauri::AppHandle, probable: bool) -> AppResult<()> {
+    tauri::async_runtime::spawn(async move {
+        if let Err(e) = crate::mirror::restore_likes(&app, probable).await {
+            tracing::warn!("likes restore failed: {e}");
+        }
+    });
+    Ok(())
+}
+
 /// Liked Spotify songs with no equivalent found (manual review).
 #[tauri::command]
 #[specta::specta]

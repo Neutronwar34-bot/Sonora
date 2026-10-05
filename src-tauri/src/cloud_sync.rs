@@ -16,7 +16,7 @@ use sonora_common::{AlbumSummary, ArtistSummary, Track};
 use sonora_library::{
     Database, app_state, cloud_store, collection, likes, mirror_store, playlists, tracks,
 };
-use sonora_sync::mirror::{merge_list, merge_set, merge_text};
+use sonora_sync::mirror::{add_only, merge_text};
 use tauri::{AppHandle, Manager};
 use tauri_specta::Event;
 use tokio::sync::Notify;
@@ -110,9 +110,20 @@ struct Ctx {
     db: Arc<Database>,
     cloud: Arc<Cloud>,
     me: String,
+    /// Recovery run: both sides are united whatever the base says, so what
+    /// the 1000-row bug cut (2026-10-04) comes back from the other side.
+    unite: bool,
 }
 
+/// Set once the recovery run (both sides united) finished cleanly.
+const UNITED_KEY: &str = "repair.cloud_united";
+
 impl Ctx {
+    /// The base of a merge, or none in the recovery run.
+    fn base<'a>(&self, items: &'a [String]) -> &'a [String] {
+        if self.unite { &[] } else { items }
+    }
+
     fn state<T: for<'de> Deserialize<'de> + Default>(&self, kind: &str, key: &str) -> T {
         let (k, key) = (kind.to_owned(), key.to_owned());
         self.db
@@ -271,12 +282,43 @@ async fn apply_local(db: &Database, kind: &str, data: Value, on: bool) -> Res<()
     }
 }
 
+/// Every like the cloud has ever held for this account, with its origins,
+/// including the ones marked deleted (their rows keep the song): the
+/// source of the likes restore (2026-10-04).
+pub async fn every_cloud_like(app: &AppHandle) -> Res<Vec<(Track, Vec<String>)>> {
+    let cloud = crate::cloud_account::cloud(app).map_err(|e| e.message)?;
+    let me = cloud.user_id().ok_or("not signed in to the Sonora account")?;
+    let rows: Vec<ItemRow> = cloud
+        .select(
+            "library_items",
+            &format!(
+                "select=item_id,data,deleted&kind={}&user_id={}&order=item_id",
+                eq("like"),
+                eq(&me)
+            ),
+        )
+        .await
+        .map_err(err)?;
+    Ok(rows
+        .into_iter()
+        .filter_map(|r| {
+            let origins = origins_of(&r.data);
+            let t: Track = serde_json::from_value(r.data).ok()?;
+            Some((t, origins))
+        })
+        .collect())
+}
+
 async fn sync_set(ctx: &Ctx, kind: &str) -> Res<()> {
     let rows: Vec<ItemRow> = ctx
         .cloud
         .select(
             "library_items",
-            &format!("select=item_id,data,deleted&kind={}", eq(kind)),
+            &format!(
+                "select=item_id,data,deleted&kind={}&user_id={}&order=item_id",
+                eq(kind),
+                eq(&ctx.me)
+            ),
         )
         .await
         .map_err(err)?;
@@ -290,29 +332,30 @@ async fn sync_set(ctx: &Ctx, kind: &str) -> Res<()> {
     let base: SetState = ctx.state(&state_kind, "");
     let local_keys: Vec<String> = local.keys().cloned().collect();
     let remote_keys: Vec<String> = remote.keys().cloned().collect();
-    let m = merge_set(&base.items, &local_keys, &remote_keys);
+    // Add-only: an item missing on one side is never removed from the other
+    // (a cut read once unliked thousands of songs, 2026-10-04).
+    let m = add_only(ctx.base(&base.items), &local_keys, &remote_keys);
 
     let rows: Vec<Value> = m
-        .push_add
+        .push
         .iter()
-        .filter_map(|k| local.get(k).map(|d| (k, d, false)))
-        .chain(
-            m.push_remove
-                .iter()
-                .filter_map(|k| remote.get(k).map(|d| (k, d, true))),
-        )
-        .map(|(k, d, deleted)| {
-            json!({ "user_id": ctx.me, "kind": kind, "item_id": k, "data": d, "deleted": deleted })
+        .filter_map(|k| local.get(k).map(|d| (k, d)))
+        .map(|(k, d)| {
+            json!({ "user_id": ctx.me, "kind": kind, "item_id": k, "data": d, "deleted": false })
         })
         .collect();
-    if !rows.is_empty() {
+    for chunk in rows.chunks(500) {
         ctx.cloud
-            .upsert("library_items", &Value::Array(rows), "user_id,kind,item_id")
+            .upsert(
+                "library_items",
+                &Value::Array(chunk.to_vec()),
+                "user_id,kind,item_id",
+            )
             .await
             .map_err(err)?;
     }
     let mut pulled = false;
-    for k in &m.pull_add {
+    for k in &m.pull {
         if let Some(d) = remote.get(k) {
             apply_local(&ctx.db, kind, d.clone(), true).await?;
             pulled = true;
@@ -321,7 +364,7 @@ async fn sync_set(ctx: &Ctx, kind: &str) -> Res<()> {
     // Items on both sides: origins are united (each side adds what it lacks).
     let mut grown = Vec::new();
     for k in m
-        .merged
+        .base
         .iter()
         .filter(|k| local.contains_key(*k) && remote.contains_key(*k))
     {
@@ -351,12 +394,6 @@ async fn sync_set(ctx: &Ctx, kind: &str) -> Res<()> {
             .await
             .map_err(err)?;
     }
-    for k in &m.pull_remove {
-        if let Some(d) = local.get(k) {
-            apply_local(&ctx.db, kind, d.clone(), false).await?;
-            pulled = true;
-        }
-    }
     if pulled {
         ctx.changed(
             match kind {
@@ -367,17 +404,14 @@ async fn sync_set(ctx: &Ctx, kind: &str) -> Res<()> {
             None,
         );
     }
-    ctx.save_state(&state_kind, "", &SetState { items: m.merged })
+    ctx.save_state(&state_kind, "", &SetState { items: m.base })
         .await
 }
 
 // --------------------------------------------------------------- playlists
 
-async fn write_items(ctx: &Ctx, cloud_id: &str, tracks: &[Track]) -> Res<()> {
-    ctx.cloud
-        .delete("playlist_items", &format!("playlist_id={}", eq(cloud_id)))
-        .await
-        .map_err(err)?;
+/// Adds songs at the end of a cloud playlist (rows are only ever added).
+async fn append_items(ctx: &Ctx, cloud_id: &str, after: usize, tracks: &[Track]) -> Res<()> {
     for (chunk_no, chunk) in tracks.chunks(500).enumerate() {
         let rows: Vec<Value> = chunk
             .iter()
@@ -385,7 +419,7 @@ async fn write_items(ctx: &Ctx, cloud_id: &str, tracks: &[Track]) -> Res<()> {
             .map(|(i, t)| {
                 json!({
                     "playlist_id": cloud_id,
-                    "position": (chunk_no * 500 + i + 1) as f64,
+                    "position": (after + chunk_no * 500 + i + 1) as f64,
                     "track_id": t.video_id,
                     "track": t,
                     "added_by": ctx.me,
@@ -470,7 +504,7 @@ async fn sync_playlist(
         .select(
             "playlist_items",
             &format!(
-                "select=track_id,track&playlist_id={}&order=position",
+                "select=track_id,track&playlist_id={}&order=position,id",
                 eq(&remote.id)
             ),
         )
@@ -493,27 +527,23 @@ async fn sync_playlist(
     for t in local_tracks {
         by_id.entry(t.video_id.clone()).or_insert(t);
     }
-    let m = merge_list(&base.items, &local_keys, &remote_keys);
-    let final_keys = if writable {
-        m.merged.clone()
-    } else {
-        remote_keys.clone()
-    };
-    let ordered: Vec<Track> = final_keys
-        .iter()
-        .filter_map(|k| by_id.get(k).cloned())
-        .collect();
-    if writable && (!m.push_add.is_empty() || !m.push_remove.is_empty() || m.remote_reordered) {
-        write_items(ctx, &remote.id, &ordered).await?;
+    // Add-only: a song missing on one side is never removed from the other,
+    // and the order is not rewritten.
+    let m = add_only(ctx.base(&base.items), &local_keys, &remote_keys);
+    if writable && !m.push.is_empty() {
+        let new_there: Vec<Track> = m.push.iter().filter_map(|k| by_id.get(k).cloned()).collect();
+        append_items(ctx, &remote.id, remote_keys.len(), &new_there).await?;
     }
-    if final_keys != local_keys {
-        let (l, o) = (local_id.to_owned(), ordered.clone());
+    if !m.pull.is_empty() {
+        let new_here: Vec<Track> = m.pull.iter().filter_map(|k| by_id.get(k).cloned()).collect();
+        let l = local_id.to_owned();
         ctx.db
-            .write(move |c| playlists::set_items(c, &l, &o))
+            .write(move |c| playlists::add_items(c, &l, &new_here, None).map(|_| ()))
             .await
             .map_err(err)?;
         ctx.changed(LibraryScope::PlaylistItems, Some(local_id.to_owned()));
     }
+    let final_keys = m.base;
     // Name and description.
     let l = local_id.to_owned();
     let info = ctx
@@ -579,7 +609,7 @@ async fn sync_playlists(ctx: &Ctx) -> Res<()> {
         .cloud
         .select(
             "playlists",
-            "select=id,owner_id,name,description,deleted,origins",
+            "select=id,owner_id,name,description,deleted,origins&order=id",
         )
         .await
     {
@@ -590,24 +620,23 @@ async fn sync_playlists(ctx: &Ctx) -> Res<()> {
         Err(_) => {
             ORIGINS_COLUMN.store(false, Ordering::Relaxed);
             ctx.cloud
-                .select("playlists", "select=id,owner_id,name,description,deleted")
+                .select(
+                    "playlists",
+                    "select=id,owner_id,name,description,deleted&order=id",
+                )
                 .await
                 .map_err(err)?
         }
     };
-    // Deleted on another device: delete the copy here too (only unlinking
-    // it would upload it again as a new playlist).
-    let deleted_mine: HashSet<String> = rows
-        .iter()
-        .filter(|p| p.deleted && p.owner_id == ctx.me)
-        .map(|p| p.id.clone())
-        .collect();
     let remote: Vec<CloudPlaylist> = rows.into_iter().filter(|p| !p.deleted).collect();
     let editor_of: HashSet<String> = ctx
         .cloud
         .select::<Membership>(
             "playlist_members",
-            &format!("select=playlist_id,role&user_id={}", eq(&ctx.me)),
+            &format!(
+                "select=playlist_id,role&user_id={}&order=playlist_id",
+                eq(&ctx.me)
+            ),
         )
         .await
         .map_err(err)?
@@ -615,61 +644,11 @@ async fn sync_playlists(ctx: &Ctx) -> Res<()> {
         .filter(|m| m.role == "editor")
         .map(|m| m.playlist_id)
         .collect();
-    let remote_by_id: HashMap<String, &CloudPlaylist> =
-        remote.iter().map(|p| (p.id.clone(), p)).collect();
     let local = ctx.db.read(playlists::list).map_err(err)?;
-    let local_ids: HashSet<String> = local.iter().map(|p| p.id.clone()).collect();
     let links = ctx.db.read(cloud_store::links).map_err(err)?;
-    let states = ctx
-        .db
-        .read(|c| mirror_store::keys(c, "cloud_playlist"))
-        .map_err(err)?;
 
-    // Deleted here since the last sync: delete it in the cloud (owner only).
-    for key in &states {
-        if local_ids.contains(key) {
-            continue;
-        }
-        let st: ListState = ctx.state("cloud_playlist", key);
-        if remote_by_id
-            .get(&st.cloud_id)
-            .is_some_and(|p| p.owner_id == ctx.me)
-        {
-            ctx.cloud
-                .update(
-                    "playlists",
-                    &format!("id={}", eq(&st.cloud_id)),
-                    &json!({ "deleted": true }),
-                )
-                .await
-                .map_err(err)?;
-        }
-        let k = key.clone();
-        ctx.db
-            .write(move |c| mirror_store::remove(c, "cloud_playlist", &k))
-            .await
-            .map_err(err)?;
-    }
-    // Gone from the cloud: deleted on another device (delete it here), or
-    // no longer shared with this account (keep it, unlinked).
-    for link in &links {
-        if !remote_by_id.contains_key(&link.cloud_id) {
-            let id = link.local_id.clone();
-            let delete = link.owner.is_none() && deleted_mine.contains(&link.cloud_id);
-            ctx.db
-                .write(move |c| {
-                    if delete {
-                        playlists::delete(c, &id)?;
-                    } else {
-                        cloud_store::unlink(c, &id)?;
-                    }
-                    mirror_store::remove(c, "cloud_playlist", &id)
-                })
-                .await
-                .map_err(err)?;
-            ctx.changed(LibraryScope::Playlists, None);
-        }
-    }
+    // A playlist deleted here, or gone from the cloud, is left alone on the
+    // other side: Sonora never deletes playlists (2026-10-04).
     // Own cloud playlists (from another device) and ones shared with this
     // account as a member, linked to (or created as) local ones.
     let linked: HashMap<String, String> = links
@@ -805,11 +784,13 @@ pub async fn run_once(app: &AppHandle) -> Res<()> {
     }
     let result = async {
         let db = app.state::<AppState>().db().await.map_err(|e| e.message)?;
+        let united = db.read(|c| app_state::get(c, UNITED_KEY)).map_err(err)?;
         let ctx = Ctx {
             app: app.clone(),
             db,
             cloud,
             me,
+            unite: united.is_none(),
         };
         let mut errors = Vec::new();
         for kind in ["like", "album", "artist"] {
@@ -822,6 +803,12 @@ pub async fn run_once(app: &AppHandle) -> Res<()> {
         }
         if let Err(e) = upload_plays(&ctx).await {
             errors.push(format!("plays: {e}"));
+        }
+        if ctx.unite && errors.is_empty() {
+            ctx.db
+                .write(|c| app_state::set(c, UNITED_KEY, "1"))
+                .await
+                .map_err(err)?;
         }
         if errors.is_empty() {
             Ok(())
@@ -838,80 +825,6 @@ pub async fn run_once(app: &AppHandle) -> Res<()> {
 }
 
 /// Syncs every few minutes and shortly after library changes.
-/// Day of the 0.2.0/0.2.1 bug that duplicated playlists (2026-09-29, UTC).
-const DUPLICATES_FROM: i64 = 1_790_640_000;
-const DUPLICATES_TO: i64 = 1_790_726_400;
-const REPAIRED_KEY: &str = "repair.spotify_cloud_copies";
-
-/// Once: deletes the local copies that bug made of Spotify playlists. The
-/// next sync marks them deleted in the cloud, and the other devices
-/// (the phone) delete their copies too.
-async fn repair_spotify_copies(app: &AppHandle) -> Res<()> {
-    let db = app.state::<AppState>().db().await.map_err(|e| e.message)?;
-    if db
-        .read(|c| app_state::get(c, REPAIRED_KEY))
-        .map_err(err)?
-        .is_some()
-    {
-        return Ok(());
-    }
-    // Needs the account: the copies' cloud rows are deleted too, or the
-    // next sync would bring them back.
-    let Ok(cloud) = crate::cloud_account::cloud(app) else {
-        return Ok(());
-    };
-    let Some(me) = cloud.user_id() else {
-        return Ok(());
-    };
-    let copies: Vec<(String, String)> = db
-        .read(|c| {
-            let ids = cloud_store::spotify_cloud_copies(c, DUPLICATES_FROM, DUPLICATES_TO)?;
-            let links = cloud_store::links(c)?;
-            Ok(ids
-                .into_iter()
-                .filter_map(|id| {
-                    links
-                        .iter()
-                        .find(|l| l.local_id == id && l.owner.is_none())
-                        .map(|l| (id, l.cloud_id.clone()))
-                })
-                .collect())
-        })
-        .map_err(err)?;
-    for (_, cloud_id) in &copies {
-        cloud
-            .update(
-                "playlists",
-                &format!("id={}&owner_id={}", eq(cloud_id), eq(&me)),
-                &json!({ "deleted": true }),
-            )
-            .await
-            .map_err(err)?;
-    }
-    let n = copies.len();
-    db.write(move |c| {
-        for (id, _) in &copies {
-            playlists::delete(c, id)?;
-            mirror_store::remove(c, "cloud_playlist", id)?;
-        }
-        app_state::set(c, REPAIRED_KEY, &n.to_string())
-    })
-    .await
-    .map_err(err)?;
-    if n > 0 {
-        tracing::info!(
-            removed = n,
-            "duplicate playlists from the cloud bug removed"
-        );
-        let _ = LibraryChanged {
-            scope: LibraryScope::Playlists,
-            playlist_id: None,
-        }
-        .emit(app);
-    }
-    Ok(())
-}
-
 pub fn start(app: &AppHandle) {
     let kick = Arc::new(Notify::new());
     let k = kick.clone();
@@ -924,9 +837,6 @@ pub fn start(app: &AppHandle) {
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(Duration::from_secs(20)).await;
         loop {
-            if let Err(e) = repair_spotify_copies(&app).await {
-                tracing::warn!("duplicate playlists not repaired: {e}");
-            }
             let _ = run_once(&app).await;
             tokio::select! {
                 () = tokio::time::sleep(EVERY) => {}

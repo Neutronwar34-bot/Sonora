@@ -20,9 +20,9 @@ use sonora_common::{AlbumSummary, ArtistSummary, ShelfItem, Track, TrackKind};
 use sonora_library::origins::SPOTIFY;
 use sonora_library::playlists::{self, RemoteService};
 use sonora_library::sync_store::{self, StoredMatch};
-use sonora_library::{Database, collection, likes, mirror_store, tracks};
+use sonora_library::{Database, app_state, collection, likes, mirror_store, tracks};
 use sonora_sync::matcher::{self, Decision, Song};
-use sonora_sync::mirror::{merge_list, merge_set, merge_text};
+use sonora_sync::mirror::{add_only, merge_text};
 use sonora_sync::provider::{MusicProvider, RemotePlaylist, RemoteTrack};
 use sonora_sync::spotify::{RemoteItem, SpotifyProvider};
 use sonora_ytm::Ytm;
@@ -37,7 +37,8 @@ use crate::state::AppState;
 
 const PROVIDER: &str = "spotify";
 const LIBRARY: &str = "sonora";
-const EVERY: Duration = Duration::from_secs(5 * 60);
+/// Between full runs (each walks every playlist: it must rest in between).
+const EVERY: Duration = Duration::from_secs(10 * 60);
 /// Wait after a local change before mirroring it (groups quick edits).
 const DEBOUNCE: Duration = Duration::from_secs(20);
 /// New songs searched per run (each costs one or two searches).
@@ -53,8 +54,6 @@ const MAX_LIKES: usize = 20_000;
 const LIKES_BUDGET: usize = 6000;
 /// Failed searches in a row that pause matching for the rest of a run.
 const MAX_FAILURES: usize = 3;
-/// Largest cover Spotify accepts.
-const MAX_COVER: usize = 256 * 1024;
 
 type Res<T> = Result<T, String>;
 
@@ -114,7 +113,13 @@ struct Ctx {
     /// Distinct songs without an equivalent, and not searched yet.
     unmatched: std::sync::Mutex<HashSet<String>>,
     pending: std::sync::Mutex<HashSet<String>>,
+    /// Recovery run: both sides are united whatever the base says, so what
+    /// a sync bug removed on one side comes back from the other.
+    unite: bool,
 }
+
+/// Set once the recovery run (both sides united) finished cleanly.
+const UNITED_KEY: &str = "repair.mirror_united";
 
 /// What a Spotify track is in the library.
 enum Local {
@@ -130,6 +135,12 @@ fn err(e: impl std::fmt::Display) -> String {
 }
 
 impl Ctx {
+    /// The base of a merge, or none in the recovery run (then both sides
+    /// are united).
+    fn base<'a>(&self, items: &'a [String]) -> &'a [String] {
+        if self.unite { &[] } else { items }
+    }
+
     fn spend(&self) -> bool {
         self.budget
             .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |b| b.checked_sub(1))
@@ -430,24 +441,14 @@ async fn mirror_likes(ctx: &Ctx) -> Res<()> {
     }
     let now = sonora_common::cache::unix_now();
     base.pushed.retain(|_, at| now - *at < PUSH_GRACE_S);
-    let mut m = merge_set(&base.items, &local_keys, &remote_keys);
-    // Sent lately and not listed yet: send again instead of unliking here.
-    let (protected, removals): (Vec<String>, Vec<String>) = m
-        .pull_remove
-        .drain(..)
-        .partition(|k| base.pushed.contains_key(k));
-    m.pull_remove = removals;
-    m.push_add.extend(protected.iter().cloned());
-    for k in &protected {
-        if !m.merged.contains(k) {
-            m.merged.push(k.clone());
-        }
-    }
+    // Add-only: a like missing on one side never unlikes it on the other
+    // (it may just be a song not read or matched this time).
+    let m = add_only(ctx.base(&base.items), &local_keys, &remote_keys);
 
     // Spotify ids of what goes there (searched once when unknown).
     let mut add_ids = Vec::new();
-    let mut unsent = Vec::new();
-    for v in &m.push_add {
+    let mut unsent: HashSet<String> = HashSet::new();
+    for v in &m.push {
         let sid = match spotify_of.get(v) {
             Some(s) => Some(s.clone()),
             None => match by_key.get(v) {
@@ -460,42 +461,31 @@ async fn mirror_likes(ctx: &Ctx) -> Res<()> {
                 add_ids.push(s);
                 base.pushed.insert(v.clone(), now);
             }
-            // No equivalent there (yet): keep it out of the base, so the next
-            // run tries again instead of reading it as removed on Spotify.
-            None => unsent.push(v.clone()),
+            // No equivalent there (yet): kept out of the base, so the next
+            // run tries again.
+            None => {
+                unsent.insert(v.clone());
+            }
         }
     }
-    let remove_ids: Vec<String> = m
-        .push_remove
-        .iter()
-        .filter_map(|v| spotify_of.get(v).cloned())
-        .collect();
     let uris = |ids: &[String]| -> Vec<String> {
         ids.iter().map(|id| format!("spotify:track:{id}")).collect()
     };
     if !add_ids.is_empty() {
         ctx.sp.set_saved(&uris(&add_ids), true).await.map_err(err)?;
     }
-    if !remove_ids.is_empty() {
-        ctx.sp
-            .set_saved(&uris(&remove_ids), false)
-            .await
-            .map_err(err)?;
-    }
-    ctx.count(&ctx.pushed, add_ids.len() + remove_ids.len());
-    let changes: Vec<(Track, bool)> = m
-        .pull_add
+    ctx.count(&ctx.pushed, add_ids.len());
+    let new_here: Vec<Track> = m
+        .pull
         .iter()
-        .map(|k| (k, true))
-        .chain(m.pull_remove.iter().map(|k| (k, false)))
-        .filter_map(|(k, liked)| by_key.get(k).map(|t| (t.clone(), liked)))
+        .filter_map(|k| by_key.get(k).cloned())
         .collect();
-    if !changes.is_empty() {
-        ctx.count(&ctx.pulled, changes.len());
+    if !new_here.is_empty() {
+        ctx.count(&ctx.pulled, new_here.len());
         ctx.db
             .write(move |c| {
-                for (t, liked) in &changes {
-                    likes::set_liked_on(c, t, SPOTIFY, *liked)?;
+                for t in &new_here {
+                    likes::set_liked_on(c, t, SPOTIFY, true)?;
                 }
                 Ok(())
             })
@@ -504,7 +494,7 @@ async fn mirror_likes(ctx: &Ctx) -> Res<()> {
         changed(&ctx.app, LibraryScope::Likes, None);
     }
     let items: Vec<String> = m
-        .merged
+        .base
         .into_iter()
         .filter(|k| !unsent.contains(k))
         .collect();
@@ -548,6 +538,490 @@ async fn store_unmatched(ctx: &Ctx, list: &[RemoteTrack]) -> Res<()> {
         })
         .await
         .map_err(err)
+}
+
+/// Progress of the likes import shown in its window (T5.40).
+#[derive(Debug, Clone, Default, Serialize, Type, tauri_specta::Event)]
+pub struct LikesImportProgress {
+    /// `reading`, `matching`, `done` or `error`.
+    pub phase: String,
+    pub total: u32,
+    pub done: u32,
+    pub found: u32,
+    pub missing: u32,
+    /// The song just processed ("Title — Artist").
+    pub current: Option<String>,
+    /// Songs without an equivalent since the last event.
+    pub failed: Vec<String>,
+    pub error: Option<String>,
+    /// Restore only: songs given back to Spotify so far (the rest of
+    /// `found` was still there).
+    pub restored: u32,
+}
+
+static IMPORTING: AtomicBool = AtomicBool::new(false);
+
+/// Imports every liked Spotify song, one by one until none is left (no
+/// search budget), saving each match at once and reporting every song.
+pub async fn import_likes(app: &AppHandle) -> Res<()> {
+    if IMPORTING.swap(true, Ordering::SeqCst) {
+        return Ok(());
+    }
+    let result = import_likes_inner(app).await;
+    IMPORTING.store(false, Ordering::SeqCst);
+    RUNNING.store(false, Ordering::SeqCst);
+    if let Err(e) = &result {
+        let _ = LikesImportProgress {
+            phase: "error".into(),
+            error: Some(e.clone()),
+            ..Default::default()
+        }
+        .emit(app);
+    }
+    result
+}
+
+/// A mirror context with no search budget, for the import and the restore
+/// (the regular mirror steps aside while they run).
+async fn unbounded_ctx(app: &AppHandle) -> Res<Ctx> {
+    while RUNNING.swap(true, Ordering::SeqCst) {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+    }
+    let db = app.state::<AppState>().db().await.map_err(|e| e.message)?;
+    let ytm = app
+        .state::<AppState>()
+        .ytm
+        .clone()
+        .ok_or("catalog client unavailable")?;
+    Ok(Ctx {
+        app: app.clone(),
+        db,
+        sp: crate::spotify_account::provider(app)?,
+        ytm,
+        budget: AtomicUsize::new(usize::MAX),
+        throttled: AtomicBool::new(false),
+        failures: AtomicUsize::new(0),
+        pushed: AtomicUsize::new(0),
+        pulled: AtomicUsize::new(0),
+        unmatched: std::sync::Mutex::default(),
+        pending: std::sync::Mutex::default(),
+        unite: false,
+    })
+}
+
+async fn import_likes_inner(app: &AppHandle) -> Res<()> {
+    let ctx = unbounded_ctx(app).await?;
+    let mut p = LikesImportProgress {
+        phase: "reading".into(),
+        ..Default::default()
+    };
+    let _ = p.clone().emit(app);
+    let remote = ctx.sp.saved_tracks(MAX_LIKES).await.map_err(err)?;
+    p.phase = "matching".into();
+    p.total = remote.len() as u32;
+    let _ = p.clone().emit(app);
+
+    let label = |r: &RemoteTrack| match r.artists.first() {
+        Some(a) => format!("{} — {a}", r.title),
+        None => r.title.clone(),
+    };
+    let mut found: Vec<Track> = Vec::new();
+    let mut missing: Vec<RemoteTrack> = Vec::new();
+    let mut batch: Vec<Track> = Vec::new();
+    // A few songs at a time; each one is reported as soon as it is decided.
+    for chunk in remote.chunks(MATCH_CONCURRENCY) {
+        let decided =
+            futures_util::future::join_all(chunk.iter().map(|r| match_until_decided(&ctx, r)))
+                .await;
+        for (r, local) in chunk.iter().zip(decided) {
+            p.done += 1;
+            p.current = Some(label(r));
+            p.failed.clear();
+            match local {
+                Local::Found(t) => {
+                    p.found += 1;
+                    found.push(t.clone());
+                    batch.push(t);
+                }
+                _ => {
+                    p.missing += 1;
+                    p.failed.push(label(r));
+                    missing.push(r.clone());
+                }
+            }
+            let _ = p.clone().emit(app);
+        }
+        // Matches are saved as they come (they show up in Liked at once).
+        if batch.len() >= 25 {
+            save_found_likes(&ctx, std::mem::take(&mut batch)).await?;
+        }
+    }
+    save_found_likes(&ctx, batch).await?;
+    store_unmatched(&ctx, &missing).await?;
+    // The mirror's base now knows them: they are not "new" to push back.
+    let mut base: LikesState = ctx.read_state("likes_v2", "");
+    let mut items: HashSet<String> = base.items.drain(..).collect();
+    items.extend(found.iter().map(|t| t.video_id.clone()));
+    let mut items: Vec<String> = items.into_iter().collect();
+    items.sort();
+    ctx.write_state(
+        "likes_v2",
+        "",
+        &LikesState {
+            items,
+            pushed: base.pushed,
+        },
+    )
+    .await?;
+    p.phase = "done".into();
+    p.current = None;
+    p.failed.clear();
+    let _ = p.emit(app);
+    Ok(())
+}
+
+/// Gives back to Spotify the liked songs a sync bug removed there
+/// (2026-10-04): every like the Sonora account ever held (the cloud keeps
+/// the rows it marked deleted), the likes here, the liked Spotify songs with
+/// no equivalent, and, with `probable`, the Spotify songs matched before
+/// that are in no playlist (most of them were likes). Only adds: songs
+/// Spotify still has are not sent again (that would move them to the top).
+/// The likes come back in Sonora too.
+pub async fn restore_likes(app: &AppHandle, probable: bool) -> Res<()> {
+    if IMPORTING.swap(true, Ordering::SeqCst) {
+        return Ok(());
+    }
+    let result = restore_likes_inner(app, probable).await;
+    IMPORTING.store(false, Ordering::SeqCst);
+    RUNNING.store(false, Ordering::SeqCst);
+    if let Err(e) = &result {
+        let _ = LikesImportProgress {
+            phase: "error".into(),
+            error: Some(e.clone()),
+            ..Default::default()
+        }
+        .emit(app);
+    }
+    result
+}
+
+/// One song to give back: a library song (searched on Spotify when its
+/// equivalent is unknown) or a Spotify id already known.
+enum ToRestore {
+    Song(Track),
+    Spotify { id: String, label: String },
+}
+
+async fn restore_likes_inner(app: &AppHandle, probable: bool) -> Res<()> {
+    let ctx = unbounded_ctx(app).await?;
+    let mut p = LikesImportProgress {
+        phase: "reading".into(),
+        ..Default::default()
+    };
+    let _ = p.clone().emit(app);
+    let saved: HashSet<String> = ctx
+        .sp
+        .saved_tracks(MAX_LIKES)
+        .await
+        .map_err(err)?
+        .into_iter()
+        .map(|r| r.id)
+        .collect();
+
+    // Every like the account ever held, back in Sonora first.
+    let cloud = match crate::cloud_sync::every_cloud_like(app).await {
+        Ok(list) => list,
+        Err(e) => {
+            tracing::warn!("cloud likes not read for the restore: {e}");
+            Vec::new()
+        }
+    };
+    let mut todo: Vec<ToRestore> = Vec::new();
+    let mut seen: HashSet<String> = HashSet::new();
+    let liked_here: HashSet<String> = ctx
+        .db
+        .read(likes::liked_ids)
+        .map_err(err)?
+        .into_iter()
+        .collect();
+    let back: Vec<(Track, Vec<String>)> = cloud
+        .iter()
+        .filter(|(t, _)| !liked_here.contains(&t.video_id))
+        .cloned()
+        .collect();
+    if !back.is_empty() {
+        ctx.db
+            .write(move |c| {
+                for (t, origins) in &back {
+                    if origins.is_empty() {
+                        likes::set_liked(c, t, true)?;
+                    }
+                    for o in origins {
+                        likes::set_liked_on(c, t, o, true)?;
+                    }
+                }
+                Ok(())
+            })
+            .await
+            .map_err(err)?;
+        changed(&ctx.app, LibraryScope::Likes, None);
+    }
+    for (t, _) in cloud {
+        if seen.insert(t.video_id.clone()) {
+            todo.push(ToRestore::Song(t));
+        }
+    }
+    // The likes here and the mirror's last known likes.
+    let base: LikesState = ctx.read_state("likes_v2", "");
+    let ids: Vec<String> = liked_here
+        .into_iter()
+        .chain(base.items)
+        .filter(|v| !seen.contains(v))
+        .collect();
+    let here: Vec<Track> = ctx
+        .db
+        .read(move |c| {
+            let mut out = Vec::new();
+            for id in &ids {
+                if let Some(t) = tracks::get(c, id)? {
+                    out.push(t);
+                }
+            }
+            Ok(out)
+        })
+        .map_err(err)?;
+    for t in here {
+        if seen.insert(t.video_id.clone()) {
+            todo.push(ToRestore::Song(t));
+        }
+    }
+    // Liked Spotify songs with no equivalent here (their ids are known).
+    let unmatched: Vec<RemoteTrack> = ctx
+        .db
+        .read(|c| {
+            let mut out = Vec::new();
+            for k in mirror_store::keys(c, UNMATCHED_LIKES)? {
+                if let Some(json) = mirror_store::get(c, UNMATCHED_LIKES, &k)?
+                    && let Ok(r) = serde_json::from_str::<RemoteTrack>(&json)
+                {
+                    out.push(r);
+                }
+            }
+            Ok(out)
+        })
+        .map_err(err)?;
+    let mut sids: HashSet<String> = HashSet::new();
+    for r in unmatched {
+        if sids.insert(r.id.clone()) {
+            let label = match r.artists.first() {
+                Some(a) => format!("{} — {a}", r.title),
+                None => r.title.clone(),
+            };
+            todo.push(ToRestore::Spotify { id: r.id, label });
+        }
+    }
+    if probable {
+        for (id, label) in probable_lost_likes(&ctx).await? {
+            if sids.insert(id.clone()) {
+                todo.push(ToRestore::Spotify { id, label });
+            }
+        }
+    }
+
+    p.phase = "matching".into();
+    p.total = todo.len() as u32;
+    let _ = p.clone().emit(app);
+    let mut queued: HashSet<String> = HashSet::new();
+    let mut batch: Vec<String> = Vec::new();
+    for chunk in todo.chunks(MATCH_CONCURRENCY) {
+        let decided = futures_util::future::join_all(chunk.iter().map(|item| async {
+            match item {
+                ToRestore::Song(t) => (remote_until_decided(&ctx, t).await, song_label(t)),
+                ToRestore::Spotify { id, label } => (Some(id.clone()), label.clone()),
+            }
+        }))
+        .await;
+        for (sid, label) in decided {
+            p.done += 1;
+            p.current = Some(label.clone());
+            p.failed.clear();
+            match sid {
+                Some(sid) => {
+                    p.found += 1;
+                    if !saved.contains(&sid) && queued.insert(sid.clone()) {
+                        batch.push(sid);
+                    }
+                }
+                None => {
+                    p.missing += 1;
+                    p.failed.push(label);
+                }
+            }
+            let _ = p.clone().emit(app);
+        }
+        if batch.len() >= 40 {
+            save_on_spotify(&ctx, &mut batch, &mut p).await?;
+        }
+    }
+    save_on_spotify(&ctx, &mut batch, &mut p).await?;
+    p.phase = "done".into();
+    p.current = None;
+    p.failed.clear();
+    let _ = p.emit(app);
+    tracing::info!(
+        restored = p.restored,
+        found = p.found,
+        missing = p.missing,
+        "likes restored on Spotify"
+    );
+    Ok(())
+}
+
+fn song_label(t: &Track) -> String {
+    let artists = t.artist_names();
+    if artists.is_empty() {
+        t.title.clone()
+    } else {
+        format!("{} — {artists}", t.title)
+    }
+}
+
+async fn save_on_spotify(
+    ctx: &Ctx,
+    batch: &mut Vec<String>,
+    p: &mut LikesImportProgress,
+) -> Res<()> {
+    if batch.is_empty() {
+        return Ok(());
+    }
+    let uris: Vec<String> = batch.iter().map(|id| format!("spotify:track:{id}")).collect();
+    ctx.sp.set_saved(&uris, true).await.map_err(err)?;
+    p.restored += batch.len() as u32;
+    batch.clear();
+    Ok(())
+}
+
+/// The Spotify song of a library song, searching until there is an answer
+/// (rate limits wait and try again). `None`: no equivalent on Spotify.
+async fn remote_until_decided(ctx: &Ctx, t: &Track) -> Option<String> {
+    if t.kind == TrackKind::Local {
+        return None;
+    }
+    let vid = t.video_id.clone();
+    if let Some(known) = ctx
+        .db
+        .read(move |c| mirror_store::remote_for(c, PROVIDER, &vid))
+        .ok()
+        .flatten()
+    {
+        return Some(known);
+    }
+    let song = Song::from(t);
+    let query = matcher::query_for(&song, None);
+    let mut tries = 0;
+    let found = loop {
+        match ctx.sp.search_tracks(&query, 8).await {
+            Ok(found) => break found,
+            Err(e) => {
+                tries += 1;
+                if tries > 5 {
+                    tracing::debug!(video_id = t.video_id, "not searched on Spotify: {e}");
+                    return None;
+                }
+                let wait = match e {
+                    sonora_sync::provider::ProviderError::RateLimited(s) => s.max(5),
+                    _ => 20,
+                };
+                tokio::time::sleep(Duration::from_secs(wait)).await;
+            }
+        }
+    };
+    let songs: Vec<Song> = found.iter().map(Song::from).collect();
+    let Decision::Auto(best) = matcher::decide(&matcher::rank(&song, &songs)) else {
+        return None;
+    };
+    let id = found.get(best.index)?.id.clone();
+    ctx.remember(LIBRARY, &t.video_id, PROVIDER, &id).await;
+    Some(id)
+}
+
+/// Spotify songs matched by an earlier sync that are in no playlist (here
+/// or in the playlists' last known state on Spotify) and came from no
+/// import: what is left are mostly the liked songs that were removed.
+async fn probable_lost_likes(ctx: &Ctx) -> Res<Vec<(String, String)>> {
+    let in_playlists: HashSet<String> = ctx
+        .db
+        .read(|c| {
+            let mut out = HashSet::new();
+            for k in mirror_store::keys(c, "playlist")? {
+                if let Some(json) = mirror_store::get(c, "playlist", &k)?
+                    && let Ok(st) = serde_json::from_str::<PlaylistState>(&json)
+                {
+                    out.extend(st.items);
+                }
+            }
+            Ok(out)
+        })
+        .map_err(err)?;
+    let rows: Vec<(String, String, String)> = ctx
+        .db
+        .read(|c| {
+            let mut stmt = c.prepare(
+                "SELECT m.source_id, t.title, t.artist_names FROM sync_matches m
+                   JOIN tracks t ON t.id = m.target_id
+                  WHERE m.source_provider = 'spotify' AND m.target_provider = 'sonora'
+                    AND NOT EXISTS (SELECT 1 FROM playlist_items i WHERE i.track_id = m.target_id)
+                    AND NOT EXISTS (SELECT 1 FROM sync_job_items j
+                                     WHERE json_extract(j.source, '$.id') = m.source_id)",
+            )?;
+            let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+            Ok(rows.collect::<Result<Vec<_>, _>>()?)
+        })
+        .map_err(err)?;
+    Ok(rows
+        .into_iter()
+        .filter(|(id, _, _)| !in_playlists.contains(id))
+        .map(|(id, title, artists)| {
+            let label = if artists.is_empty() {
+                title
+            } else {
+                format!("{title} — {artists}")
+            };
+            (id, label)
+        })
+        .collect())
+}
+
+/// Searches one song until it has an answer: throttled searches wait and
+/// try again, so every song ends as found or without an equivalent.
+async fn match_until_decided(ctx: &Ctx, r: &RemoteTrack) -> Local {
+    loop {
+        match ctx.to_local(r).await {
+            Local::Pending => {
+                tokio::time::sleep(Duration::from_secs(20)).await;
+                ctx.throttled.store(false, Ordering::Relaxed);
+                ctx.failures.store(0, Ordering::Relaxed);
+            }
+            other => return other,
+        }
+    }
+}
+
+async fn save_found_likes(ctx: &Ctx, tracks: Vec<Track>) -> Res<()> {
+    if tracks.is_empty() {
+        return Ok(());
+    }
+    ctx.db
+        .write(move |c| {
+            for t in &tracks {
+                likes::set_liked_on(c, t, SPOTIFY, true)?;
+            }
+            Ok(())
+        })
+        .await
+        .map_err(err)?;
+    changed(&ctx.app, LibraryScope::Likes, None);
+    Ok(())
 }
 
 /// A liked Spotify song with no equivalent found here (manual review).
@@ -658,19 +1132,6 @@ fn cover_hash(path: &str) -> Option<String> {
     )
 }
 
-/// The custom cover as a JPEG small enough for Spotify.
-fn cover_jpeg(path: &str) -> Option<Vec<u8>> {
-    let img = image::open(path).ok()?.thumbnail(640, 640).to_rgb8();
-    for quality in [85u8, 70, 55, 40] {
-        let mut out = Vec::new();
-        let enc = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, quality);
-        if img.write_with_encoder(enc).is_ok() && out.len() <= MAX_COVER {
-            return Some(out);
-        }
-    }
-    None
-}
-
 async fn mirror_playlist(
     ctx: &Ctx,
     local_id: &str,
@@ -697,8 +1158,6 @@ async fn mirror_playlist(
             other => ctx.note(r, &other),
         }
     }
-    // Songs the library can't hold yet must never be dropped from Spotify.
-    let remote_complete = remote_keys.len() == remote_tracks.len();
     // Local side: songs without an equivalent stay here, at the end.
     let l = local_id.to_owned();
     let local_tracks = ctx
@@ -706,62 +1165,31 @@ async fn mirror_playlist(
         .read(move |c| playlists::all_tracks(c, &l))
         .map_err(err)?;
     let mut local_keys = Vec::new();
-    let mut local_only = Vec::new();
     for t in local_tracks {
-        match ctx.to_remote(&t).await {
-            Some(sid) => {
-                local_keys.push(sid.clone());
-                by_key.entry(sid).or_insert(t);
-            }
-            None => local_only.push(t),
+        if let Some(sid) = ctx.to_remote(&t).await {
+            local_keys.push(sid.clone());
+            by_key.entry(sid).or_insert(t);
         }
     }
-    let m = merge_list(&base.items, &local_keys, &remote_keys);
-    if writable {
-        if m.remote_reordered && !remote_complete {
-            tracing::info!(
-                playlist = remote.title,
-                "order not sent: some of its songs have no equivalent here yet"
-            );
-        }
-        if m.remote_reordered && remote_complete {
-            ctx.sp
-                .replace_tracks(&remote.id, &m.merged)
-                .await
-                .map_err(err)?;
-            ctx.count(&ctx.pushed, 1);
-        } else {
-            if !m.push_remove.is_empty() {
-                ctx.sp
-                    .remove_tracks(&remote.id, &m.push_remove)
-                    .await
-                    .map_err(err)?;
-            }
-            if !m.push_add.is_empty() {
-                ctx.sp
-                    .add_tracks(&remote.id, &m.push_add)
-                    .await
-                    .map_err(err)?;
-            }
-            ctx.count(&ctx.pushed, m.push_add.len() + m.push_remove.len());
-        }
+    // Add-only: a song missing on one side is never removed from the other
+    // (it may just have no equivalent yet), and the order is never sent.
+    let m = add_only(ctx.base(&base.items), &local_keys, &remote_keys);
+    if writable && !m.push.is_empty() {
+        ctx.sp
+            .add_tracks(&remote.id, &m.push)
+            .await
+            .map_err(err)?;
+        ctx.count(&ctx.pushed, m.push.len());
     }
-    // What the remote really has if it can't be written: its own list.
-    let final_keys = if writable {
-        m.merged.clone()
-    } else {
-        remote_keys.clone()
-    };
-    let local_now: Vec<String> = local_keys.clone();
-    if final_keys != local_now {
-        let mut ordered: Vec<Track> = final_keys
-            .iter()
-            .filter_map(|k| by_key.get(k).cloned())
-            .collect();
-        ordered.extend(local_only);
+    let new_here: Vec<Track> = m
+        .pull
+        .iter()
+        .filter_map(|k| by_key.get(k).cloned())
+        .collect();
+    if !new_here.is_empty() {
         let l = local_id.to_owned();
         ctx.db
-            .write(move |c| playlists::set_items(c, &l, &ordered))
+            .write(move |c| playlists::add_items(c, &l, &new_here, None).map(|_| ()))
             .await
             .map_err(err)?;
         ctx.count(&ctx.pulled, 1);
@@ -771,6 +1199,7 @@ async fn mirror_playlist(
             Some(local_id.to_owned()),
         );
     }
+    let final_keys = m.base;
 
     // Name, description and cover.
     let l = local_id.to_owned();
@@ -818,7 +1247,7 @@ async fn mirror_playlist(
             .as_ref()
             .map(|d| d.join(name).to_string_lossy().into_owned())
     };
-    let mut local_cover = info.cover_path.as_deref().and_then(full);
+    let local_cover = info.cover_path.as_deref().and_then(full);
     // A custom cover set on Spotify comes here, unless the local one changed
     // since the last run (then the local one wins and goes there below).
     let local_untouched = local_cover.as_deref().map(cover_hash).unwrap_or(None) == base.cover
@@ -838,8 +1267,7 @@ async fn mirror_playlist(
                 if let Some(old) = &info.cover_path {
                     let _ = std::fs::remove_file(dir.join(old));
                 }
-                local_cover = full(&name);
-                cover = local_cover.as_deref().and_then(cover_hash);
+                cover = full(&name).as_deref().and_then(cover_hash);
                 remote_cover = Some(url.to_owned());
                 ctx.count(&ctx.pulled, 1);
                 changed(&ctx.app, LibraryScope::Playlists, Some(local_id.to_owned()));
@@ -847,25 +1275,7 @@ async fn mirror_playlist(
             Err(e) => tracing::debug!("cover not brought from Spotify: {e}"),
         }
     }
-    if writable && let Some(path) = &local_cover {
-        let hash = cover_hash(path);
-        if hash.is_some() && hash != base.cover {
-            let p = path.clone();
-            let jpeg = tauri::async_runtime::spawn_blocking(move || cover_jpeg(&p))
-                .await
-                .ok()
-                .flatten();
-            if let Some(jpeg) = jpeg {
-                match ctx.sp.set_playlist_cover(&remote.id, &jpeg).await {
-                    Ok(()) => {
-                        cover = hash;
-                        ctx.count(&ctx.pushed, 1);
-                    }
-                    Err(e) => tracing::debug!("cover not sent: {e}"),
-                }
-            }
-        }
-    }
+    // Covers are never sent to Spotify: re-encoded, they looked pixelated.
     ctx.write_state(
         "playlist",
         local_id,
@@ -912,57 +1322,18 @@ async fn fetch_cover(url: &str, dir: &std::path::Path) -> Res<String> {
 
 async fn mirror_playlists(ctx: &Ctx, me: Option<&str>) -> Res<()> {
     let remote = ctx.sp.list_playlists().await.map_err(err)?;
-    let remote_ids: HashSet<String> = remote.iter().map(|p| p.id.clone()).collect();
     let owned = |p: &RemotePlaylist| match (me, p.owner.as_deref()) {
         (Some(me), Some(owner)) => me == owner,
         _ => true,
     };
     let local = ctx.db.read(playlists::list).map_err(err)?;
-    let local_ids: HashSet<String> = local.iter().map(|p| p.id.clone()).collect();
     let states = ctx
         .db
         .read(|c| mirror_store::keys(c, "playlist"))
         .map_err(err)?;
 
-    // Deleted here since the last sync: delete (unfollow) there too.
-    for key in &states {
-        if local_ids.contains(key) {
-            continue;
-        }
-        let state: PlaylistState = ctx.read_state("playlist", key);
-        if remote_ids.contains(&state.remote_id) {
-            if let Err(e) = ctx.sp.delete_playlist(&state.remote_id).await {
-                tracing::debug!("remote playlist not deleted: {e}");
-                continue;
-            }
-            ctx.count(&ctx.pushed, 1);
-        }
-        let k = key.clone();
-        ctx.db
-            .write(move |c| mirror_store::remove(c, "playlist", &k))
-            .await
-            .map_err(err)?;
-    }
-    // Gone from the base (deleted on the phone): keep the local copy, unlinked.
-    for p in &local {
-        let Some(state) = states
-            .contains(&p.id)
-            .then(|| ctx.read_state::<PlaylistState>("playlist", &p.id))
-        else {
-            continue;
-        };
-        if !state.remote_id.is_empty() && !remote_ids.contains(&state.remote_id) {
-            let id = p.id.clone();
-            ctx.db
-                .write(move |c| {
-                    playlists::clear_remote_id(c, &id, RemoteService::Spotify)?;
-                    mirror_store::remove(c, "playlist", &id)
-                })
-                .await
-                .map_err(err)?;
-            changed(&ctx.app, LibraryScope::Playlists, None);
-        }
-    }
+    // A playlist deleted here, or gone from Spotify, is left alone on the
+    // other side: Sonora never deletes (or unlinks) playlists.
     // Every playlist of the base, linked to (or created as) a local one.
     for rp in &remote {
         let (rid, title, desc) = (rp.id.clone(), rp.title.clone(), rp.description.clone());
@@ -1133,40 +1504,30 @@ async fn mirror_albums(ctx: &Ctx) -> Res<()> {
         }
     }
     let base: SetState = ctx.read_state("albums", "");
-    let m = merge_set(&base.items, &local_keys, &remote_keys);
+    // Add-only, like the likes.
+    let m = add_only(ctx.base(&base.items), &local_keys, &remote_keys);
     let uris = |ids: &[String]| -> Vec<String> {
         ids.iter().map(|i| format!("spotify:album:{i}")).collect()
     };
-    if !m.push_add.is_empty() {
+    if !m.push.is_empty() {
         ctx.sp
-            .set_saved(&uris(&m.push_add), true)
+            .set_saved(&uris(&m.push), true)
             .await
             .map_err(err)?;
     }
-    if !m.push_remove.is_empty() {
-        ctx.sp
-            .set_saved(&uris(&m.push_remove), false)
-            .await
-            .map_err(err)?;
-    }
-    ctx.count(&ctx.pushed, m.push_add.len() + m.push_remove.len());
-    let mut writes: Vec<(AlbumSummary, bool)> = Vec::new();
-    for k in &m.pull_add {
+    ctx.count(&ctx.pushed, m.push.len());
+    let mut writes: Vec<AlbumSummary> = Vec::new();
+    for k in &m.pull {
         if let Some(ShelfItem::Album(a)) = from_remote.get(k) {
-            writes.push((a.clone(), true));
-        }
-    }
-    for k in &m.pull_remove {
-        if let Some(a) = from_local.get(k) {
-            writes.push((a.clone(), false));
+            writes.push(a.clone());
         }
     }
     if !writes.is_empty() {
         ctx.count(&ctx.pulled, writes.len());
         ctx.db
             .write(move |c| {
-                for (a, saved) in &writes {
-                    collection::set_album_saved_on(c, a, SPOTIFY, *saved)?;
+                for a in &writes {
+                    collection::set_album_saved_on(c, a, SPOTIFY, true)?;
                 }
                 Ok(())
             })
@@ -1174,7 +1535,7 @@ async fn mirror_albums(ctx: &Ctx) -> Res<()> {
             .map_err(err)?;
         changed(&ctx.app, LibraryScope::Albums, None);
     }
-    ctx.write_state("albums", "", &SetState { items: m.merged })
+    ctx.write_state("albums", "", &SetState { items: m.base })
         .await
 }
 
@@ -1201,40 +1562,30 @@ async fn mirror_artists(ctx: &Ctx) -> Res<()> {
         }
     }
     let base: SetState = ctx.read_state("artists", "");
-    let m = merge_set(&base.items, &local_keys, &remote_keys);
+    // Add-only, like the likes.
+    let m = add_only(ctx.base(&base.items), &local_keys, &remote_keys);
     let uris = |ids: &[String]| -> Vec<String> {
         ids.iter().map(|i| format!("spotify:artist:{i}")).collect()
     };
-    if !m.push_add.is_empty() {
+    if !m.push.is_empty() {
         ctx.sp
-            .set_saved(&uris(&m.push_add), true)
+            .set_saved(&uris(&m.push), true)
             .await
             .map_err(err)?;
     }
-    if !m.push_remove.is_empty() {
-        ctx.sp
-            .set_saved(&uris(&m.push_remove), false)
-            .await
-            .map_err(err)?;
-    }
-    ctx.count(&ctx.pushed, m.push_add.len() + m.push_remove.len());
-    let mut writes: Vec<(ArtistSummary, bool)> = Vec::new();
-    for k in &m.pull_add {
+    ctx.count(&ctx.pushed, m.push.len());
+    let mut writes: Vec<ArtistSummary> = Vec::new();
+    for k in &m.pull {
         if let Some(ShelfItem::Artist(a)) = from_remote.get(k) {
-            writes.push((a.clone(), true));
-        }
-    }
-    for k in &m.pull_remove {
-        if let Some(a) = from_local.get(k) {
-            writes.push((a.clone(), false));
+            writes.push(a.clone());
         }
     }
     if !writes.is_empty() {
         ctx.count(&ctx.pulled, writes.len());
         ctx.db
             .write(move |c| {
-                for (a, followed) in &writes {
-                    collection::set_artist_followed_on(c, a, SPOTIFY, *followed)?;
+                for a in &writes {
+                    collection::set_artist_followed_on(c, a, SPOTIFY, true)?;
                 }
                 Ok(())
             })
@@ -1242,7 +1593,7 @@ async fn mirror_artists(ctx: &Ctx) -> Res<()> {
             .map_err(err)?;
         changed(&ctx.app, LibraryScope::Artists, None);
     }
-    ctx.write_state("artists", "", &SetState { items: m.merged })
+    ctx.write_state("artists", "", &SetState { items: m.base })
         .await
 }
 
@@ -1336,6 +1687,7 @@ async fn run(app: &AppHandle, likes_only: bool) -> Res<()> {
     }
     let result = async {
         let db = app.state::<AppState>().db().await.map_err(|e| e.message)?;
+        let united = db.read(|c| app_state::get(c, UNITED_KEY)).map_err(err)?;
         let ytm = app
             .state::<AppState>()
             .ytm
@@ -1357,6 +1709,7 @@ async fn run(app: &AppHandle, likes_only: bool) -> Res<()> {
             pulled: AtomicUsize::new(0),
             unmatched: std::sync::Mutex::default(),
             pending: std::sync::Mutex::default(),
+            unite: !likes_only && united.is_none(),
         };
         let mut errors = Vec::new();
         if let Err(e) = mirror_likes(&ctx).await {
@@ -1377,8 +1730,24 @@ async fn run(app: &AppHandle, likes_only: bool) -> Res<()> {
             set.lock().unwrap_or_else(|p| p.into_inner()).len() as u32
         };
         let pending = size(&ctx.pending);
+        if ctx.unite && errors.is_empty() && pending == 0 {
+            ctx.db
+                .write(|c| app_state::set(c, UNITED_KEY, "1"))
+                .await
+                .map_err(err)?;
+        }
+        // Run again soon only if this run made progress (it searched and was
+        // not throttled); otherwise rest: back-to-back runs that change
+        // nothing were the "endless sync" (T5.40).
+        let budget = if likes_only {
+            LIKES_BUDGET
+        } else {
+            MATCH_BUDGET
+        };
+        let searched = budget - ctx.budget.load(Ordering::Relaxed).min(budget);
+        let progress = searched > 0 && !ctx.throttled.load(Ordering::Relaxed);
         if !likes_only || pending > 0 {
-            MORE.store(pending > 0, Ordering::Relaxed);
+            MORE.store(pending > 0 && progress, Ordering::Relaxed);
         }
         let counts = (
             ctx.pushed.load(Ordering::Relaxed) as u32,

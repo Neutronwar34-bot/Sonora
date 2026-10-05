@@ -104,7 +104,10 @@ async fn profiles(cloud: &Cloud, ids: &[String]) -> AppResult<HashMap<String, Pr
     let rows: Vec<ProfileRow> = cloud
         .select(
             "profiles",
-            &format!("select=id,display_name,now_playing&id={}", in_list(ids)),
+            &format!(
+                "select=id,display_name,now_playing&id={}&order=id",
+                in_list(ids)
+            ),
         )
         .await
         .map_err(cloud_err)?;
@@ -117,7 +120,10 @@ pub async fn friends(app: &AppHandle) -> AppResult<Vec<Friend>> {
     let cloud = cloud(app)?;
     let me = me(&cloud)?;
     let rows: Vec<FriendshipRow> = cloud
-        .select("friendships", "select=user_id,friend_id,status")
+        .select(
+            "friendships",
+            "select=user_id,friend_id,status&order=user_id,friend_id",
+        )
         .await
         .map_err(cloud_err)?;
     // One entry per person; an accepted row in either direction wins.
@@ -261,7 +267,7 @@ pub async fn shared_with_me(app: &AppHandle) -> AppResult<Vec<SharedPlaylist>> {
         .select(
             "playlists",
             &format!(
-                "select=id,owner_id,name&deleted=eq.false&owner_id=neq.{}",
+                "select=id,owner_id,name&deleted=eq.false&owner_id=neq.{}&order=id",
                 sonora_cloud::encode(&me)
             ),
         )
@@ -281,7 +287,7 @@ pub async fn shared_with_me(app: &AppHandle) -> AppResult<Vec<SharedPlaylist>> {
         let items: Vec<Value> = cloud
             .select(
                 "playlist_items",
-                &format!("select=track_id&playlist_id={}", eq(&r.id)),
+                &format!("select=track_id&playlist_id={}&order=position,id", eq(&r.id)),
             )
             .await
             .map_err(cloud_err)?;
@@ -539,7 +545,7 @@ pub async fn jams(app: &AppHandle) -> AppResult<Vec<JamView>> {
     let rows: Vec<JamRow> = cloud
         .select(
             "jam_sessions",
-            "select=id,host_id,state,ended&ended=eq.false",
+            "select=id,host_id,state,ended&ended=eq.false&order=id",
         )
         .await
         .map_err(cloud_err)?;

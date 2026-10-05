@@ -205,6 +205,8 @@ pub fn builder() -> Builder<tauri::Wry> {
             sync::mirror_status,
             sync::mirror_run_now,
             sync::mirror_sync_likes,
+            sync::mirror_import_likes,
+            sync::mirror_restore_likes,
             sync::mirror_unmatched_likes,
             sync::mirror_search_like,
             sync::mirror_choose_like
@@ -220,7 +222,8 @@ pub fn builder() -> Builder<tauri::Wry> {
             SyncJobChanged,
             EnrichChanged,
             MirrorChanged,
-            ConnectDevicesChanged
+            ConnectDevicesChanged,
+            crate::mirror::LikesImportProgress
         ])
         // Millisecond timestamps and durations fit in f64 without precision loss (< 2^53).
         .dangerously_cast_bigints_to_number()

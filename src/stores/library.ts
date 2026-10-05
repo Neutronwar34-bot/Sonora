@@ -27,6 +27,11 @@ const [library, setLibrary] = createStore<{
 
 export { library, likedIds };
 
+/** True once the first load of the library finished (the start screen waits). */
+const [libraryReady, setLibraryReady] = createSignal(false);
+
+export { libraryReady };
+
 export const isLiked = (id: string) => likedIds().has(id);
 
 type Listener = (e: LibraryChanged) => void;
@@ -65,6 +70,7 @@ export async function loadLibrary(): Promise<void> {
     for (const fn of listeners) fn(e.payload);
   });
   await Promise.all(Object.values(reload).map((f) => f().catch(console.error)));
+  setLibraryReady(true);
 }
 
 /** Likes/unlikes with an optimistic update (the heart flips immediately). */

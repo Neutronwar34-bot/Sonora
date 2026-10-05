@@ -449,6 +449,13 @@ export const commands = {
 	 *  YouTube Music's own likes when that account is connected.
 	 */
 	mirrorSyncLikes: () => typedError<null, AppError>(__TAURI_INVOKE("mirror_sync_likes")),
+	/**  Starts importing every liked Spotify song (progress by events). */
+	mirrorImportLikes: () => typedError<null, AppError>(__TAURI_INVOKE("mirror_import_likes")),
+	/**
+	 *  Starts giving back to Spotify the liked songs a sync bug removed there
+	 *  (progress by the likes import events). Only adds.
+	 */
+	mirrorRestoreLikes: (probable: boolean) => typedError<null, AppError>(__TAURI_INVOKE("mirror_restore_likes", { probable })),
 	/**  Liked Spotify songs with no equivalent found (manual review). */
 	mirrorUnmatchedLikes: () => typedError<UnmatchedLike[], AppError>(__TAURI_INVOKE("mirror_unmatched_likes")),
 	/**  Searches YouTube Music for one unmatched like. */
@@ -474,6 +481,7 @@ export const events = {
 	downloadsProgress: makeEvent<DownloadsProgress>("downloads-progress"),
 	enrichChanged: makeEvent<EnrichChanged>("enrich-changed"),
 	libraryChanged: makeEvent<LibraryChanged>("library-changed"),
+	likesImportProgress: makeEvent<LikesImportProgress>("likes-import-progress"),
 	mirrorChanged: makeEvent<MirrorChanged>("mirror-changed"),
 	playerStateChanged: makeEvent<PlayerStateChanged>("player-state-changed"),
 	queueChanged: makeEvent<QueueChanged>("queue-changed"),
@@ -1003,6 +1011,26 @@ export type LibrarySettings = {
 export type LibrarySource = 
 /**  Sonora, YouTube Music and Spotify together. */
 "all" | "ytm" | "spotify";
+
+/**  Progress of the likes import shown in its window (T5.40). */
+export type LikesImportProgress = {
+	/**  `reading`, `matching`, `done` or `error`. */
+	phase: string,
+	total: number,
+	done: number,
+	found: number,
+	missing: number,
+	/**  The song just processed ("Title — Artist"). */
+	current: string | null,
+	/**  Songs without an equivalent since the last event. */
+	failed: string[],
+	error: string | null,
+	/**
+	 *  Restore only: songs given back to Spotify so far (the rest of
+	 *  `found` was still there).
+	 */
+	restored: number,
+};
 
 /**  The listener's local clock (sent by the page: Rust has no time zone). */
 export type LocalNow = {

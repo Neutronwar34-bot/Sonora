@@ -126,6 +126,50 @@ pub fn merge_set<K: Clone + Eq + Hash + Ord>(base: &[K], local: &[K], remote: &[
     }
 }
 
+/// What an add-only sync does: each side gets what the other added since the
+/// last run, and nothing ever leaves either side.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AddOnly<K> {
+    /// To add on the remote side (added here, not there, not in the base).
+    pub push: Vec<K>,
+    /// To add here (added there, not here, not in the base).
+    pub pull: Vec<K>,
+    /// The base for the next run: everything on either side now.
+    pub base: Vec<K>,
+}
+
+/// The add-only merge Sonora's syncs use. An item missing on one side is
+/// never removed from the other: it may have been removed by the user, but
+/// it may as well be a song that could not be read or matched this time
+/// (that is how a cut list once unliked thousands of songs, 2026-10-04).
+/// An item in the base but missing on one side is left as it is there.
+/// Order: local items first, then remote ones; no duplicates.
+pub fn add_only<K: Clone + Eq + Hash>(base: &[K], local: &[K], remote: &[K]) -> AddOnly<K> {
+    let b: HashSet<&K> = base.iter().collect();
+    let l: HashSet<&K> = local.iter().collect();
+    let r: HashSet<&K> = remote.iter().collect();
+    let mut seen: HashSet<&K> = HashSet::new();
+    let push = local
+        .iter()
+        .filter(|k| !r.contains(k) && !b.contains(k) && seen.insert(k))
+        .cloned()
+        .collect();
+    let mut seen: HashSet<&K> = HashSet::new();
+    let pull = remote
+        .iter()
+        .filter(|k| !l.contains(k) && !b.contains(k) && seen.insert(k))
+        .cloned()
+        .collect();
+    let mut seen: HashSet<&K> = HashSet::new();
+    let base = local
+        .iter()
+        .chain(remote)
+        .filter(|k| seen.insert(k))
+        .cloned()
+        .collect();
+    AddOnly { push, pull, base }
+}
+
 /// Which side changed a text field (name, description) since the base.
 pub fn merge_text<'a>(base: &'a str, local: &'a str, remote: &'a str) -> &'a str {
     if local != base && remote == base {
@@ -138,6 +182,47 @@ pub fn merge_text<'a>(base: &'a str, local: &'a str, remote: &'a str) -> &'a str
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn keys(s: &[&str]) -> Vec<String> {
+        s.iter().map(|x| (*x).to_owned()).collect()
+    }
+
+    #[test]
+    fn add_only_never_removes() {
+        // Removed here (c) and removed there (b) since the base: both stay
+        // where they still are; only new items travel.
+        let m = add_only(&keys(&["a", "b", "c"]), &keys(&["a", "b", "d"]), &keys(&["a", "c", "e"]));
+        assert_eq!(m.push, keys(&["d"]));
+        assert_eq!(m.pull, keys(&["e"]));
+        assert_eq!(m.base, keys(&["a", "b", "d", "c", "e"]));
+    }
+
+    #[test]
+    fn add_only_unites_on_the_first_run() {
+        let m = add_only(&[], &keys(&["a", "b"]), &keys(&["b", "c"]));
+        assert_eq!(m.push, keys(&["a"]));
+        assert_eq!(m.pull, keys(&["c"]));
+    }
+
+    #[test]
+    fn add_only_survives_a_cut_list() {
+        // One side read only partly (a page lost, songs not matched): the
+        // other side keeps everything.
+        let all = keys(&["a", "b", "c", "d"]);
+        let m = add_only(&all, &all, &keys(&["a"]));
+        assert!(m.push.is_empty() && m.pull.is_empty());
+        assert_eq!(m.base, all);
+        let m = add_only(&all, &keys(&["a"]), &all);
+        assert!(m.push.is_empty() && m.pull.is_empty());
+    }
+
+    #[test]
+    fn add_only_without_duplicates() {
+        let m = add_only(&[], &keys(&["a", "a"]), &keys(&["b", "b"]));
+        assert_eq!(m.push, keys(&["a"]));
+        assert_eq!(m.pull, keys(&["b"]));
+        assert_eq!(m.base, keys(&["a", "b"]));
+    }
 
     fn v(s: &str) -> Vec<char> {
         s.chars().collect()

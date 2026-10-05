@@ -3,6 +3,7 @@
 import { createResource, createSignal, For, type JSX, onCleanup, onMount, Show } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import LibrarySourceSwitch, { originLabel } from "../components/LibrarySourceSwitch";
+import RestoreLikesButton from "../components/RestoreLikesButton";
 import SyncLikesButton from "../components/SyncLikesButton";
 import { DEFAULT_SHORTCUTS, type ShortcutAction } from "../hooks/shortcuts";
 import { type LanguagePref, locale, type MessageKey, t } from "../i18n";
@@ -1783,6 +1784,7 @@ function MirrorRow(p: { s: Settings }) {
             </p>
           </Show>
           <SyncLikesButton showStatus={false} />
+          <RestoreLikesButton />
           <Select<WeeklySource>
             label={t("weekly.source")}
             value={p.s.library.weekly_source ?? "auto"}

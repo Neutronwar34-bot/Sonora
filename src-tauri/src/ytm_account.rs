@@ -367,18 +367,20 @@ async fn keep_downloaded(
 }
 
 /// Sends a like made in Sonora to YouTube Music (when signed in; best effort).
+///
+/// Only likes travel: an unlike in Sonora stays in Sonora. Sonora never
+/// removes anything from the user's accounts (a bulk unlike or a sync bug
+/// must not be able to wipe years of likes there).
 pub fn push_like(app: &AppHandle, video_id: String, liked: bool) {
+    if !liked {
+        return;
+    }
     let Ok(ytm) = ytm(app) else { return };
     if !ytm.client().has_session() || video_id.starts_with("local:") {
         return;
     }
     tauri::async_runtime::spawn(async move {
-        let rating = if liked {
-            Rating::Like
-        } else {
-            Rating::Indifferent
-        };
-        if let Err(e) = ytm.rate_song(&video_id, rating).await {
+        if let Err(e) = ytm.rate_song(&video_id, Rating::Like).await {
             tracing::warn!(video_id, "like not sent to YouTube Music: {e}");
         }
     });

@@ -2974,3 +2974,78 @@ a[data-ui="stats-rank-name"]:hover {
     animation: none;
   }
 }
+
+/* Likes import window (T5.40). */
+[data-ui="likes-import"] {
+  width: min(560px, calc(100vw - 32px));
+  max-height: 86vh;
+  padding: calc(var(--space-unit) * 5);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-elevated);
+  color: var(--fg);
+}
+
+[data-ui="likes-import"]::backdrop {
+  background: rgb(0 0 0 / 0.55);
+}
+
+[data-ui="likes-import"][open] {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--space-unit) * 3);
+}
+
+[data-ui="likes-import-bar"] {
+  height: 8px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--fg) 12%, transparent);
+}
+
+[data-ui="likes-import-bar"] span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width 200ms ease;
+}
+
+[data-ui="likes-import-stats"] {
+  display: flex;
+  gap: calc(var(--space-unit) * 4);
+  font-variant-numeric: tabular-nums;
+}
+
+[data-ui="likes-import-found"] {
+  color: var(--success, #4fd18b);
+}
+
+[data-ui="likes-import-missing"] {
+  color: var(--danger, #ff6b6b);
+}
+
+[data-ui="likes-import-current"] {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+[data-ui="likes-import-failed"] {
+  max-height: 30vh;
+  margin: 0;
+  padding: 0 0 0 1.2em;
+  overflow-y: auto;
+  color: var(--fg-muted);
+  font-size: 13px;
+}
+
+[data-ui="likes-restore-probable"] {
+  display: flex;
+  gap: calc(var(--space-unit) * 2);
+  align-items: flex-start;
+  font-size: 14px;
+}

@@ -43,8 +43,6 @@ const PAGE: usize = 50;
 const MAX_PLAYLIST_TRACKS: usize = 10_000;
 /// URIs per `PUT/DELETE /me/library`.
 const LIBRARY_BATCH: usize = 40;
-/// Largest playlist cover the API accepts.
-const MAX_COVER_BYTES: usize = 256 * 1024;
 
 pub fn redirect_uri() -> String {
     format!("http://127.0.0.1:{REDIRECT_PORT}{REDIRECT_PATH}")
@@ -372,6 +370,15 @@ struct OAuthSource {
     on_tokens: TokenSink,
 }
 
+/// Sonora only ever adds to the user's Spotify. This provider has no way to
+/// remove songs from playlists, delete playlists, reorder them or replace
+/// their covers, and refuses unsaving, so no sync path (or bug) can take
+/// away the user's music again. On 2026-10-04 a cut list read as deletions
+/// unliked thousands of songs.
+fn never_removes() -> ProviderError {
+    ProviderError::Forbidden("Sonora never removes anything from Spotify".into())
+}
+
 impl OAuthSource {
     fn current(&self) -> Tokens {
         self.tokens
@@ -434,10 +441,6 @@ pub struct RemoteItem {
 enum Body {
     None,
     Json(serde_json::Value),
-    /// Base64 of a JPEG (playlist covers).
-    Jpeg(String),
-    /// Raw JPEG bytes (web player cover uploads).
-    JpegBytes(Vec<u8>),
 }
 
 /// Items per web player page.
@@ -503,16 +506,6 @@ impl SpotifyProvider {
             match &body {
                 Body::None => {}
                 Body::Json(v) => req = req.json(v),
-                Body::Jpeg(b64) => {
-                    req = req
-                        .header(reqwest::header::CONTENT_TYPE, "image/jpeg")
-                        .body(b64.clone());
-                }
-                Body::JpegBytes(bytes) => {
-                    req = req
-                        .header(reqwest::header::CONTENT_TYPE, "image/jpeg")
-                        .body(bytes.clone());
-                }
             }
             let res = match req.send().await {
                 Ok(res) => res,
@@ -706,20 +699,6 @@ impl SpotifyProvider {
         Ok(())
     }
 
-    async fn web_remove_uids(&self, playlist_id: &str, uids: &[String]) -> ProviderResult<()> {
-        for batch in uids.chunks(ADD_BATCH) {
-            self.gql(
-                pf::REMOVE_FROM_PLAYLIST,
-                json!({
-                    "playlistUri": format!("spotify:playlist:{playlist_id}"),
-                    "uids": batch,
-                }),
-            )
-            .await?;
-        }
-        Ok(())
-    }
-
     /// Applies a change (attributes) to a playlist through spclient.
     async fn playlist_change(&self, id: &str, change: serde_json::Value) -> ProviderResult<()> {
         self.call(
@@ -753,44 +732,6 @@ impl SpotifyProvider {
         )
         .await?;
         Ok(pf::id_of(&uri).to_owned())
-    }
-
-    /// Uploads a cover, registers it and sets it on the playlist.
-    async fn web_set_cover(&self, id: &str, jpeg: &[u8]) -> ProviderResult<()> {
-        #[derive(Deserialize)]
-        #[serde(rename_all = "camelCase")]
-        struct Upload {
-            upload_token: String,
-        }
-        #[derive(Deserialize)]
-        struct Registered {
-            picture: String,
-        }
-        let upload: Upload = serde_json::from_str(
-            &self
-                .call(
-                    reqwest::Method::POST,
-                    pf::IMAGE_UPLOAD,
-                    Body::JpegBytes(jpeg.to_vec()),
-                )
-                .await?,
-        )
-        .map_err(parse_err)?;
-        let registered: Registered = serde_json::from_str(
-            &self
-                .call(
-                    reqwest::Method::POST,
-                    &format!("{SPCLIENT}/playlist/v2/playlist/{id}/register-image"),
-                    Body::Json(json!({ "uploadToken": upload.upload_token })),
-                )
-                .await?,
-        )
-        .map_err(parse_err)?;
-        self.playlist_change(
-            id,
-            pf::attributes_change(json!({ "picture": registered.picture })),
-        )
-        .await
     }
 
     /// Display name of the signed-in user (checks the connection).
@@ -856,6 +797,10 @@ impl SpotifyProvider {
     /// Saves (`true`) or removes items from the library: tracks, albums,
     /// artists or playlists, as `spotify:<kind>:<id>` URIs.
     pub async fn set_saved(&self, uris: &[String], saved: bool) -> ProviderResult<()> {
+        // Sonora only ever adds to the Spotify library (see `never_removes`).
+        if !saved {
+            return Err(never_removes());
+        }
         if self.web() {
             let op = if saved {
                 pf::ADD_TO_LIBRARY
@@ -906,125 +851,6 @@ impl SpotifyProvider {
         Ok(())
     }
 
-    /// Replaces a playlist's cover with a JPEG (at most 256 KB).
-    pub async fn set_playlist_cover(&self, id: &str, jpeg: &[u8]) -> ProviderResult<()> {
-        use base64::Engine;
-        if jpeg.len() > MAX_COVER_BYTES {
-            return Err(ProviderError::Other("cover larger than 256 KB".into()));
-        }
-        if self.web() {
-            return self.web_set_cover(id, jpeg).await;
-        }
-        let b64 = base64::engine::general_purpose::STANDARD.encode(jpeg);
-        self.call(
-            reqwest::Method::PUT,
-            &format!("{API}/playlists/{id}/images"),
-            Body::Jpeg(b64),
-        )
-        .await?;
-        Ok(())
-    }
-
-    /// Removes every occurrence of the tracks from a playlist.
-    pub async fn remove_tracks(&self, playlist_id: &str, ids: &[String]) -> ProviderResult<()> {
-        if self.web() {
-            let wanted: std::collections::HashSet<&str> = ids.iter().map(String::as_str).collect();
-            let uids: Vec<String> = self
-                .web_entries(playlist_id)
-                .await?
-                .into_iter()
-                .filter(|e| {
-                    e.track
-                        .as_ref()
-                        .is_some_and(|t| wanted.contains(t.id.as_str()))
-                })
-                .map(|e| e.uid)
-                .collect();
-            return self.web_remove_uids(playlist_id, &uids).await;
-        }
-        for batch in ids.chunks(ADD_BATCH) {
-            let items: Vec<_> = batch
-                .iter()
-                .map(|id| json!({ "uri": format!("spotify:track:{id}") }))
-                .collect();
-            self.call(
-                reqwest::Method::DELETE,
-                &format!("{API}/playlists/{playlist_id}/items"),
-                Body::Json(json!({ "items": items })),
-            )
-            .await?;
-        }
-        Ok(())
-    }
-
-    /// Moves `length` items starting at `from` to before position `to`.
-    pub async fn move_tracks(
-        &self,
-        playlist_id: &str,
-        from: usize,
-        length: usize,
-        to: usize,
-    ) -> ProviderResult<()> {
-        if self.web() {
-            let entries = self.web_entries(playlist_id).await?;
-            let uids: Vec<&str> = entries
-                .iter()
-                .skip(from)
-                .take(length)
-                .map(|e| e.uid.as_str())
-                .collect();
-            let before = entries.get(to).map(|e| e.uid.as_str());
-            self.gql(
-                pf::MOVE_IN_PLAYLIST,
-                json!({
-                    "playlistUri": format!("spotify:playlist:{playlist_id}"),
-                    "uids": uids,
-                    "newPosition": pf::position_before(before),
-                }),
-            )
-            .await?;
-            return Ok(());
-        }
-        self.call(
-            reqwest::Method::PUT,
-            &format!("{API}/playlists/{playlist_id}/items"),
-            Body::Json(json!({ "range_start": from, "range_length": length, "insert_before": to })),
-        )
-        .await?;
-        Ok(())
-    }
-
-    /// Replaces the whole contents of a playlist, in this order.
-    pub async fn replace_tracks(&self, playlist_id: &str, ids: &[String]) -> ProviderResult<()> {
-        if self.web() {
-            let uids: Vec<String> = self
-                .web_entries(playlist_id)
-                .await?
-                .into_iter()
-                .map(|e| e.uid)
-                .collect();
-            self.web_remove_uids(playlist_id, &uids).await?;
-            return self.web_add(playlist_id, ids).await;
-        }
-        let uris: Vec<String> = ids.iter().map(|id| format!("spotify:track:{id}")).collect();
-        let (first, rest) = uris.split_at(uris.len().min(ADD_BATCH));
-        self.call(
-            reqwest::Method::PUT,
-            &format!("{API}/playlists/{playlist_id}/items"),
-            Body::Json(json!({ "uris": first })),
-        )
-        .await?;
-        for batch in rest.chunks(ADD_BATCH) {
-            self.call(
-                reqwest::Method::POST,
-                &format!("{API}/playlists/{playlist_id}/items"),
-                Body::Json(json!({ "uris": batch })),
-            )
-            .await?;
-        }
-        Ok(())
-    }
-
     /// Albums (`kind = "album"`) or artists (`"artist"`) matching `q`.
     pub async fn search_items(&self, kind: &str, q: &str) -> ProviderResult<Vec<RemoteItem>> {
         if self.web() {
@@ -1041,12 +867,6 @@ impl SpotifyProvider {
             .append_pair("limit", &SEARCH_LIMIT.to_string())
             .finish();
         parse_search_items(&self.get(&format!("{API}/search?{query}")).await?, kind)
-    }
-
-    /// Unfollows (deletes, for its owner) a playlist.
-    pub async fn delete_playlist(&self, id: &str) -> ProviderResult<()> {
-        self.set_saved(&[format!("spotify:playlist:{id}")], false)
-            .await
     }
 
     /// The playlist's `snapshot_id`: it changes with every edit.

@@ -6,6 +6,7 @@ import { A } from "@solidjs/router";
 import { createMemo, createResource, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import { Dynamic } from "solid-js/web";
+import RestoreLikesButton from "../components/RestoreLikesButton";
 import SyncLikesButton from "../components/SyncLikesButton";
 import UnmatchedLikes from "../components/UnmatchedLikes";
 import { type MessageKey, t } from "../i18n";
@@ -504,6 +505,7 @@ export default function SyncView() {
               </h2>
               <p data-ui="setting-hint">{t("likes.hint")}</p>
               <SyncLikesButton />
+              <RestoreLikesButton />
               <UnmatchedLikes />
             </section>
             <NewSync onStarted={() => void load()} />

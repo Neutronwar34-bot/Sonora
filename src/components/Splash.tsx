@@ -1,13 +1,35 @@
-// Start screen (T5.33): Sonora's animated logo while the essentials load —
-// a disc that turns and equalizer bars that beat — then a fade into the app.
-// Shown at least a moment so everything behind it is ready, at most a few
+// Start screen (T5.33, T5.39): Sonora's animated logo while the essentials
+// load — settings, the library, the theme's fonts and the covers of the home
+// tiles — then a fade into the app. Shown at least a moment, at most a few
 // seconds even if something is slow.
 import { createSignal, onCleanup, onMount, Show } from "solid-js";
+import { coverUrl } from "../lib/images";
+import { library, libraryReady } from "../stores/library";
 import { settings } from "../stores/settings";
 
 const MIN_MS = 1300;
-const MAX_MS = 4000;
+const MAX_MS = 8000;
 const FADE_MS = 450;
+
+/** Loads the first covers the home screen shows, so it opens complete. */
+function preloadCovers(): Promise<void> {
+  const urls = [...library.playlists]
+    .sort((a, b) => b.updated_at - a.updated_at)
+    .slice(0, 12)
+    .map((p) => coverUrl(p.cover_path) ?? p.thumb_url)
+    .filter((u): u is string => !!u);
+  return Promise.all(
+    urls.map(
+      (u) =>
+        new Promise<void>((resolve) => {
+          const img = new Image();
+          img.onload = () => resolve();
+          img.onerror = () => resolve();
+          img.src = u;
+        }),
+    ),
+  ).then(() => undefined);
+}
 
 export default function Splash() {
   const [phase, setPhase] = createSignal<"on" | "fading" | "off">("on");
@@ -20,9 +42,19 @@ export default function Splash() {
       setPhase("fading");
       setTimeout(() => setPhase("off"), FADE_MS);
     };
+    let assets = false;
+    let assetsStarted = false;
     const check = setInterval(() => {
       const elapsed = performance.now() - started;
-      if ((settings.value && elapsed >= MIN_MS) || elapsed >= MAX_MS) {
+      // Once the library is in, fetch fonts and covers (only once).
+      if (libraryReady() && !assetsStarted) {
+        assetsStarted = true;
+        void Promise.all([document.fonts?.ready ?? Promise.resolve(), preloadCovers()]).then(() => {
+          assets = true;
+        });
+      }
+      const ready = !!settings.value && libraryReady() && assets;
+      if ((ready && elapsed >= MIN_MS) || elapsed >= MAX_MS) {
         clearInterval(check);
         finish();
       }

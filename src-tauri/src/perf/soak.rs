@@ -141,39 +141,9 @@ fn probe_bridge(app: &AppHandle) {
             }
             Err(e) => tracing::warn!("BRIDGE album search failed: {e}"),
         }
-        // One reversible write, only when asked: like a song that isn't
-        // liked yet, check it shows up, then unlike it.
-        if std::env::var_os("SONORA_BRIDGE_WRITE").is_none() {
-            return;
-        }
-        let (Ok(likes), Ok(found)) = (likes, found) else {
-            return;
-        };
-        let Some(pick) = found.iter().find(|f| !likes.iter().any(|l| l.id == f.id)) else {
-            tracing::warn!("BRIDGE write skipped: every result is already liked");
-            return;
-        };
-        let uri = vec![format!("spotify:track:{}", pick.id)];
-        let liked = sp.set_saved(&uri, true).await;
-        tokio::time::sleep(Duration::from_secs(2)).await;
-        let seen = sp
-            .saved_tracks(20)
-            .await
-            .map(|l| l.iter().any(|x| x.id == pick.id));
-        let unliked = sp.set_saved(&uri, false).await;
-        tokio::time::sleep(Duration::from_secs(2)).await;
-        let gone = sp
-            .saved_tracks(20)
-            .await
-            .map(|l| !l.iter().any(|x| x.id == pick.id));
-        tracing::warn!(
-            track = pick.title,
-            liked = ?liked.map_err(|e| e.to_string()),
-            seen = ?seen.map_err(|e| e.to_string()),
-            unliked = ?unliked.map_err(|e| e.to_string()),
-            gone = ?gone.map_err(|e| e.to_string()),
-            "BRIDGE like round trip"
-        );
+        // No write probe: Sonora never removes anything from Spotify, so a
+        // test like could not be undone.
+        let _ = (likes, found);
     });
 }
 

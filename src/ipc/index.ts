@@ -46,6 +46,7 @@ export type {
   LibraryChanged,
   LibraryScope,
   LibrarySource,
+  LikesImportProgress,
   LyricLineView,
   LyricsView,
   MirrorChanged,
@@ -170,6 +171,8 @@ export const ipc = {
   mirrorStatus: () => commands.mirrorStatus(),
   mirrorRunNow: () => call(commands.mirrorRunNow()),
   mirrorSyncLikes: () => call(commands.mirrorSyncLikes()),
+  mirrorImportLikes: () => call(commands.mirrorImportLikes()),
+  mirrorRestoreLikes: (probable: boolean) => call(commands.mirrorRestoreLikes(probable)),
   mirrorUnmatchedLikes: () => call(commands.mirrorUnmatchedLikes()),
   mirrorSearchLike: (...a: Args<typeof commands.mirrorSearchLike>) =>
     call(commands.mirrorSearchLike(...a)),

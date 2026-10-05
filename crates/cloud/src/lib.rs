@@ -9,6 +9,9 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+/// Rows asked per request when reading a table.
+const SELECT_PAGE: usize = 1000;
+
 /// A token is renewed when it has less than this left (seconds).
 const REFRESH_MARGIN: i64 = 60;
 
@@ -312,16 +315,57 @@ impl Cloud {
     }
 
     /// `GET /rest/v1/<table>?<query>` (PostgREST filters and `select`).
+    ///
+    /// Reads every row, page by page: the server stops at 1000 rows per
+    /// request, and a cut list looks like deletions to the sync. A query
+    /// with its own `limit=` gets a single request. Queries that can pass
+    /// 1000 rows must carry an `order=` on a unique key, so the pages don't
+    /// skip or repeat rows when the table changes meanwhile.
     pub async fn select<T: DeserializeOwned>(&self, table: &str, query: &str) -> Result<Vec<T>> {
-        let v = self
-            .rest(
-                reqwest::Method::GET,
-                &format!("rest/v1/{table}?{query}"),
-                None,
-                None,
-            )
-            .await?;
-        serde_json::from_value(v).map_err(|e| CloudError::Http(format!("unexpected rows: {e}")))
+        let rows = |v: Value| -> Result<Vec<Value>> {
+            match v {
+                Value::Array(a) => Ok(a),
+                Value::Null => Ok(Vec::new()),
+                other => Err(CloudError::Http(format!("unexpected rows: {other}"))),
+            }
+        };
+        let parse = |all: Vec<Value>| {
+            serde_json::from_value(Value::Array(all))
+                .map_err(|e| CloudError::Http(format!("unexpected rows: {e}")))
+        };
+        if query.split('&').any(|p| p.starts_with("limit=")) {
+            let v = self
+                .rest(
+                    reqwest::Method::GET,
+                    &format!("rest/v1/{table}?{query}"),
+                    None,
+                    None,
+                )
+                .await?;
+            return parse(rows(v)?);
+        }
+        let mut all = Vec::new();
+        loop {
+            let v = self
+                .rest(
+                    reqwest::Method::GET,
+                    &format!(
+                        "rest/v1/{table}?{query}&limit={SELECT_PAGE}&offset={}",
+                        all.len()
+                    ),
+                    None,
+                    None,
+                )
+                .await?;
+            let page = rows(v)?;
+            let n = page.len();
+            all.extend(page);
+            // A short page is the last one (Supabase caps pages at 1000).
+            if n < SELECT_PAGE {
+                break;
+            }
+        }
+        parse(all)
     }
 
     /// Inserts or updates rows (`on_conflict` columns) and returns them.
