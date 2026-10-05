@@ -4951,7 +4951,7 @@ dependencies = [
 
 [[package]]
 name = "sonora"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "base64 0.22.1",
  "futures-util",
@@ -4998,7 +4998,7 @@ dependencies = [
 
 [[package]]
 name = "sonora-audio"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "audioadapter-buffers",
  "base64 0.22.1",
@@ -5027,7 +5027,7 @@ dependencies = [
 
 [[package]]
 name = "sonora-cache"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "base64 0.22.1",
  "image",
@@ -5044,7 +5044,7 @@ dependencies = [
 
 [[package]]
 name = "sonora-cloud"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "reqwest",
  "serde",
@@ -5058,7 +5058,7 @@ dependencies = [
 
 [[package]]
 name = "sonora-common"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "dirs",
  "reqwest",
@@ -5076,7 +5076,7 @@ dependencies = [
 
 [[package]]
 name = "sonora-downloads"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "image",
  "lofty",
@@ -5094,7 +5094,7 @@ dependencies = [
 
 [[package]]
 name = "sonora-integrations"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "discord-rich-presence",
  "md-5",
@@ -5112,7 +5112,7 @@ dependencies = [
 
 [[package]]
 name = "sonora-library"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "criterion",
  "rusqlite",
@@ -5130,7 +5130,7 @@ dependencies = [
 
 [[package]]
 name = "sonora-resolver"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "reqwest",
  "serde",
@@ -5145,7 +5145,7 @@ dependencies = [
 
 [[package]]
 name = "sonora-sync"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "base64 0.22.1",
  "csv",
@@ -5167,7 +5167,7 @@ dependencies = [
 
 [[package]]
 name = "sonora-ytm"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "reqwest",
  "serde",
