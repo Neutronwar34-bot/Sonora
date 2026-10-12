@@ -18,6 +18,7 @@ import { ipc, type Track } from "../ipc";
 import { coverUrl } from "../lib/images";
 import { playlistTitle } from "../lib/playlistName";
 import { library, onLibraryChanged } from "../stores/library";
+import { queue } from "../stores/player";
 import { settings } from "../stores/settings";
 import { slot } from "../themes/registry";
 
@@ -59,6 +60,9 @@ export default function HomeView() {
   const [mixes, mixesCtl] = createResource(() => ipc.discoveryMixes().catch(() => []));
   const [releases, releasesCtl] = createResource(() => ipc.discoveryNewReleases().catch(() => []));
   const [home] = createResource(() => ipc.ytmHome().catch(() => null));
+  const [played, playedCtl] = createResource(() =>
+    ipc.libRecentPlaylists(12).catch(() => [] as string[]),
+  );
   const ytmPersonal = () => !!settings.value?.accounts.ytm_user;
   onCleanup(
     onLibraryChanged((e) => {
@@ -67,6 +71,7 @@ export default function HomeView() {
         void releasesCtl.refetch();
       } else {
         void refetch();
+        void playedCtl.refetch();
       }
     }),
   );
@@ -75,10 +80,22 @@ export default function HomeView() {
     library.playlists.length === 0 &&
     library.albums.length === 0 &&
     library.artists.length === 0;
-  /** Quick access: liked, a couple of mixes and the latest playlists (8 tiles). */
+  /** Quick access (8 tiles): liked, then the playlists listened to most
+   * recently (the one playing first), topped up with mixes and pinned ones.
+   * Never by last change: the sync keeps changing playlists nobody played. */
   const quick = () => {
-    const recentPlaylists = [...library.playlists].sort((a, b) => b.updated_at - a.updated_at);
-    return [...(mixes() ?? []).slice(0, 2), ...recentPlaylists].slice(0, 7);
+    const all = [...library.playlists, ...(mixes() ?? [])];
+    const byId = new Map(all.map((p) => [p.id, p]));
+    const ctx = queue.value?.context;
+    const ids = [ctx?.kind === "playlist" ? ctx.id : null, ...(played() ?? [])];
+    const out: typeof all = [];
+    const add = (p: (typeof all)[number] | undefined) => {
+      if (p && !out.includes(p) && out.length < 7) out.push(p);
+    };
+    for (const id of ids) if (id) add(byId.get(id));
+    for (const m of mixes() ?? []) add(m);
+    for (const p of library.playlists) if (p.pinned) add(p);
+    return out;
   };
 
   return (

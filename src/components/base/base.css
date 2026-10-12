@@ -1038,7 +1038,7 @@ button:disabled {
 
 [data-ui="np-card"] {
   padding: calc(var(--space-unit) * 4);
-  border-radius: var(--radius-lg);
+  border-radius: min(var(--radius-lg), 20px);
   background: var(--bg-elevated);
 }
 
@@ -1306,6 +1306,16 @@ html[data-now-playing] [data-region="player"] {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
+  gap: calc(var(--space-unit) * 3);
+}
+
+/* One line each (T5.43): the heading shortens, "Clear" never wraps, and it
+   lines up with the entries' remove buttons. */
+[data-ui="panel-row"] > [data-ui="panel-subtitle"] {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 [data-ui="link-button"] {
@@ -1316,6 +1326,11 @@ html[data-now-playing] [data-region="player"] {
 [data-ui="link-button"]:hover {
   color: var(--fg);
   text-decoration: underline;
+}
+[data-ui="panel-row"] > [data-ui="link-button"] {
+  flex-shrink: 0;
+  margin-right: 6px;
+  white-space: nowrap;
 }
 
 [data-ui="queue-list"] {
@@ -2981,7 +2996,8 @@ a[data-ui="stats-rank-name"]:hover {
   max-height: 86vh;
   padding: calc(var(--space-unit) * 5);
   border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
+  /* Pill themes (neo: 999px) would clip the window into a circle. */
+  border-radius: min(var(--radius-lg), 24px);
   background: var(--bg-elevated);
   color: var(--fg);
 }

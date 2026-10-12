@@ -12,6 +12,35 @@ body,
   margin: 0;
 }
 
+/* Touch screens (T5.44): no grey flash when a finger lands on something to
+   scroll, and pictures can't be dragged out or long-pressed into a menu. */
+html {
+  -webkit-tap-highlight-color: transparent;
+}
+
+img,
+video {
+  -webkit-user-drag: none;
+  -webkit-touch-callout: none;
+  user-select: none;
+}
+
+@media (hover: none) {
+  [data-ui="card"],
+  [data-ui="track-row"],
+  [data-ui="quick-tile"],
+  [data-ui="mood-tile"],
+  [data-ui="queue-entry"] {
+    -webkit-touch-callout: none;
+    user-select: none;
+  }
+
+  /* Revealed by hovering with a mouse: always there on a touch screen. */
+  [data-ui="suggestion-remove"] {
+    opacity: 1;
+  }
+}
+
 body {
   background: var(--bg, #0e1116);
   color: var(--fg, #eceef2);

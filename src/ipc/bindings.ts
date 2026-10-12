@@ -23,6 +23,12 @@ export const commands = {
 	 *  next page of a filtered search.
 	 */
 	ytmSearch: (query: string, filter: "songs" | "videos" | "albums" | "artists" | "community_playlists" | "featured_playlists" | null, continuation: string | null) => typedError<SearchPage, AppError>(__TAURI_INVOKE("ytm_search", { query, filter, continuation })),
+	/**
+	 *  The smart part of a search (T5.42): songs the plain search missed or
+	 *  ranked low (singular/plural, "query + artist"), the listener's artists
+	 *  first. The view shows the plain results at once and merges these after.
+	 */
+	ytmSearchBoost: (query: string) => typedError<SearchBoost, AppError>(__TAURI_INVOKE("ytm_search_boost", { query })),
 	/**  Autocomplete for the search box. */
 	ytmSuggestions: (query: string) => typedError<Suggestions, AppError>(__TAURI_INVOKE("ytm_suggestions", { query })),
 	/**
@@ -97,6 +103,8 @@ export const commands = {
 	/**  Rows `offset..offset + limit` of the filtered library (for virtualized lists). */
 	libTracksRange: (filter: TrackFilter, sort: TrackSort, offset: number, limit: number) => typedError<Track[], AppError>(__TAURI_INVOKE("lib_tracks_range", { filter, sort, offset, limit })),
 	libRecentPlays: (offset: number, limit: number) => typedError<PlayEntry[], AppError>(__TAURI_INVOKE("lib_recent_plays", { offset, limit })),
+	/**  Ids of the playlists played most recently, newest first. */
+	libRecentPlaylists: (limit: number) => typedError<string[], AppError>(__TAURI_INVOKE("lib_recent_playlists", { limit })),
 	/**
 	 *  Listening statistics for `[from, to)` (Unix seconds); `offset_min` is the
 	 *  local time zone in minutes east of UTC, for hours and days.
@@ -1376,6 +1384,17 @@ export type ScrobbleService = "lastfm" | "listenbrainz";
 export type ScrobbleStatus = {
 	lastfm: ServiceStatus,
 	listenbrainz: ServiceStatus,
+};
+
+/**  What the smart search adds to the plain one. */
+export type SearchBoost = {
+	/**
+	 *  A better top result: a song by an artist the listener plays whose
+	 *  title matches, when the plain top isn't one.
+	 */
+	top: Track | null,
+	/**  Songs to show first, best first. */
+	songs: Track[],
 };
 
 /**  Result filters. `None` (no filter) returns the mixed "top results" page. */

@@ -14,6 +14,7 @@ Cada ficha describe un tema con suficiente detalle para implementarlo sin invent
 | 08 | `win95` | Win95 | windows (chrome: classic) | F3 |
 | 09 | `vapor` | Vaporwave | windows (chrome: floating) | F3 |
 | 10 | `aurora` | Aurora | classic | F3 |
+| 11 | `verde` | Verde (estilo Spotify) | classic | F5 |
 
 ## Reglas para todos los temas
 1. **Funcionalidad completa.** Todas las vistas, menús, diálogos y atajos funcionan en todos los temas.

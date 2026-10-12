@@ -37,6 +37,33 @@ pub async fn ytm_search(
         .await?)
 }
 
+/// The smart part of a search (T5.42): songs the plain search missed or
+/// ranked low (singular/plural, "query + artist"), the listener's artists
+/// first. The view shows the plain results at once and merges these after.
+#[tauri::command]
+#[specta::specta]
+pub async fn ytm_search_boost(
+    state: State<'_, AppState>,
+    query: String,
+) -> AppResult<crate::search_boost::SearchBoost> {
+    if query.trim().is_empty() {
+        return Ok(Default::default());
+    }
+    let now = sonora_common::cache::unix_now();
+    let artists = match state.db().await {
+        Ok(db) => db
+            .read(move |c| sonora_library::taste::artist_affinity(c, now))
+            .unwrap_or_default(),
+        Err(_) => Vec::new(),
+    };
+    let top = artists.first().map(|a| a.score).unwrap_or(1.0).max(f64::EPSILON);
+    let known = artists
+        .into_iter()
+        .map(|a| (sonora_sync::matcher::fold(&a.name), (a.score / top).clamp(0.0, 1.0)))
+        .collect();
+    Ok(crate::search_boost::boost(ytm(&state)?, &query, &known).await)
+}
+
 /// Autocomplete for the search box.
 #[tauri::command]
 #[specta::specta]

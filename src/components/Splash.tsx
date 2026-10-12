@@ -3,6 +3,7 @@
 // tiles — then a fade into the app. Shown at least a moment, at most a few
 // seconds even if something is slow.
 import { createSignal, onCleanup, onMount, Show } from "solid-js";
+import { ipc } from "../ipc";
 import { coverUrl } from "../lib/images";
 import { library, libraryReady } from "../stores/library";
 import { settings } from "../stores/settings";
@@ -12,9 +13,12 @@ const MAX_MS = 8000;
 const FADE_MS = 450;
 
 /** Loads the first covers the home screen shows, so it opens complete. */
-function preloadCovers(): Promise<void> {
-  const urls = [...library.playlists]
-    .sort((a, b) => b.updated_at - a.updated_at)
+async function preloadCovers(): Promise<void> {
+  // The quick access tiles: playlists played last (T5.46), then pinned ones.
+  const played = await ipc.libRecentPlaylists(12).catch(() => [] as string[]);
+  const byId = new Map(library.playlists.map((p) => [p.id, p]));
+  const urls = [...played.map((id) => byId.get(id)), ...library.playlists.filter((p) => p.pinned)]
+    .filter((p) => !!p)
     .slice(0, 12)
     .map((p) => coverUrl(p.cover_path) ?? p.thumb_url)
     .filter((u): u is string => !!u);
@@ -31,10 +35,12 @@ function preloadCovers(): Promise<void> {
   ).then(() => undefined);
 }
 
-export default function Splash() {
+/** `hold`: the intro still plays on top. Loading goes on meanwhile, but the
+ * minimum and maximum times only count once the intro is gone. */
+export default function Splash(p: { hold?: boolean }) {
   const [phase, setPhase] = createSignal<"on" | "fading" | "off">("on");
   onMount(() => {
-    const started = performance.now();
+    let started = performance.now();
     let done = false;
     const finish = () => {
       if (done) return;
@@ -45,6 +51,7 @@ export default function Splash() {
     let assets = false;
     let assetsStarted = false;
     const check = setInterval(() => {
+      if (p.hold) started = performance.now();
       const elapsed = performance.now() - started;
       // Once the library is in, fetch fonts and covers (only once).
       if (libraryReady() && !assetsStarted) {
@@ -54,7 +61,7 @@ export default function Splash() {
         });
       }
       const ready = !!settings.value && libraryReady() && assets;
-      if ((ready && elapsed >= MIN_MS) || elapsed >= MAX_MS) {
+      if (!p.hold && ((ready && elapsed >= MIN_MS) || elapsed >= MAX_MS)) {
         clearInterval(check);
         finish();
       }

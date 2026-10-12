@@ -7,14 +7,32 @@ use crate::Result;
 use crate::tracks::kind_from_str;
 
 /// Turns user input into an FTS5 prefix query: `bad bun` → `"bad"* "bun"*`.
-/// Quotes neutralize FTS syntax characters in user input.
+/// Quotes neutralize FTS syntax characters in user input. Plurals search
+/// their stem, so "me matas" finds "Me Mata" too (T5.42).
 pub fn fts_query(input: &str) -> Option<String> {
     let terms: Vec<String> = input
         .split(|c: char| !c.is_alphanumeric())
         .filter(|t| !t.is_empty())
-        .map(|t| format!("\"{}\"*", t.to_lowercase()))
+        .map(|t| format!("\"{}\"*", plural_stem(&t.to_lowercase())))
         .collect();
     (!terms.is_empty()).then(|| terms.join(" "))
+}
+
+/// "matas" → "mata", "canciones" → "cancion"; short words stay as they are.
+fn plural_stem(word: &str) -> &str {
+    let n = word.chars().count();
+    if n >= 6
+        && let Some(stem) = word.strip_suffix("ones")
+    {
+        return &word[..stem.len() + 2];
+    }
+    if n >= 4
+        && word.chars().all(char::is_alphabetic)
+        && let Some(stem) = word.strip_suffix('s')
+    {
+        return stem;
+    }
+    word
 }
 
 /// Maps a `tracks` row selected with [`TRACK_COLUMNS`] to a `Track`.
@@ -117,6 +135,9 @@ mod tests {
         assert_eq!(fts_query("Bad bun").as_deref(), Some("\"bad\"* \"bun\"*"));
         assert_eq!(fts_query("  \"OR\" -* ").as_deref(), Some("\"or\"*"));
         assert_eq!(fts_query("¿?"), None);
+        assert_eq!(fts_query("me matas").as_deref(), Some("\"me\"* \"mata\"*"));
+        assert_eq!(fts_query("canciones").as_deref(), Some("\"cancion\"*"));
+        assert_eq!(fts_query("tus 22s").as_deref(), Some("\"tus\"* \"22s\"*"));
     }
 
     #[test]

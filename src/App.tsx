@@ -180,9 +180,12 @@ function App() {
   return (
     <>
       <Router root={Layout}>{routes}</Router>
-      {/* Mamut's intro first, then Sonora's loading screen (the app loads behind both). */}
-      <Show when={introDone()} fallback={<IntroVideo onDone={() => setIntroDone(true)} />}>
-        <Splash />
+      {/* Mamut's intro on top, Sonora's loading screen right under it from the
+          start (the app loads behind both): when the intro fades out the
+          loading screen is already there, and it stays until all is loaded. */}
+      <Splash hold={!introDone()} />
+      <Show when={!introDone()}>
+        <IntroVideo onDone={() => setIntroDone(true)} />
       </Show>
     </>
   );

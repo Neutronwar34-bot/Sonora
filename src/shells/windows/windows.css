@@ -117,6 +117,16 @@
   overflow: auto;
 }
 
+/* The panel window has its own title bar: no second title, and some room
+   so the content doesn't touch the frame (T5.43). */
+[data-shell="windows"] [data-window="panel"] [data-ui="panel-title"] {
+  display: none;
+}
+
+[data-shell="windows"] [data-window="panel"] [data-region="panel"] {
+  padding: 4px 8px 8px;
+}
+
 [data-shell="windows"] [data-window="player"] [data-ui="player-bar"] {
   display: flex;
   flex-direction: column;

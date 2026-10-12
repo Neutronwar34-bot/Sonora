@@ -1,0 +1,30 @@
+/* Verde (docs/themes/11-verde.md): Spotify's look with the system's fonts,
+   so nothing extra is downloaded. */
+[data-theme="verde"] {
+  color-scheme: dark;
+  --bg: #121212;
+  --bg-elevated: #1f1f1f;
+  --bg-sunken: #000000;
+  --fg: #ffffff;
+  --fg-muted: #b3b3b3;
+  --fg-subtle: #7a7a7a;
+  --accent: #1ed760;
+  --accent-hover: #3be477;
+  --accent-fg: #000000;
+  --danger: #f3727f;
+  --success: #1ed760;
+  --border: #2a2a2a;
+  --focus-ring: #ffffff;
+  --font-display:
+    "Segoe UI Variable Display", "Segoe UI", "Helvetica Neue", Roboto, Arial, sans-serif;
+  --font-body: "Segoe UI Variable Text", "Segoe UI", "Helvetica Neue", Roboto, Arial, sans-serif;
+  --font-mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 500px;
+  --space-unit: 4px;
+  --row-height: 56px;
+  --duration-fast: 100ms;
+  --duration-base: 200ms;
+  --easing: cubic-bezier(0.3, 0, 0, 1);
+}

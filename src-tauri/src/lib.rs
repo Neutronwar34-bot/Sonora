@@ -26,6 +26,7 @@ mod player;
 mod playlist_files;
 mod protocols;
 mod scrobble;
+mod search_boost;
 mod secrets;
 mod shortcuts;
 mod spotify_account;

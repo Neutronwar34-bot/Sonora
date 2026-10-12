@@ -1,0 +1,349 @@
+/* Verde component styles (docs/themes/11-verde.md). Spotify's desktop look:
+   rounded panels over a black frame, bold white type, grey text, one green.
+   Only transform/opacity animate; no blur, no extra fonts. */
+
+/* ------------------------------------------------------------- frame */
+[data-theme="verde"] body {
+  background: #000;
+}
+
+/* Thin dark scrollbars; shelf rows keep theirs out of sight until used. */
+[data-theme="verde"] {
+  scrollbar-color: #4d4d4d transparent;
+}
+
+[data-theme="verde"] [data-ui="shelf-items"][data-layout="row"] {
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+
+[data-theme="verde"] [data-ui="shelf-items"][data-layout="row"]:hover {
+  scrollbar-color: #4d4d4d transparent;
+}
+
+[data-theme="verde"] [data-shell="classic"] {
+  gap: 8px;
+  padding: 8px 8px 0;
+  background: #000;
+}
+
+[data-theme="verde"] [data-shell="classic"] > [data-region="nav"],
+[data-theme="verde"] [data-shell="classic"] > [data-region="content"],
+[data-theme="verde"] [data-shell="classic"] > [data-region="panel"] {
+  border: 0;
+  border-radius: var(--radius-md);
+  background: var(--bg);
+}
+
+[data-theme="verde"] [data-shell="classic"] > [data-region="nav"] {
+  padding: calc(var(--space-unit) * 2);
+}
+
+[data-theme="verde"] [data-shell="classic"] > [data-region="player"] {
+  height: 80px;
+  border: 0;
+  background: #000;
+}
+
+/* ------------------------------------------------------------- type */
+[data-theme="verde"] [data-ui="page-title"],
+[data-theme="verde"] [data-ui="now-playing-title"] {
+  font-family: var(--font-display);
+  font-weight: 800;
+  letter-spacing: -0.03em;
+}
+
+[data-theme="verde"] [data-view] > [data-ui="page-title"] {
+  font-size: 32px;
+  margin: 0 0 calc(var(--space-unit) * 4);
+}
+
+[data-theme="verde"] [data-ui="section-title"],
+[data-theme="verde"] [data-ui="shelf-title"],
+[data-theme="verde"] [data-ui="panel-title"] {
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+[data-theme="verde"] [data-ui="time"],
+[data-theme="verde"] [data-ui="cell-duration"],
+[data-theme="verde"] [data-ui="cell-index"] {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ------------------------------------------------------------- nav */
+[data-theme="verde"] [data-ui="nav-item"] {
+  color: var(--fg-muted);
+  font-weight: 700;
+  transition: color var(--duration-fast) var(--easing);
+}
+
+[data-theme="verde"] [data-ui="nav-item"]:hover {
+  background: none;
+  color: var(--fg);
+}
+
+[data-theme="verde"] [data-ui="nav-item"].active {
+  background: #2a2a2a;
+  color: var(--fg);
+}
+
+[data-theme="verde"] [data-ui="sidebar-item"]:hover {
+  background: #1a1a1a;
+}
+
+/* ------------------------------------------------------------- buttons */
+/* The green play button: black triangle, grows a little on hover. */
+[data-theme="verde"] [data-ui="play-button"],
+[data-theme="verde"] [data-ui="card-play"] {
+  background: var(--accent);
+  color: #000;
+  transition: transform var(--duration-fast) var(--easing);
+}
+
+[data-theme="verde"] [data-ui="play-button"]:hover:not(:disabled),
+[data-theme="verde"] [data-ui="card-play"]:hover {
+  background: var(--accent-hover);
+  transform: scale(1.04);
+}
+
+[data-theme="verde"] [data-region="player"] [data-ui="play-button"] {
+  width: 36px;
+  height: 36px;
+  background: var(--fg);
+}
+
+[data-theme="verde"] [data-ui="button"] {
+  border-color: #7c7c7c;
+  font-weight: 700;
+  transition: transform var(--duration-fast) var(--easing);
+}
+
+[data-theme="verde"] [data-ui="button"]:hover:not(:disabled) {
+  border-color: var(--fg);
+  transform: scale(1.04);
+}
+
+[data-theme="verde"] [data-ui="button"][data-variant="primary"] {
+  background: var(--accent);
+  color: #000;
+}
+
+[data-theme="verde"] [data-ui="icon-button"][aria-pressed="true"] {
+  color: var(--accent);
+}
+
+/* Filter chips (Todo / Canciones / Álbumes…): grey pills, white when on. */
+[data-theme="verde"] [data-ui="tabs"] button,
+[data-theme="verde"] [data-ui="chip"] {
+  padding: 6px 14px;
+  border: 0;
+  background: #2a2a2a;
+  color: var(--fg);
+  font-size: 14px;
+}
+
+[data-theme="verde"] [data-ui="tabs"] button:hover,
+[data-theme="verde"] [data-ui="chip"]:hover:not(:disabled) {
+  background: #333;
+}
+
+[data-theme="verde"] [data-ui="tabs"] button[aria-selected="true"] {
+  background: var(--fg);
+  color: #000;
+}
+
+/* ------------------------------------------------------------- progress */
+[data-theme="verde"] [data-ui="progress"] input::-webkit-slider-runnable-track,
+[data-theme="verde"] [data-ui="volume"] input::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+}
+
+/* ------------------------------------------------------------- rows */
+[data-theme="verde"] [data-ui="track-row"] {
+  border-radius: var(--radius-sm);
+}
+
+[data-theme="verde"] [data-ui="track-row"]:hover {
+  background: rgb(255 255 255 / 0.1);
+}
+
+[data-theme="verde"] [data-ui="track-row"][data-selected] {
+  background: rgb(255 255 255 / 0.2);
+}
+
+[data-theme="verde"] [data-ui="track-row"][data-playing] [data-ui="track-title"] {
+  color: var(--accent);
+}
+
+/* The number turns into a play icon on hover. */
+[data-theme="verde"] [data-ui="track-row"]:hover [data-ui="row-number"] {
+  display: none;
+}
+
+[data-theme="verde"] [data-ui="track-row"]:hover [data-ui="row-play"] {
+  display: inline-flex;
+  color: var(--fg);
+}
+
+/* ------------------------------------------------------------- covers and cards */
+[data-theme="verde"] [data-ui="cover"] {
+  border-radius: var(--radius-sm);
+}
+
+[data-theme="verde"] [data-ui="card"] {
+  border-radius: var(--radius-md);
+  transition: background var(--duration-base) var(--easing);
+}
+
+[data-theme="verde"] [data-ui="card"]:hover {
+  background: #1f1f1f;
+}
+
+[data-theme="verde"] [data-ui="card"] [data-ui="cover"] {
+  border-radius: 6px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.5);
+}
+
+[data-theme="verde"] [data-ui="card"][data-round] [data-ui="cover"] {
+  border-radius: 50%;
+}
+
+/* The play button rises over the cover's corner. */
+[data-theme="verde"] [data-ui="card-play"] {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  box-shadow: 0 8px 8px rgb(0 0 0 / 0.3);
+  transform: translateY(8px);
+}
+
+[data-theme="verde"] [data-ui="card"]:hover [data-ui="card-play"] {
+  transform: none;
+}
+
+[data-theme="verde"] [data-ui="card-subtitle"] {
+  color: var(--fg-muted);
+}
+
+/* Home quick tiles: translucent grey, cover on the left. */
+[data-theme="verde"] [data-ui="quick-tile"] {
+  border-radius: var(--radius-sm);
+  background: rgb(255 255 255 / 0.07);
+  font-weight: 700;
+  transition: background var(--duration-base) var(--easing);
+}
+
+[data-theme="verde"] [data-ui="quick-tile"]:hover {
+  background: rgb(255 255 255 / 0.2);
+}
+
+[data-theme="verde"] [data-ui="quick-icon"] {
+  background: linear-gradient(135deg, #450af5, #8e8ee5);
+  color: #fff;
+}
+
+[data-theme="verde"] [data-ui="mood-tile"] {
+  border-radius: var(--radius-md);
+}
+
+[data-theme="verde"] [data-view="now-playing"] [data-ui="now-playing-cover"] [data-ui="cover"] {
+  border-radius: var(--radius-md);
+  box-shadow: 0 8px 40px rgb(0 0 0 / 0.5);
+}
+
+/* ------------------------------------------------------------- page header */
+/* A field of the cover's colors fading into the page (pre-blurred image). */
+[data-theme="verde"] [data-ui="page-header"] {
+  position: relative;
+  isolation: isolate;
+  min-height: 300px;
+  margin: calc(var(--space-unit) * -6) calc(var(--space-unit) * -8) calc(var(--space-unit) * 6);
+  padding: calc(var(--space-unit) * 12) calc(var(--space-unit) * 8) calc(var(--space-unit) * 6);
+}
+
+[data-theme="verde"] [data-ui="page-field"] {
+  display: block;
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  border-radius: var(--radius-md) var(--radius-md) 0 0;
+}
+
+[data-theme="verde"] [data-ui="page-field"] img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+  transition: opacity 500ms var(--easing);
+}
+
+[data-theme="verde"] [data-ui="page-field"] img.ready {
+  opacity: 0.55;
+}
+
+[data-theme="verde"] [data-ui="page-field"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to bottom, rgb(0 0 0 / 0.1), var(--bg));
+}
+
+[data-theme="verde"] [data-ui="page-header"] [data-ui="page-cover"] [data-ui="cover"] {
+  width: 232px;
+  border-radius: var(--radius-sm);
+  box-shadow: 0 4px 60px rgb(0 0 0 / 0.5);
+}
+
+[data-theme="verde"] [data-ui="page-header"] [data-ui="page-cover"][data-round] [data-ui="cover"] {
+  border-radius: 50%;
+}
+
+[data-theme="verde"] [data-ui="page-header"] [data-ui="page-title"] {
+  font-size: clamp(48px, 6.5vw, 96px);
+  line-height: 1;
+}
+
+/* ------------------------------------------------------------- queue panel */
+[data-theme="verde"] [data-ui="queue-entry"] {
+  border-radius: var(--radius-sm);
+}
+
+[data-theme="verde"] [data-ui="queue-entry"]:hover {
+  background: #1f1f1f;
+}
+
+[data-theme="verde"] [data-ui="panel-subtitle"] {
+  color: var(--fg);
+  font-size: 16px;
+  font-weight: 700;
+}
+
+/* ------------------------------------------------------------- overlays */
+/* One shadow, for menus and dialogs only. */
+[data-theme="verde"] [data-ui="context-menu"],
+[data-theme="verde"] [data-ui="dialog"],
+[data-theme="verde"] [data-ui="suggestions"] {
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: #282828;
+  box-shadow:
+    0 16px 24px rgb(0 0 0 / 0.3),
+    0 6px 8px rgb(0 0 0 / 0.2);
+}
+
+[data-theme="verde"] [data-ui="context-menu"] button:hover:not(:disabled) {
+  background: #3e3e3e;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-theme="verde"] [data-ui="card-play"],
+  [data-theme="verde"] [data-ui="button"],
+  [data-theme="verde"] [data-ui="play-button"] {
+    transition: none;
+  }
+}

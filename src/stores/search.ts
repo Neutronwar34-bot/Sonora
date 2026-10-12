@@ -1,6 +1,13 @@
 // Search state: remote results (YouTube Music) plus instant local matches.
 import { createStore, reconcile } from "solid-js/store";
-import { ipc, type SearchFilter, type SearchPage, type ShelfItem, type Track } from "../ipc";
+import {
+  ipc,
+  type SearchBoost,
+  type SearchFilter,
+  type SearchPage,
+  type ShelfItem,
+  type Track,
+} from "../ipc";
 
 export type FilterTab = "all" | SearchFilter;
 
@@ -63,10 +70,36 @@ export async function runSearch(query: string, filter: FilterTab) {
       continuation: page.continuation,
       loading: false,
     });
+    // The smart part comes after (T5.42): songs YouTube Music missed or
+    // ranked low ("me matas" → Morat's "Me Mata"), merged in when ready.
+    if (filter === "all" || filter === "songs") {
+      void ipc
+        .ytmSearchBoost(q)
+        .then((boost) => gen === generation && applyBoost(boost))
+        .catch(() => {});
+    }
   } catch (e) {
     if (gen !== generation) return;
     setSearch({ loading: false, error: e instanceof Error ? e.message : String(e) });
   }
+}
+
+/** Puts the smart search's songs first (and its top result, if any). */
+export function applyBoost(boost: SearchBoost) {
+  if (!boost.top && boost.songs.length === 0) return;
+  const top = boost.top ? ({ type: "track", item: boost.top } as ShelfItem) : search.top;
+  const topId = top?.type === "track" ? top.item.video_id : null;
+  const first = boost.songs.filter((t) => t.video_id !== topId);
+  const moved = new Set(first.map((t) => t.video_id));
+  // The plain top result, replaced, stays as the first plain song.
+  const oldTop = boost.top && search.top?.type === "track" ? [search.top] : [];
+  const rest = [...oldTop, ...search.items].filter(
+    (i) => i.type !== "track" || (!moved.has(i.item.video_id) && i.item.video_id !== topId),
+  );
+  setSearch({
+    top,
+    items: [...first.map((item) => ({ type: "track", item }) as ShelfItem), ...rest],
+  });
 }
 
 /** Next page of a filtered search (infinite scroll). */

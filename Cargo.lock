@@ -4976,6 +4976,7 @@ dependencies = [
  "sonora-ytm",
  "specta",
  "specta-typescript",
+ "strsim",
  "sys-locale",
  "sysinfo",
  "tauri",

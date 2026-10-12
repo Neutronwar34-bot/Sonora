@@ -6,6 +6,7 @@ import { createSignal, For, Show } from "solid-js";
 import { defaultPlaylistName, readDraggedTracks, TRACKS_MIME } from "../hooks/trackActions";
 import { t } from "../i18n";
 import { ipc, type PlaylistFolder, type PlaylistInfo } from "../ipc";
+import { isAndroid } from "../lib/platform";
 import { addToPlaylist, createPlaylist, library } from "../stores/library";
 import { settings } from "../stores/settings";
 import {
@@ -264,7 +265,7 @@ export default function SidebarPlaylists() {
       <A
         href={`/playlist/${p.list.id}`}
         data-ui="sidebar-item"
-        draggable="true"
+        draggable={isAndroid ? undefined : "true"}
         onDragStart={(e) => {
           e.dataTransfer?.setData(PLAYLIST_MIME, p.list.id);
           if (e.dataTransfer) e.dataTransfer.effectAllowed = "move";

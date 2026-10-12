@@ -150,7 +150,9 @@
   overflow-y: auto;
   padding: calc(var(--space-unit) * 4) calc(var(--space-unit) * 4)
     calc(var(--space-unit) * 4 + var(--inset-bottom, env(safe-area-inset-bottom, 0px)));
-  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  /* Capped: pill themes (Neo, Verde) carved the top into an oval that hid
+     the title and the close button (T5.43). */
+  border-radius: min(var(--radius-lg), 20px) min(var(--radius-lg), 20px) 0 0;
   background: var(--bg-elevated);
   box-shadow: 0 -8px 32px rgb(0 0 0 / 0.35);
 }
@@ -190,7 +192,7 @@ html[data-mobile] [data-ui="context-menu"] {
   max-height: 70vh;
   overflow-y: auto;
   padding-bottom: var(--inset-bottom, env(safe-area-inset-bottom, 0px));
-  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  border-radius: min(var(--radius-lg), 20px) min(var(--radius-lg), 20px) 0 0;
 }
 
 html[data-mobile] [data-ui="context-menu"] [role="menuitem"] {

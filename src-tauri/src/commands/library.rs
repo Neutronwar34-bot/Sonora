@@ -206,6 +206,13 @@ pub async fn lib_recent_plays(
     read(&state, move |c| likes::recent_plays(c, offset, limit)).await
 }
 
+/// Ids of the playlists played most recently, newest first.
+#[tauri::command]
+#[specta::specta]
+pub async fn lib_recent_playlists(state: State<'_, AppState>, limit: u32) -> AppResult<Vec<String>> {
+    read(&state, move |c| playlists::recently_played(c, limit)).await
+}
+
 /// Listening statistics for `[from, to)` (Unix seconds); `offset_min` is the
 /// local time zone in minutes east of UTC, for hours and days.
 #[tauri::command]

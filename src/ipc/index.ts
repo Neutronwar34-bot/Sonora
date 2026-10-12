@@ -67,6 +67,7 @@ export type {
   QueueEntry,
   QueueView,
   RepeatMode,
+  SearchBoost,
   SearchFilter,
   SearchPage,
   Settings,
@@ -158,6 +159,8 @@ export const ipc = {
   libTracksRange: (...a: Args<typeof commands.libTracksRange>) =>
     call(commands.libTracksRange(...a)),
   libRecentPlays: (offset: number, limit: number) => call(commands.libRecentPlays(offset, limit)),
+  libRecentPlaylists: (limit: number) => call(commands.libRecentPlaylists(limit)),
+  ytmSearchBoost: (query: string) => call(commands.ytmSearchBoost(query)),
   videoSource: (track: Track) => call(commands.videoSource(track)),
   shareLinks: (track: Track) => call(commands.shareLinks(track)),
   statsSummary: (from: number, to: number, offsetMin: number) =>

@@ -24,7 +24,7 @@ import {
 import { t } from "../i18n";
 import type { PlayContext, Track } from "../ipc";
 import { toTrackView } from "../lib/format";
-import { isTap } from "../lib/platform";
+import { isAndroid, isTap } from "../lib/platform";
 import { downloadedIds, downloadTracks } from "../stores/downloads";
 import { likedIds, toggleLiked } from "../stores/library";
 import { player } from "../stores/player";
@@ -345,7 +345,7 @@ export default function TrackList(props: TrackListProps) {
                         item.index === props.tracks.length - 1) ||
                       undefined
                     }
-                    draggable="true"
+                    draggable={isAndroid ? undefined : "true"}
                     onDragStart={(e) => onDragStart(e, item.index)}
                     onDragOver={(e) => onDragOver(e, item.index)}
                     onDrop={(e) => onDrop(e, item.index)}

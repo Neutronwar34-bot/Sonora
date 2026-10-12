@@ -40,6 +40,7 @@ sonora-library.workspace = true
 sonora-cache.workspace = true
 sonora-downloads.workspace = true
 sonora-sync.workspace = true
+strsim = "0.11.1"
 sonora-cloud.workspace = true
 sonora-integrations.workspace = true
 tauri-plugin-dialog = "2"

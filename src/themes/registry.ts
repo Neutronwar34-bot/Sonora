@@ -63,6 +63,11 @@ export const THEMES: Record<string, ThemeModule> = {
     tokens: () => import("./aurora/tokens.css?inline"),
     skin: () => import("./aurora/skin.css?inline"),
   },
+  verde: {
+    manifest: () => import("./verde/manifest"),
+    tokens: () => import("./verde/tokens.css?inline"),
+    skin: () => import("./verde/skin.css?inline"),
+  },
 };
 
 export const DEFAULT_THEME = "neo";

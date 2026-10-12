@@ -174,6 +174,24 @@ pub fn spotify_made(conn: &Connection) -> Result<Vec<PlaylistInfo>> {
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
 }
 
+/// Ids of the playlists played most recently, newest first (from the plays'
+/// context, so playlists the sync keeps updating don't jump ahead).
+pub fn recently_played(conn: &Connection, limit: u32) -> Result<Vec<String>> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT p.id FROM (
+           SELECT json_extract(context, '$.id') AS id, max(played_at) AS at
+             FROM plays
+            WHERE context LIKE '{\"kind\":\"playlist\"%'
+            GROUP BY 1
+         ) r
+         JOIN playlists p ON p.id = r.id
+        ORDER BY r.at DESC
+        LIMIT ?1",
+    )?;
+    let ids = stmt.query_map([limit], |r| r.get(0))?;
+    Ok(ids.collect::<rusqlite::Result<Vec<String>>>()?)
+}
+
 /// The user's playlists in sidebar order (pinned first); generated ones aside.
 pub fn list(conn: &Connection) -> Result<Vec<PlaylistInfo>> {
     let sql = format!("{INFO_SQL} WHERE p.system_kind IS NULL ORDER BY p.pinned DESC, p.position");
@@ -1011,6 +1029,34 @@ mod tests {
         assert_eq!(a.len(), 36);
         assert_eq!(&a[14..15], "4");
         assert_ne!(a, new_id());
+    }
+
+    #[test]
+    fn recently_played_follows_the_plays() {
+        let (_d, db) = open();
+        db.write_blocking(|c| {
+            let old = create(c, "Old", None)?;
+            let new = create(c, "New", None)?;
+            let untouched = create(c, "Updated by the sync", None)?;
+            add_items(c, &untouched, &[track("u")], None)?;
+            for (pl, at) in [(&old, 10), (&new, 30), (&old, 20)] {
+                let context = format!(r#"{{"kind":"playlist","id":"{pl}","name":"x"}}"#);
+                crate::tracks::record_play(
+                    c,
+                    &crate::tracks::Play {
+                        track: track("a"),
+                        played_ms: 60_000,
+                        skipped: false,
+                        context: Some(context),
+                        played_at: at,
+                    },
+                )?;
+            }
+            assert_eq!(recently_played(c, 10)?, vec![new.clone(), old.clone()]);
+            assert_eq!(recently_played(c, 1)?, vec![new]);
+            Ok(())
+        })
+        .unwrap();
     }
 
     #[test]
