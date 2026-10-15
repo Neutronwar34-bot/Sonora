@@ -51,6 +51,8 @@ const en: Messages = {
   "queue.added": "Added to queue: {count}",
   "queue.addedNext": "Playing next: {count}",
   "queue.fromSearch": "search “{query}”",
+  "menu.open": "Open",
+  "releases.toast": "New from {artist}: {title}",
   "menu.playNext": "Play next",
   "menu.addToQueue": "Add to queue",
   "menu.goToArtist": "Go to artist",
@@ -782,6 +784,7 @@ const en: Messages = {
   "likesImport.failed": "No equivalent on YouTube Music",
   "likesImport.reviewHint": "You can pick them by hand later in Sync → Liked songs.",
   "likesImport.background": "Keep going in the background",
+  "likesImport.reviewNow": "Review now",
   "likesRestore.button": "Restore likes on Spotify",
   "likesRestore.title": "Restore your likes on Spotify",
   "likesRestore.intro":

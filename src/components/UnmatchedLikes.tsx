@@ -1,7 +1,7 @@
 // Manual review of liked Spotify songs with no equivalent found (T5.20):
 // like the review of a sync job, the user searches and picks the right
 // song (liked at once and remembered) or skips it.
-import { createResource, createSignal, For, Show } from "solid-js";
+import { createResource, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { t } from "../i18n";
 import { type Candidate, ipc, type UnmatchedLike } from "../ipc";
@@ -33,8 +33,22 @@ function Row(p: { like: UnmatchedLike; onDone: () => void }) {
       showToast(t("errors.saveFailed"), "error");
     }
   };
+  // Candidates show up by themselves when the row comes into view (no
+  // "Search" click per song); the field still allows another search.
+  let row: HTMLLIElement | undefined;
+  onMount(() => {
+    if (!row || typeof IntersectionObserver === "undefined") return;
+    const seen = new IntersectionObserver((entries) => {
+      if (entries.some((e) => e.isIntersecting)) {
+        seen.disconnect();
+        if (results() === null && !busy()) void search();
+      }
+    });
+    seen.observe(row);
+    onCleanup(() => seen.disconnect());
+  });
   return (
-    <li data-ui="sync-review-item">
+    <li data-ui="sync-review-item" ref={row}>
       <p data-ui="sync-source">
         <span data-ui="track-title">{p.like.title}</span>
         <span data-ui="track-artists">
@@ -81,8 +95,8 @@ function Row(p: { like: UnmatchedLike; onDone: () => void }) {
 }
 
 /** "N liked songs without a match: review" and the list itself. */
-export default function UnmatchedLikes() {
-  const [open, setOpen] = createSignal(false);
+export default function UnmatchedLikes(p: { startOpen?: boolean }) {
+  const [open, setOpen] = createSignal(!!p.startOpen);
   const [list, { refetch }] = createResource(() =>
     ipc.mirrorUnmatchedLikes().catch(() => [] as UnmatchedLike[]),
   );

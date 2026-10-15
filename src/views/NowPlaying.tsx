@@ -7,6 +7,7 @@
 import { A, useNavigate } from "@solidjs/router";
 import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { Dynamic } from "solid-js/web";
+import ArtistLinks from "../components/ArtistLinks";
 import { Icon } from "../components/Icon";
 import LyricsPanel from "../components/LyricsPanel";
 import { ConnectWhere, useSmoothPosition } from "../components/PlayerBar";
@@ -14,32 +15,12 @@ import { contextName } from "../components/QueuePanel";
 import VideoPane from "../components/VideoPane";
 import { openPlaylistPicker, openTrackMenu } from "../hooks/trackActions";
 import { t } from "../i18n";
-import type { Track } from "../ipc";
 import { artistNames } from "../lib/format";
 import { blurUrl } from "../lib/images";
 import { activeRemote, remoteActions, remotePosition } from "../stores/connect";
 import { likedIds, toggleLiked } from "../stores/library";
 import { player, playerActions, position, queue } from "../stores/player";
 import { slot } from "../themes/registry";
-
-function Artists(p: { track: Track }) {
-  return (
-    <For each={p.track.artists}>
-      {(a, i) => (
-        <>
-          {i() > 0 && ", "}
-          <Show when={a.id} fallback={a.name}>
-            {(id) => (
-              <A href={`/artist/${id()}`} data-ui="plain-link">
-                {a.name}
-              </A>
-            )}
-          </Show>
-        </>
-      )}
-    </For>
-  );
-}
 
 export default function NowPlayingView() {
   const navigate = useNavigate();
@@ -181,7 +162,7 @@ export default function NowPlayingView() {
                 <div data-ui="np-titles">
                   <h1 data-ui="now-playing-title">{tr().title}</h1>
                   <p data-ui="now-playing-artists">
-                    <Artists track={tr()} />
+                    <ArtistLinks track={tr()} />
                   </p>
                 </div>
                 <button

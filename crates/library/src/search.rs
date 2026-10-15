@@ -102,6 +102,46 @@ pub fn search_local(conn: &Connection, input: &str, limit: u32) -> Result<Vec<Tr
     );
     let mut stmt = conn.prepare_cached(&sql)?;
     let rows = stmt.query_map((q, limit.min(500)), track_from_row)?;
+    let mut out = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+    // A line of a song: its stored lyrics (songs played with lyrics shown).
+    if out.len() < limit as usize {
+        for t in by_lyrics(conn, input, limit)? {
+            if out.len() == limit as usize {
+                break;
+            }
+            if !out.iter().any(|o| o.video_id == t.video_id) {
+                out.push(t);
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Tracks whose stored lyrics contain `input` (three words or more, so a
+/// common word doesn't list half the library).
+fn by_lyrics(conn: &Connection, input: &str, limit: u32) -> Result<Vec<Track>> {
+    let words: Vec<&str> = input.split_whitespace().collect();
+    if words.len() < 3 {
+        return Ok(Vec::new());
+    }
+    let phrase = words.join(" ").to_lowercase();
+    let escaped: String = phrase
+        .chars()
+        .flat_map(|c| match c {
+            '%' | '_' | '!' => vec!['!', c],
+            c => vec![c],
+        })
+        .collect();
+    let pattern = format!("%{escaped}%");
+    let sql = format!(
+        "SELECT {TRACK_COLUMNS} FROM lyrics l
+         JOIN tracks t ON t.id = l.track_id
+         WHERE lower(coalesce(l.plain, l.synced, '')) LIKE ?1 ESCAPE '!'
+         ORDER BY t.play_count DESC
+         LIMIT ?2"
+    );
+    let mut stmt = conn.prepare_cached(&sql)?;
+    let rows = stmt.query_map((pattern, limit.min(500)), track_from_row)?;
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
 }
 
@@ -165,5 +205,34 @@ mod tests {
         let accents = db.read(|c| search_local(c, "cancion", 10)).unwrap();
         assert_eq!(accents[0].title, "Canción");
         assert!(db.read(|c| search_local(c, "", 10)).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_line_of_the_lyrics_finds_the_song() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Database::open(&dir.path().join("sonora.db")).unwrap();
+        db.write_blocking(|c| {
+            upsert_tracks(c, &[track("a", "Despacito", "Luis Fonsi"), track("b", "Otra", "X")])?;
+            crate::lyrics::put(
+                c,
+                "a",
+                "lrclib",
+                None,
+                Some("Pasito a pasito, suave suavecito
+Nos vamos pegando"),
+                None,
+            )
+        })
+        .unwrap();
+        let ids = |q: &'static str| -> Vec<String> {
+            db.read(move |c| search_local(c, q, 10))
+                .unwrap()
+                .into_iter()
+                .map(|t| t.video_id)
+                .collect()
+        };
+        assert_eq!(ids("PASITO A PASITO"), ["a"]);
+        // Two words are not enough to look in the lyrics.
+        assert!(ids("pasito suave").is_empty());
     }
 }

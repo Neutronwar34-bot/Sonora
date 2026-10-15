@@ -393,7 +393,15 @@ fn announce_release(app: &AppHandle, artist: &str, album: &AlbumSummary) {
     };
     if let Err(e) = n.builder().title(title).body(&album.title).show() {
         tracing::debug!("release notification not shown: {e}");
+        return;
     }
+    use tauri_specta::Event;
+    let _ = crate::events::ReleaseAnnounced {
+        album_id: album.id.clone(),
+        title: album.title.clone(),
+        artist: artist.to_owned(),
+    }
+    .emit(app);
 }
 
 /// Spotify's "Discover Weekly" (id, last refresh) when the user takes it

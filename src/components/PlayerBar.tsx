@@ -1,8 +1,9 @@
 // Player controls region, composed from slots so themes can restyle each part.
-import { A } from "@solidjs/router";
+import { A, useNavigate } from "@solidjs/router";
 import { createEffect, createSignal, on, onCleanup, onMount, Show } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { useLevels } from "../hooks/levels";
+import { openTrackMenu } from "../hooks/trackActions";
 import { t } from "../i18n";
 import { ipc } from "../ipc";
 import { artistNames } from "../lib/format";
@@ -12,6 +13,7 @@ import { interpolatedPosition, player, playerActions, position } from "../stores
 import { settings, updateSettings } from "../stores/settings";
 import { openContextMenu, rightPanel, togglePanel } from "../stores/ui";
 import { activeTheme, slot } from "../themes/registry";
+import ArtistLinks from "./ArtistLinks";
 import ConnectButton, { openDeviceMenu } from "./ConnectButton";
 import { Icon } from "./Icon";
 
@@ -181,6 +183,7 @@ export default function PlayerBar() {
     },
   };
 
+  const navigate = useNavigate();
   return (
     <div data-ui="player-bar">
       <div data-ui="now-playing-mini">
@@ -195,11 +198,16 @@ export default function PlayerBar() {
               />
               {/* Keyed on the track: a new block per song lets themes animate the change. */}
               <Show when={tr().video_id} keyed>
-                <div data-ui="mini-meta">
+                <div
+                  data-ui="mini-meta"
+                  onContextMenu={(e) => openTrackMenu(e, [tr()], { navigate })}
+                >
                   <A href="/now-playing" data-ui="mini-title">
                     {tr().title}
                   </A>
-                  <span data-ui="mini-artists">{artistNames(tr())}</span>
+                  <span data-ui="mini-artists" title={artistNames(tr())}>
+                    <ArtistLinks track={tr()} />
+                  </span>
                   <ConnectWhere />
                 </div>
               </Show>

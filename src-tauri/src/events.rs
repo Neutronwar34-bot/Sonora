@@ -35,6 +35,15 @@ pub struct LibraryChanged {
     pub playlist_id: Option<String>,
 }
 
+/// A release notification was shown: the app opens the album when the
+/// user comes back to it right after (tapping the notification).
+#[derive(Debug, Clone, Serialize, Deserialize, Type, tauri_specta::Event)]
+pub struct ReleaseAnnounced {
+    pub album_id: String,
+    pub title: String,
+    pub artist: String,
+}
+
 /// Bytes downloaded so far for one job.
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct DownloadProgress {

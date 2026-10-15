@@ -493,6 +493,7 @@ export const events = {
 	mirrorChanged: makeEvent<MirrorChanged>("mirror-changed"),
 	playerStateChanged: makeEvent<PlayerStateChanged>("player-state-changed"),
 	queueChanged: makeEvent<QueueChanged>("queue-changed"),
+	releaseAnnounced: makeEvent<ReleaseAnnounced>("release-announced"),
 	segmentSkipped: makeEvent<SegmentSkipped>("segment-skipped"),
 	settingsChanged: makeEvent<SettingsChanged>("settings-changed"),
 	syncJobChanged: makeEvent<SyncJobChanged>("sync-job-changed"),
@@ -1311,6 +1312,16 @@ export type RegionSettings = {
 	country: string | null,
 	/**  Content language (`hl`); `None` follows the interface language. */
 	content_language: string | null,
+};
+
+/**
+ *  A release notification was shown: the app opens the album when the
+ *  user comes back to it right after (tapping the notification).
+ */
+export type ReleaseAnnounced = {
+	album_id: string,
+	title: string,
+	artist: string,
 };
 
 export type RemoteKind = 

@@ -50,6 +50,8 @@ const es = {
   "queue.added": "Añadidas a la cola: {count}",
   "queue.addedNext": "Sonarán a continuación: {count}",
   "queue.fromSearch": "búsqueda «{query}»",
+  "menu.open": "Abrir",
+  "releases.toast": "Nuevo de {artist}: {title}",
   "menu.playNext": "Reproducir a continuación",
   "menu.addToQueue": "Añadir a la cola",
   "menu.goToArtist": "Ir al artista",
@@ -786,6 +788,7 @@ const es = {
   "likesImport.failed": "Sin equivalente en YouTube Music",
   "likesImport.reviewHint": "Puedes elegirlas a mano después en Sincronizar → Me gusta.",
   "likesImport.background": "Seguir en segundo plano",
+  "likesImport.reviewNow": "Revisar ahora",
   "likesRestore.button": "Restaurar me gusta en Spotify",
   "likesRestore.title": "Restaurar tus me gusta en Spotify",
   "likesRestore.intro":

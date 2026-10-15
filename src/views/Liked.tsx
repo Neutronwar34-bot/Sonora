@@ -4,6 +4,7 @@ import { Dynamic } from "solid-js/web";
 import LibrarySourceSwitch from "../components/LibrarySourceSwitch";
 import SyncLikesButton from "../components/SyncLikesButton";
 import TrackList from "../components/TrackList";
+import UnmatchedLikes from "../components/UnmatchedLikes";
 import { createRangeList } from "../hooks/rangeList";
 import { playFromSlice } from "../hooks/trackActions";
 import { t } from "../i18n";
@@ -61,6 +62,7 @@ export default function LikedView() {
         <SyncLikesButton />
         <LibrarySourceSwitch />
       </Dynamic>
+      <UnmatchedLikes />
       <Show
         when={!list.loaded() || list.count() > 0}
         fallback={

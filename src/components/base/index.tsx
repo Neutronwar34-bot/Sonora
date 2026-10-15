@@ -6,8 +6,9 @@ import { t } from "../../i18n";
 import { EQ_FREQUENCIES } from "../../lib/eqPresets";
 import { artistNames, formatDuration } from "../../lib/format";
 import { blurUrl, imgUrl } from "../../lib/images";
-import type { SlotComponents, SlotProps } from "../../themes/contracts";
 // Used at render time only (the registry imports this module too).
+import { openContextMenu } from "../../stores/ui";
+import type { SlotComponents, SlotProps } from "../../themes/contracts";
 import { slot } from "../../themes/registry";
 import { Icon, type IconName, isIconName } from "../Icon";
 import "./base.css";
@@ -275,7 +276,16 @@ function Card(p: {
   onPlay?: () => void;
 }) {
   return (
-    <div data-ui="card" data-round={p.round || undefined}>
+    <div
+      data-ui="card"
+      data-round={p.round || undefined}
+      onContextMenu={(e) =>
+        openContextMenu(e, [
+          ...(p.onPlay ? [{ id: "play", label: t("player.play"), run: () => p.onPlay?.() }] : []),
+          { id: "open", label: t("menu.open"), run: () => p.onOpen() },
+        ])
+      }
+    >
       <button type="button" data-ui="card-open" onClick={p.onOpen}>
         <Dynamic component={slot("CoverArt")} url={p.thumbUrl} size={160} alt="" />
         <span data-ui="card-title">{p.title}</span>

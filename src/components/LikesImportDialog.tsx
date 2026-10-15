@@ -9,6 +9,7 @@ import { t } from "../i18n";
 import { events, ipc, type LikesImportProgress } from "../ipc";
 import { showToast } from "../stores/ui";
 import { slot } from "../themes/registry";
+import UnmatchedLikes from "./UnmatchedLikes";
 
 export default function LikesImportDialog(p: { mode?: "import" | "restore"; onClose: () => void }) {
   let ref: HTMLDialogElement | undefined;
@@ -17,6 +18,7 @@ export default function LikesImportDialog(p: { mode?: "import" | "restore"; onCl
   const [probable, setProbable] = createSignal(true);
   const [progress, setProgress] = createSignal<LikesImportProgress | null>(null);
   const [failed, setFailed] = createSignal<string[]>([]);
+  const [reviewing, setReviewing] = createSignal(false);
   onMount(() => {
     ref?.showModal();
     let unlisten: (() => void) | undefined;
@@ -125,7 +127,25 @@ export default function LikesImportDialog(p: { mode?: "import" | "restore"; onCl
             <For each={failed()}>{(f) => <li>{f}</li>}</For>
           </ul>
           <Show when={!restore()}>
-            <p data-ui="setting-hint">{t("likesImport.reviewHint")}</p>
+            <Show
+              when={phase() === "done" && (progress()?.missing ?? 0) > 0}
+              fallback={<p data-ui="setting-hint">{t("likesImport.reviewHint")}</p>}
+            >
+              <Show
+                when={reviewing()}
+                fallback={
+                  <Dynamic
+                    component={slot("Button")}
+                    variant="primary"
+                    onClick={() => setReviewing(true)}
+                  >
+                    {t("likesImport.reviewNow")}
+                  </Dynamic>
+                }
+              >
+                <UnmatchedLikes startOpen />
+              </Show>
+            </Show>
           </Show>
         </Show>
         <Dynamic component={slot("Button")} onClick={() => p.onClose()}>

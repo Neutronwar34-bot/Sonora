@@ -225,6 +225,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             EnrichChanged,
             MirrorChanged,
             ConnectDevicesChanged,
+            crate::events::ReleaseAnnounced,
             crate::mirror::LikesImportProgress
         ])
         // Millisecond timestamps and durations fit in f64 without precision loss (< 2^53).
