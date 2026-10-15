@@ -17,6 +17,7 @@ import { t } from "../i18n";
 import { ipc, type Track } from "../ipc";
 import { coverUrl } from "../lib/images";
 import { playlistTitle } from "../lib/playlistName";
+import { ask as askDj } from "../stores/dj";
 import { library, onLibraryChanged } from "../stores/library";
 import { queue } from "../stores/player";
 import { settings } from "../stores/settings";
@@ -129,11 +130,31 @@ export default function HomeView() {
         </Dynamic>
       </Show>
 
-      <Show when={(mixes()?.length ?? 0) > 0}>
-        <Dynamic component={slot("ShelfRow")} title={t("home.mixes")} layout="row">
-          <For each={mixes()}>{(m) => <LocalPlaylistCard playlist={m} />}</For>
-        </Dynamic>
-      </Show>
+      {/* The DJ opens the mixes, like on Spotify's home. */}
+      <Dynamic component={slot("ShelfRow")} title={t("home.mixes")} layout="row">
+        <div data-ui="card" data-dj>
+          <button type="button" data-ui="card-open" onClick={() => navigate("/dj")}>
+            <span data-ui="dj-cover" aria-hidden="true">
+              <Icon name="dj" size={56} />
+            </span>
+            <span data-ui="card-title">{t("nav.dj")}</span>
+            <span data-ui="card-subtitle">{t("dj.cardSubtitle")}</span>
+          </button>
+          <button
+            type="button"
+            data-ui="card-play"
+            class="round"
+            aria-label={t("dj.start")}
+            onClick={() => {
+              void askDj("");
+              navigate("/dj");
+            }}
+          >
+            <Icon name="play" />
+          </button>
+        </div>
+        <For each={mixes()}>{(m) => <LocalPlaylistCard playlist={m} />}</For>
+      </Dynamic>
 
       <Show when={(recent()?.length ?? 0) > 0}>
         <Dynamic

@@ -669,29 +669,75 @@ fn intro_for(title: &str, tracks: &[Track], hour: u32, es: bool) -> String {
     }
 }
 
-/// What the DJ says at the start of each block of songs.
+/// Picks one of several wordings, steady for a given song (no two sets say
+/// the same line for the same song in a row of blocks).
+fn pick<'a>(id: &str, salt: usize, options: &[&'a str]) -> &'a str {
+    let h = id.bytes().fold(salt as u64, |h, b| h.wrapping_mul(31).wrapping_add(u64::from(b)));
+    options[(h % options.len() as u64) as usize]
+}
+
+/// What the DJ says at the start of each block of songs: what kind of song
+/// comes (new to the listener, an old one, one of theirs, the same artist
+/// again), in several wordings, like a radio host instead of a template.
 fn lines_for(tracks: &[Track], heard: &HashSet<String>, es: bool) -> Vec<DjLine> {
+    let this_year = 1970 + unix_now() / (365 * 86_400 + 21_600);
     let mut out = Vec::new();
     for (i, t) in tracks.iter().enumerate().skip(BLOCK).step_by(BLOCK) {
         let artist = first_artist(t);
+        let title = &t.title;
         let new = !heard.contains(&t.video_id);
+        let again = tracks[..i].iter().any(|p| first_artist(p) == artist);
+        let old = t.year.filter(|y| this_year - i64::from(*y) >= 10);
         let n = i / BLOCK;
-        let text = match (new, n % 3, es) {
-            (true, _, true) => format!(
-                "Algo que no has escuchado: «{}» de {artist}. Dime si te gusta.",
-                t.title
-            ),
-            (true, _, false) => format!(
-                "Something you haven't heard: “{}” by {artist}. Let me know if you like it.",
-                t.title
-            ),
-            (false, 0, true) => format!("Una de las tuyas: «{}» de {artist}.", t.title),
-            (false, 0, false) => format!("One of yours: “{}” by {artist}.", t.title),
-            (false, 1, true) => format!("Seguimos con {artist}: «{}».", t.title),
-            (false, 1, false) => format!("Up next, {artist}: “{}”.", t.title),
-            (false, _, true) => format!("No te muevas, que viene «{}» de {artist}.", t.title),
-            (false, _, false) => format!("Stay right there, here's “{}” by {artist}.", t.title),
+        let template = match (new, old, again, es) {
+            (true, _, _, true) => pick(&t.video_id, n, &[
+                "Algo que no has escuchado: «{t}» de {a}. Dime si te gusta.",
+                "Te traigo algo nuevo: {a}, con «{t}». Si te gusta, dale like y te pongo más así.",
+                "Primera vez por aquí para «{t}» de {a}. Creo que te va a gustar.",
+            ]),
+            (true, _, _, false) => pick(&t.video_id, n, &[
+                "Something you haven't heard: “{t}” by {a}. Let me know if you like it.",
+                "Here's something new: {a} with “{t}”. Like it and I'll play more like this.",
+                "First time for “{t}” by {a}. I think you'll like this one.",
+            ]),
+            (false, Some(_), _, true) => pick(&t.video_id, n, &[
+                "Volvemos a {y}: «{t}» de {a}.",
+                "Un clásico de {y} que sigue sonando bien: «{t}», de {a}.",
+                "Retrocedemos a {y} con {a} y «{t}».",
+            ]),
+            (false, Some(_), _, false) => pick(&t.video_id, n, &[
+                "Back to {y}: “{t}” by {a}.",
+                "A {y} classic that still hits: “{t}” by {a}.",
+                "Rewinding to {y} with {a} and “{t}”.",
+            ]),
+            (false, None, true, true) => pick(&t.video_id, n, &[
+                "Seguimos con {a}: «{t}».",
+                "Más de {a}, porque sé que te gusta: «{t}».",
+                "Otra de {a}: «{t}».",
+            ]),
+            (false, None, true, false) => pick(&t.video_id, n, &[
+                "More {a}: “{t}”.",
+                "Another one from {a}, because I know you like them: “{t}”.",
+                "Staying with {a}: “{t}”.",
+            ]),
+            (false, None, false, true) => pick(&t.video_id, n, &[
+                "Una de las tuyas: «{t}» de {a}.",
+                "No te muevas, que viene «{t}» de {a}.",
+                "Esta la tienes guardada: {a}, «{t}».",
+                "Sube el volumen para «{t}» de {a}.",
+            ]),
+            (false, None, false, false) => pick(&t.video_id, n, &[
+                "One of yours: “{t}” by {a}.",
+                "Stay right there, here's “{t}” by {a}.",
+                "You saved this one: {a}, “{t}”.",
+                "Turn it up for “{t}” by {a}.",
+            ]),
         };
+        let year = old.map(|y| y.to_string()).unwrap_or_default();
+        let text = template
+            .replace("{t}", title)
+            .replace("{a}", &artist)
+            .replace("{y}", &year);
         out.push(DjLine {
             index: i as u32,
             text,
@@ -768,6 +814,14 @@ mod tests {
         let tracks: Vec<Track> = (0..12).map(|i| t(&i.to_string())).collect();
         let lines = lines_for(&tracks, &HashSet::new(), true);
         assert_eq!(lines.iter().map(|l| l.index).collect::<Vec<_>>(), [5, 10]);
-        assert!(lines[0].text.contains("no has escuchado"));
+        // A song new to the listener, named in the line.
+        assert!(lines[0].text.contains("«5»"));
+        // An old song the listener knows: the line says its year.
+        let mut old = tracks.clone();
+        old[5].year = Some(2009);
+        let heard: HashSet<String> = old.iter().map(|t| t.video_id.clone()).collect();
+        let lines = lines_for(&old, &heard, true);
+        assert!(lines[0].text.contains("2009"), "{}", lines[0].text);
+        assert!(!lines.iter().any(|l| l.text.contains('{')));
     }
 }

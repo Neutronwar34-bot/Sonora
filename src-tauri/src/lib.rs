@@ -220,15 +220,24 @@ pub fn run() {
             android_media::start(app.handle());
             discord::start(app.handle());
             enrich::start(app.handle());
-            mirror::start(app.handle());
-            cloud_account::start(app.handle());
-            cloud_sync::start(app.handle());
-            cloud_social::start_presence(app.handle());
-            connect::start(app.handle());
+            // A development build can run isolated from the real accounts
+            // (SONORA_ISOLATED=1): no Connect, cloud, mirror or account
+            // syncs, so testing never touches the user's music or devices.
+            let isolated =
+                cfg!(debug_assertions) && std::env::var_os("SONORA_ISOLATED").is_some();
+            if isolated {
+                tracing::warn!("isolated development build: account services are off");
+            } else {
+                mirror::start(app.handle());
+                cloud_account::start(app.handle());
+                cloud_sync::start(app.handle());
+                cloud_social::start_presence(app.handle());
+                connect::start(app.handle());
+                ytm_account::start(app.handle().clone());
+                sync_jobs::start_background(app.handle().clone());
+            }
             discovery::start(app.handle().clone());
             taste::start(app.handle());
-            ytm_account::start(app.handle().clone());
-            sync_jobs::start_background(app.handle().clone());
             let local = local_files::LocalLibrary::new(app.handle().clone());
             local.start();
             app.manage(local);

@@ -4,11 +4,12 @@
 import { createSignal, For, Show } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { Icon } from "../components/Icon";
+import TrackList from "../components/TrackList";
 import { t } from "../i18n";
 import { ipc } from "../ipc";
 import { artistNames } from "../lib/format";
 import { renderCard } from "../lib/wrappedImage";
-import { ask, busy, canSpeak, messages, set, setVoice, voice } from "../stores/dj";
+import { ask, busy, canSpeak, messages, set, setVoice, switchUp, voice } from "../stores/dj";
 import { player } from "../stores/player";
 import { showToast } from "../stores/ui";
 import { slot } from "../themes/registry";
@@ -70,6 +71,11 @@ export default function DjView() {
         >
           {set() ? t("dj.again") : t("dj.start")}
         </Dynamic>
+        <Show when={set()}>
+          <Dynamic component={slot("Button")} disabled={busy()} onClick={() => switchUp()}>
+            {t("dj.switchUp")}
+          </Dynamic>
+        </Show>
         <Dynamic
           component={slot("Button")}
           disabled={sharing() || !player.value?.current}
@@ -151,6 +157,20 @@ export default function DjView() {
         </Dynamic>
       </form>
       <p data-ui="setting-hint">{t("dj.voiceHint")}</p>
+
+      <Show when={set()}>
+        {(s) => (
+          <section data-ui="dj-set" aria-label={t("dj.inThisSet")}>
+            <h2 data-ui="section-title">{t("dj.inThisSet")}</h2>
+            <TrackList
+              tracks={s().tracks}
+              context={{ kind: "radio", seed: `DJ · ${s().title}` }}
+              label={t("dj.inThisSet")}
+              header={false}
+            />
+          </section>
+        )}
+      </Show>
     </section>
   );
 }

@@ -19,11 +19,17 @@ Estado: ✅ hecho · 🔧 en curso · ⏳ pendiente · 🔍 por revisar.
 - ⏳ **DJ:** revisar y completar para que quede excelente (investigar el DJ de Spotify).
 - ⏳ **Comparación con Spotify y YouTube Music en cada aspecto, por mínimo que sea**, para que la experiencia quede completa. «revisa y revisa y revisa todo, no solo lo que te nombro».
 
+- ⏳ **Conectar en tiempo real en el celular.** «no se comparte en tiempo real lo que estoy escuchando en el celular cuando estoy en el PC escuchando: en la notificación o en el widget me sale lo último que escuché en el celular, así en el PC esté sonando otra cosa». La notificación y el widget del celular deben mostrar (y controlar) lo que suena en el otro dispositivo cuando el celular no está reproduciendo.
+- ⏳ **Tema Spotify 100 %.** «el modo Spotify es literalmente que se vea 100 % como Spotify, un tema completo, no solo color verde, sino toda la estética» (barra de reproducción, barra lateral «Tu biblioteca», cabeceras con degradado, botones, tipografía, tarjetas, móvil…).
+- ⏳ **Entrega final.** Cuando todo esté revisado sin que se escape nada (y documentado aquí para no perder nada sin contexto): compilar el APK y el .exe.
+
 ## Hallazgos propios
 
 - ⚠️ YouTube Music responde 403 tras varias búsquedas seguidas: la búsqueda inteligente (T5.42) hace hasta 3 consultas extra; vigilar y reducir si molesta.
 - ✅ Bluetooth en Android sin sonido (T5.48, 0.2.8).
+- ✅ La versión de desarrollo compartía cuenta con la del usuario (Conectar la veía como otro dispositivo y podía pausar su música). Modo aislado `SONORA_ISOLATED=1` (solo compilaciones de desarrollo): sin Conectar, nube, espejo ni sincronizaciones de cuentas.
 
 ## Registro
 
+- 2026-10-15 · lote 2 (en curso): DJ — frases variadas según la canción (nueva, antigua con su año, mismo artista, de las tuyas), baja la música mientras habla, sesión sin fin (añade la siguiente antes de acabar), «Cambiar el rollo», lista «En esta sesión», la cola dice «DJ · …», tarjeta del DJ en Inicio.
 - 2026-10-15 · lote 1: artista clicable, menús de clic derecho, notificación de lanzamiento, revisión de me gusta sin equivalente, búsqueda en letras guardadas.

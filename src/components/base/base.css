@@ -3065,3 +3065,15 @@ a[data-ui="stats-rank-name"]:hover {
   align-items: flex-start;
   font-size: 14px;
 }
+
+/* The DJ card on Home: a cover of its own (no image to load). */
+[data-ui="dj-cover"] {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 1;
+  margin-bottom: calc(var(--space-unit) * 2);
+  border-radius: var(--radius-md);
+  background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 35%, #000));
+  color: var(--accent-fg);
+}
