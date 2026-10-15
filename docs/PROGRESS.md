@@ -165,6 +165,7 @@ Urgentes del 2026-10-02 (T5.20–T5.36, `docs/tasks/fase-5.md`): T5.28, T5.21, T
 - [x] T5.45 Tema estilo Spotify (ligero)
 - [x] T5.46 Playlists recientes por última escucha
 - [x] T5.47 Intro vertical en el celular; pantalla de carga entre la intro y la app
+- [x] T5.48 Sonido en audífonos Bluetooth en Android (sin bucle de reaperturas)
 ## Bloqueos
 - **Espacio en disco (2026-09-28).** `target/debug` llegó a 131 GB y llenó D: (el enlazador falló con LNK1318). Se borró y el perfil `dev` pasa a `debug = "line-tables-only"` (dependencias sin información de depuración). Un disco lleno también impide escribir la caché de audio: revisar su relación con los tirones en T3.16.
 - **Tirones de audio (prioridad, 2026-09-27).** Con el instalador en su PC, el usuario notó que el audio se traba unos 10 s después de empezar una canción (y a veces en desarrollo). La calidad del audio es prioritaria: sin tirones ni sensación de «lento». Investigar como muy tarde en T3.16, antes si se toca el motor. Sospechas: precarga/resolución de la siguiente pista, análisis de volumen, escrituras de caché o el búfer de 0,5 s en el HDD.

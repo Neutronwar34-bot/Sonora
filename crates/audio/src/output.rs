@@ -431,12 +431,24 @@ mod device {
                     }
                 },
                 move |err| {
-                    tracing::warn!("audio output error: {err}");
-                    shared.device_lost.store(true, Ordering::Relaxed);
+                    if loses_device(err.kind()) {
+                        tracing::warn!("audio output error: {err}");
+                        shared.device_lost.store(true, Ordering::Relaxed);
+                    } else {
+                        tracing::debug!("audio output notice: {err}");
+                    }
                 },
                 None,
             )
             .map_err(|e| AudioError::Output(e.to_string()))
+    }
+
+    /// Whether an output error means the stream is gone (reopen it). An
+    /// underrun or low latency refused (Android on Bluetooth) is only a
+    /// notice: reopening for those looped forever and Bluetooth stayed
+    /// silent while the song went on.
+    pub(super) fn loses_device(kind: cpal::ErrorKind) -> bool {
+        !matches!(kind, cpal::ErrorKind::Xrun | cpal::ErrorKind::RealtimeDenied)
     }
 
     pub fn build(
@@ -462,13 +474,11 @@ mod device {
         // A device buffer of ~40 ms instead of the ~10 ms default: the device
         // thread may then be late by that much (a busy PC, a slow disk)
         // without an audible glitch. Falls back to the default if refused.
-        let attempts = [
-            Some(cpal::BufferSize::Fixed(device_buffer_frames(
-                base.sample_rate,
-                &range,
-            ))),
-            Some(cpal::BufferSize::Default),
-        ];
+        // Android sizes its own buffers (Bluetooth needs bigger ones).
+        let fixed = (!cfg!(target_os = "android")).then(|| {
+            cpal::BufferSize::Fixed(device_buffer_frames(base.sample_rate, &range))
+        });
+        let attempts = [fixed, Some(cpal::BufferSize::Default)];
         let mut last = None;
         for buffer in attempts.into_iter().flatten() {
             let mut config = base;
@@ -520,6 +530,15 @@ mod device {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_real_errors_reopen_the_output() {
+        use super::device::loses_device;
+        assert!(!loses_device(cpal::ErrorKind::Xrun));
+        assert!(!loses_device(cpal::ErrorKind::RealtimeDenied));
+        assert!(loses_device(cpal::ErrorKind::DeviceNotAvailable));
+        assert!(loses_device(cpal::ErrorKind::StreamInvalidated));
+    }
 
     fn setup(cap: usize) -> (Producer<f32>, Renderer, Arc<Shared>) {
         let (p, c) = RingBuffer::new(cap);

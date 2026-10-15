@@ -8,9 +8,11 @@ rust-version.workspace = true
 [dependencies]
 audioadapter-buffers = "5.1"
 base64 = "0.22"
-# `realtime`: the device thread runs at real-time (MMCSS) priority, so a
-# busy PC doesn't make it late (stutter without an engine underrun).
-cpal = { version = "0.18", features = ["realtime"] }
+# `realtime` (desktop only): the device thread runs at real-time (MMCSS)
+# priority, so a busy PC doesn't make it late. On Android it would ask
+# AAudio for low latency, a stream bound to the speaker that Bluetooth
+# headphones can't take (silence on Bluetooth, see the target section).
+cpal = "0.18"
 crossbeam-channel = "0.5"
 ebur128 = "0.1.10"
 ogg = "0.9"
@@ -39,3 +41,6 @@ tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }
 
 [lints]
 workspace = true
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+cpal = { version = "0.18", features = ["realtime"] }

@@ -121,3 +121,8 @@ El DJ no aparecía porque se hizo después de la 0.2.4 (sale en la 0.2.5). Lista
 - **T5.45 Tema estilo Spotify**, ligero (que siga optimizado).
 - **T5.46 Playlists recientes = las escuchadas recientemente**, no las que la sincronización va cargando (Inicio las ordenaba por última modificación).
 - **T5.47 Intro y carga en orden.** «se reproduce solamente el intro de Mamut de PC, así yo esté usando el celular. Y el cargando de Sonora aparece después de que ya apareció la principal… primero Mamut como marca de agua y después sí Sonora cargando hasta que todo esté full». Causas: la orientación se leía antes de que el WebView de Android tuviera tamaño (0 × 0 = horizontal); la pantalla de carga solo se montaba al acabar la intro, y su fundido de salida dejaba ver la app. Arreglo: el celular siempre usa el vídeo vertical; la pantalla de carga está debajo de la intro desde el principio y sus tiempos cuentan desde que la intro termina.
+
+## Pedidos del 2026-10-15
+
+- **T5.48 Sin sonido en audífonos Bluetooth (urgente).** «sigue sin sonar en audífonos… la música corre pero no suena en los audífonos» (Bluetooth). Causa: en Android cpal pedía a AAudio baja latencia (función `realtime`); con Bluetooth AAudio la niega y cpal lo avisa como error, y Sonora trataba cualquier error (también cada corte de búfer) como dispositivo perdido: reabría la salida en bucle y nunca sonaba, mientras la canción avanzaba. Arreglo: solo los errores de verdad reabren la salida; en Android sin baja latencia (la salida normal de música sigue sola al Bluetooth) y con el búfer que elige el sistema.
+
