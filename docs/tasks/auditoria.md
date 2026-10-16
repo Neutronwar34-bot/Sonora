@@ -58,6 +58,8 @@ Falta (orden de trabajo):
 
 ## Hallazgos propios
 
+- ✅ (0.3.1) Historial: canciones sin duración (reproducidas desde sitios sin ese dato); ahora se guarda la duración que da el stream al terminar.
+- ✅ (0.3.0) Una regla de CSS del Historial alineaba a la derecha todas las barras de herramientas (14 pantallas).
 - ⚠️ YouTube Music responde 403 tras varias búsquedas seguidas: la búsqueda inteligente (T5.42) hace hasta 3 consultas extra; vigilar y reducir si molesta.
 - ✅ Bluetooth en Android sin sonido (T5.48, 0.2.8).
 - ✅ La versión de desarrollo compartía cuenta con la del usuario (Conectar la veía como otro dispositivo y podía pausar su música). Modo aislado `SONORA_ISOLATED=1` (solo compilaciones de desarrollo): sin Conectar, nube, espejo ni sincronizaciones de cuentas.

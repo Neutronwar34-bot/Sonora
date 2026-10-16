@@ -530,6 +530,8 @@ const es = {
   "dj.shared": "Imagen guardada: lista para tus redes",
   "dj.shareEyebrow": "Sonando con el DJ de Sonora",
   "dj.voice": "Voz del DJ",
+  "dj.voiceNatural":
+    "Voz natural: la primera vez Sonora la descarga (unos 85 MB) y mientras tanto habla la voz de Windows.",
   "dj.empty": "Pulsa «Iniciar DJ» o escríbele algo.",
   "dj.thinking": "El DJ está eligiendo…",
   "dj.notFound": "No encontré nada para eso. Prueba con un género, una época o un artista.",

@@ -529,6 +529,8 @@ const en: Messages = {
   "dj.shared": "Image saved: ready for your socials",
   "dj.shareEyebrow": "Playing with the Sonora DJ",
   "dj.voice": "DJ voice",
+  "dj.voiceNatural":
+    "Natural voice (Spanish): Sonora downloads it the first time (about 85 MB); until then Windows' voice speaks.",
   "dj.empty": "Press “Start DJ” or write something.",
   "dj.thinking": "The DJ is picking…",
   "dj.notFound": "I found nothing for that. Try a genre, a decade or an artist.",

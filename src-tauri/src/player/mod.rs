@@ -1385,8 +1385,13 @@ impl Player {
             return;
         }
         let Some(db) = self.database() else { return };
+        let mut track = entry.track;
+        if track.duration_ms.is_none() && duration > 0 {
+            // The stream knew how long it was: history and lists show it.
+            track.duration_ms = Some(duration);
+        }
         let play = sonora_library::tracks::Play {
-            track: entry.track,
+            track,
             played_ms: listened,
             skipped,
             context: context.and_then(|c| serde_json::to_string(&c).ok()),

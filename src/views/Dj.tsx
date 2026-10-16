@@ -8,6 +8,7 @@ import TrackList from "../components/TrackList";
 import { t } from "../i18n";
 import { ipc } from "../ipc";
 import { artistNames } from "../lib/format";
+import { isAndroid } from "../lib/platform";
 import { renderCard } from "../lib/wrappedImage";
 import { ask, busy, canSpeak, messages, set, setVoice, switchUp, voice } from "../stores/dj";
 import { createPlaylist } from "../stores/library";
@@ -108,7 +109,7 @@ export default function DjView() {
               checked={voice()}
               onChange={(e) => setVoice(e.currentTarget.checked)}
             />
-            {t("dj.voice")}
+            <span title={isAndroid ? undefined : t("dj.voiceNatural")}>{t("dj.voice")}</span>
           </label>
         </Show>
       </div>
