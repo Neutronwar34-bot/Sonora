@@ -14,12 +14,12 @@ import {
 import ForYouShelves from "../components/ForYouShelves";
 import { Icon } from "../components/Icon";
 import { t } from "../i18n";
-import { ipc, type Track } from "../ipc";
+import { ipc, type RecentContext, type Track } from "../ipc";
 import { coverUrl } from "../lib/images";
 import { playlistTitle } from "../lib/playlistName";
 import { ask as askDj } from "../stores/dj";
 import { library, onLibraryChanged } from "../stores/library";
-import { queue } from "../stores/player";
+import { player, queue } from "../stores/player";
 import { settings } from "../stores/settings";
 import { slot } from "../themes/registry";
 
@@ -62,7 +62,7 @@ export default function HomeView() {
   const [releases, releasesCtl] = createResource(() => ipc.discoveryNewReleases().catch(() => []));
   const [home] = createResource(() => ipc.ytmHome().catch(() => null));
   const [played, playedCtl] = createResource(() =>
-    ipc.libRecentPlaylists(12).catch(() => [] as string[]),
+    ipc.libRecentContexts(12).catch(() => [] as RecentContext[]),
   );
   const ytmPersonal = () => !!settings.value?.accounts.ytm_user;
   onCleanup(
@@ -81,22 +81,33 @@ export default function HomeView() {
     library.playlists.length === 0 &&
     library.albums.length === 0 &&
     library.artists.length === 0;
-  /** Quick access (8 tiles): liked, then the playlists listened to most
-   * recently (the one playing first), topped up with mixes and pinned ones.
-   * Never by last change: the sync keeps changing playlists nobody played. */
+  /** Quick access (up to 8 tiles): liked, then only what the listener
+   * played from most recently (playlists, albums, artists, DJ sessions),
+   * the one playing first. Nothing a sync loaded, no fillers. */
   const quick = () => {
-    const all = [...library.playlists, ...(mixes() ?? [])];
-    const byId = new Map(all.map((p) => [p.id, p]));
-    const ctx = queue.value?.context;
-    const ids = [ctx?.kind === "playlist" ? ctx.id : null, ...(played() ?? [])];
-    const out: typeof all = [];
-    const add = (p: (typeof all)[number] | undefined) => {
-      if (p && !out.includes(p) && out.length < 7) out.push(p);
+    const local = new Map(
+      [...library.playlists, ...(mixes() ?? [])].map((p) => [p.id, p] as const),
+    );
+    const tiles: { key: string; href: string; title: string; thumb: string | null }[] = [];
+    const add = (kind: string, id: string, name: string, thumb: string | null) => {
+      const key = `${kind}:${id}`;
+      if (tiles.length >= 7 || tiles.some((x) => x.key === key)) return;
+      const pl = kind === "playlist" ? local.get(id) : undefined;
+      const href = kind === "dj" ? "/dj" : `/${kind}/${id}`;
+      tiles.push({
+        key,
+        href,
+        title: pl ? playlistTitle(pl) : name,
+        thumb: (pl && (coverUrl(pl.cover_path) ?? pl.thumb_url)) || thumb,
+      });
     };
-    for (const id of ids) if (id) add(byId.get(id));
-    for (const m of mixes() ?? []) add(m);
-    for (const p of library.playlists) if (p.pinned) add(p);
-    return out;
+    const ctx = queue.value?.context;
+    const cur = player.value?.current?.track.thumbnail?.url ?? null;
+    if (ctx?.kind === "playlist") add("playlist", ctx.id, ctx.name, cur);
+    else if (ctx?.kind === "album") add("album", ctx.id, ctx.title, cur);
+    else if (ctx?.kind === "artist") add("artist", ctx.id, ctx.name, cur);
+    for (const r of played() ?? []) add(r.kind, r.id, r.name, r.thumb_url);
+    return tiles;
   };
 
   return (
@@ -108,13 +119,7 @@ export default function HomeView() {
       <div data-ui="quick-grid">
         <QuickTile href="/liked" title={t("nav.liked")} thumb={null} icon="heart" />
         <For each={quick()}>
-          {(p) => (
-            <QuickTile
-              href={`/playlist/${p.id}`}
-              title={playlistTitle(p)}
-              thumb={coverUrl(p.cover_path) ?? p.thumb_url}
-            />
-          )}
+          {(p) => <QuickTile href={p.href} title={p.title} thumb={p.thumb} />}
         </For>
       </div>
 

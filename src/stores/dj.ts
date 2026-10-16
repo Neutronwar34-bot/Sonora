@@ -104,6 +104,7 @@ async function extend(s: DjSet) {
       year: now.getFullYear(),
       month: now.getMonth() + 1,
       hour: now.getHours(),
+      current: player.value?.current?.track.video_id ?? null,
     });
     const have = new Set(s.tracks.map((x) => x.video_id));
     const fresh = more.tracks.filter((x) => !have.has(x.video_id));
@@ -134,6 +135,7 @@ export async function ask(text: string) {
       year: now.getFullYear(),
       month: now.getMonth() + 1,
       hour: now.getHours(),
+      current: player.value?.current?.track.video_id ?? null,
     });
     setSet(s);
     say(s.intro);

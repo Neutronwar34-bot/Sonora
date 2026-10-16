@@ -70,6 +70,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             library::lib_tracks_range,
             library::lib_recent_plays,
             library::lib_recent_playlists,
+            library::lib_recent_contexts,
             library::stats_summary,
             system::save_png,
             system::backup_create,

@@ -9,8 +9,7 @@ use std::collections::HashSet;
 use serde::Serialize;
 use sonora_common::cache::unix_now;
 use sonora_common::{ShelfItem, Track, WatchSeed};
-use sonora_library::mixes;
-use sonora_library::taste;
+use sonora_library::{app_state, mixes, taste};
 use sonora_ytm::Ytm;
 use sonora_ytm::search::SearchFilter;
 use specta::Type;
@@ -39,11 +38,27 @@ pub struct Request {
     pub genre: Option<&'static str>,
     pub mood: Option<Mood>,
     pub decade: Option<i64>,
+    /// A year or a range of years ("del 2016", "de 2015 a 2020").
+    pub years: Option<(i64, i64)>,
+    /// The first artist named (kept for the title).
     pub artist: Option<String>,
+    /// Every artist named ("como Morat y Sebastián Yatra").
+    pub artists: Vec<String>,
     /// 1–12.
     pub month: Option<u32>,
     pub discover: bool,
+    /// Only songs the listener never played ("que no he escuchado").
+    pub only_new: bool,
     pub favorites: bool,
+    /// "Más como esta": built from the song playing.
+    pub like_current: bool,
+    /// "sin reguetón", "nada de Bad Bunny".
+    pub exclude_genres: Vec<&'static str>,
+    pub exclude_artists: Vec<String>,
+    /// "20 canciones", "una hora".
+    pub count: Option<usize>,
+    /// Some(true): in English; Some(false): in Spanish.
+    pub english: Option<bool>,
 }
 
 /// A line the DJ says before the song at `index` of the set.
@@ -121,9 +136,153 @@ fn starts_with_genre(name: &str, genre: &str) -> bool {
         .is_some_and(|(_, words)| words.iter().any(|w| name.starts_with(w)))
 }
 
+/// Phrases that leave something out: "sin X", "nada de X", "without X".
+const EXCLUDE_KEYS: &[&str] = &[
+    " sin ",
+    " nada de ",
+    " no quiero ",
+    " excepto ",
+    " menos ",
+    " without ",
+    " except ",
+    " no ",
+];
+
+/// How many songs a request asks for ("20 canciones", "una hora").
+fn count_in(t: &str) -> Option<usize> {
+    for (words, n) in [
+        (&["media hora", "half an hour", "half hour"][..], 8),
+        (&["dos horas", "2 horas", "two hours", "2 hours"][..], 30),
+        (&["una hora", "1 hora", "an hour", "one hour", "1 hour"][..], 15),
+    ] {
+        if has(t, words) {
+            return Some(n);
+        }
+    }
+    let words: Vec<&str> = t.split_whitespace().collect();
+    words.windows(2).find_map(|w| {
+        let n: usize = w[0].parse().ok()?;
+        ["canciones", "songs", "temas", "tracks", "canción"]
+            .iter()
+            .any(|k| w[1].starts_with(k))
+            .then_some(n.clamp(5, 100))
+    })
+}
+
+/// Splits "morat y sebastián yatra, feid" into names.
+fn names_in(text: &str) -> Vec<String> {
+    text.split([',', '&', '+'])
+        .flat_map(|p| p.split(" y "))
+        .flat_map(|p| p.split(" and "))
+        .flat_map(|p| p.split(" o "))
+        .map(|p| p.trim().trim_end_matches(['.', '!', '?']).trim().to_owned())
+        .filter(|p| !p.is_empty())
+        .collect()
+}
+
+/// Takes the exclusions out of the text: what follows "sin", "nada de"…
+/// up to the next comma or connector. Returns the text without them.
+fn take_exclusions(t: &str, r: &mut Request) -> String {
+    let mut clean = t.to_owned();
+    for key in EXCLUDE_KEYS {
+        while let Some(pos) = clean.find(key) {
+            let start = pos + key.len();
+            let rest = &clean[start..];
+            let end = rest
+                .find([',', '.', '!', '?', ';'])
+                .or_else(|| rest.find(" para "))
+                .or_else(|| rest.find(" con "))
+                .or_else(|| rest.find(" pero "))
+                .unwrap_or(rest.len());
+            let phrase = rest[..end].trim().to_owned();
+            for name in names_in(&phrase) {
+                match genre_in(&format!(" {name} ")) {
+                    Some(g) => {
+                        if !r.exclude_genres.contains(&g) {
+                            r.exclude_genres.push(g);
+                        }
+                    }
+                    // "no quiero tristes", "sin canciones lentas": moods are not artists.
+                    None if name.split_whitespace().count() <= 4
+                        && !has(&format!(" {name} "), &[" canci", " música", " musica", " algo"]) =>
+                    {
+                        r.exclude_artists.push(name);
+                    }
+                    None => {}
+                }
+            }
+            clean.replace_range(pos..start + end, " ");
+        }
+    }
+    clean
+}
+
 /// Reads a request in Spanish or English.
 pub fn parse(text: &str) -> Request {
-    let t = format!(" {} ", text.to_lowercase());
+    let mut r = Request::default();
+    let raw = format!(" {} ", text.to_lowercase());
+    r.count = count_in(&raw);
+    // "20 canciones" is a count, not the 2020s.
+    let raw: String = {
+        let words: Vec<&str> = raw.split_whitespace().collect();
+        let mut kept = Vec::new();
+        let mut skip = false;
+        for (i, w) in words.iter().enumerate() {
+            if skip {
+                skip = false;
+                continue;
+            }
+            let count_word = w.parse::<usize>().is_ok()
+                && words.get(i + 1).is_some_and(|n| {
+                    ["canciones", "songs", "temas", "tracks", "canción"]
+                        .iter()
+                        .any(|k| n.starts_with(k))
+                });
+            if count_word {
+                skip = true;
+            } else {
+                kept.push(*w);
+            }
+        }
+        format!(" {} ", kept.join(" "))
+    };
+    r.english = if has(&raw, &["en inglés", "en ingles", "in english"]) {
+        Some(true)
+    } else if has(&raw, &["en español", "en espanol", "in spanish"]) {
+        Some(false)
+    } else {
+        None
+    };
+    r.like_current = has(
+        &raw,
+        &[
+            "como esta",
+            "como la que suena",
+            "como lo que suena",
+            "parecido a esta",
+            "parecida a esta",
+            "más así",
+            "mas asi",
+            "like this",
+            "more like this",
+        ],
+    );
+    r.only_new = has(
+        &raw,
+        &[
+            "no he escuchado",
+            "no he oído",
+            "no he oido",
+            "nunca he escuchado",
+            "no conozco",
+            "haven't heard",
+            "never heard",
+            "solo nuevas",
+            "solo nuevo",
+        ],
+    );
+    let t = take_exclusions(&raw, &mut r);
+    let t = t.as_str();
     let mood = if has(
         &t,
         &[
@@ -166,37 +325,47 @@ pub fn parse(text: &str) -> Request {
     } else {
         None
     };
-    let mut r = Request {
-        mood,
-        ..Request::default()
-    };
+    r.mood = mood;
     // Genres by their tag keywords, plus common Spanish names.
-    r.genre = genre_in(&t);
-    // Decades: "2000s", "los 2000", "80s", "de los 90".
+    r.genre = genre_in(t).filter(|g| !r.exclude_genres.contains(g));
+    // Decades ("2000s", "los 2000", "80s", "de los 90") and years ("del
+    // 2016", "de 2015 a 2020"): a round year alone is a decade.
+    let mut years: Vec<i64> = Vec::new();
     for word in t.split(|c: char| !c.is_ascii_alphanumeric()) {
         let digits: String = word.chars().take_while(char::is_ascii_digit).collect();
-        let decade = match digits.len() {
-            4 => digits
-                .parse::<i64>()
-                .ok()
-                .filter(|y| (1950..=2030).contains(y) && y % 10 == 0),
-            2 => digits
-                .parse::<i64>()
-                .ok()
-                .filter(|y| y % 10 == 0)
-                .map(|y| if y >= 50 { 1900 + y } else { 2000 + y }),
-            _ => None,
-        };
-        if decade.is_some() {
-            r.decade = decade;
-            break;
+        match digits.len() {
+            4 => {
+                if let Ok(y) = digits.parse::<i64>()
+                    && (1950..=2030).contains(&y)
+                {
+                    years.push(y);
+                }
+            }
+            2 if r.decade.is_none() => {
+                r.decade = digits
+                    .parse::<i64>()
+                    .ok()
+                    .filter(|y| y % 10 == 0)
+                    .map(|y| if y >= 50 { 1900 + y } else { 2000 + y });
+            }
+            _ => {}
         }
+    }
+    match years.as_slice() {
+        [y] if y % 10 == 0 && !has(t, &[" del ", " en el ", " año ", " in "]) => r.decade = Some(*y),
+        [y] => r.years = Some((*y, *y)),
+        [a, b, ..] => r.years = Some(((*a).min(*b), (*a).max(*b))),
+        [] => {}
+    }
+    if r.years.is_some() {
+        r.decade = None;
     }
     r.month = MONTHS
         .iter()
         .find(|(name, _)| t.contains(&format!(" {name}")))
         .map(|(_, m)| *m);
-    r.discover = has(
+    r.discover = r.only_new
+        || has(
         &t,
         &[
             "nuev",
@@ -240,11 +409,29 @@ pub fn parse(text: &str) -> Request {
                     .any(|w| name.starts_with(w))
                 || genre_in(&format!(" {name}")).is_some_and(|g| starts_with_genre(&name, g))
                 || MONTHS.iter().any(|(m, _)| name.starts_with(m.trim()));
-            if !generic {
+            if !generic && !r.like_current {
                 // A genre word inside the artist's name ("Daft Punk") is not
                 // a genre request.
-                r.genre = genre_in(&t.replacen(&name, " ", 1));
-                r.artist = Some(name);
+                r.genre = genre_in(&t.replacen(&name, " ", 1))
+                    .filter(|g| !r.exclude_genres.contains(g));
+                // Mood words after the name are not part of it.
+                let names: Vec<String> = names_in(&name)
+                    .into_iter()
+                    .map(|n| {
+                        n.split(" para ")
+                            .next()
+                            .unwrap_or(&n)
+                            .split(" pero ")
+                            .next()
+                            .unwrap_or(&n)
+                            .trim()
+                            .to_owned()
+                    })
+                    .filter(|n| !n.is_empty())
+                    .take(4)
+                    .collect();
+                r.artist = names.first().cloned();
+                r.artists = names;
                 break;
             }
         }
@@ -352,12 +539,78 @@ fn month_range(month: u32, year_now: i32, month_now: u32) -> (i64, i64) {
     (start, days_from_civil(ny, nm, 1) * 86_400)
 }
 
-/// The listener's local clock (sent by the page: Rust has no time zone).
-#[derive(Debug, Clone, Copy, serde::Deserialize, Type)]
+/// The listener's local clock (sent by the page: Rust has no time zone),
+/// and the song playing ("más como esta").
+#[derive(Debug, Clone, serde::Deserialize, Type)]
 pub struct LocalNow {
     pub year: i32,
     pub month: u32,
     pub hour: u32,
+    #[serde(default)]
+    pub current: Option<String>,
+}
+
+/// Songs of the last sessions (app_state): a new session avoids them, so
+/// asking twice never brings the same set.
+const RECENT_KEY: &str = "dj.recent";
+const RECENT_MAX: usize = 400;
+
+/// A small random source (xorshift), seeded from the clock: every session
+/// picks differently.
+struct Dice(u64);
+
+impl Dice {
+    fn new() -> Self {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos() as u64)
+            .unwrap_or(0x9e37_79b9);
+        Self(nanos | 1)
+    }
+
+    fn next(&mut self) -> u64 {
+        let mut x = self.0;
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        self.0 = x;
+        x
+    }
+
+    fn shuffle<T>(&mut self, v: &mut [T]) {
+        for i in (1..v.len()).rev() {
+            let j = (self.next() % (i as u64 + 1)) as usize;
+            v.swap(i, j);
+        }
+    }
+
+    /// `n` items of `items`, each picked with a chance by its weight.
+    fn weighted<T: Clone>(&mut self, items: &[(T, f64)], n: usize) -> Vec<T> {
+        let mut pool: Vec<(T, f64)> = items.to_vec();
+        let mut out = Vec::new();
+        while out.len() < n && !pool.is_empty() {
+            let total: f64 = pool.iter().map(|(_, w)| w.max(0.01)).sum();
+            let mut at = (self.next() % 1_000_000) as f64 / 1_000_000.0 * total;
+            let mut pick = pool.len() - 1;
+            for (k, (_, w)) in pool.iter().enumerate() {
+                at -= w.max(0.01);
+                if at <= 0.0 {
+                    pick = k;
+                    break;
+                }
+            }
+            out.push(pool.remove(pick).0);
+        }
+        out
+    }
+}
+
+/// A search with a varied ending (and the language asked for), so two
+/// sessions don't run the same searches.
+fn vary(dice: &mut Dice, lang: &str, base: &str) -> String {
+    const FLAVOR: [&str; 5] = ["hits", "mix", "best songs", "playlist", "top songs"];
+    let f = FLAVOR[(dice.next() % FLAVOR.len() as u64) as usize];
+    format!("{base} {f}{lang}")
 }
 
 /// Builds the set for `text` (empty: "for you").
@@ -376,27 +629,54 @@ pub async fn request(app: &AppHandle, text: &str, local: LocalNow) -> AppResult<
     let db = state.db().await?;
     let now = unix_now();
     let req = parse(text);
-    let (artists, tags, heard) = db.read(move |c| {
+    let size = req.count.unwrap_or(SET_SIZE);
+    let mut dice = Dice::new();
+    let (artists, tags, heard, recent) = db.read(move |c| {
+        let recent: Vec<String> = app_state::get(c, RECENT_KEY)?
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default();
         Ok((
             taste::artist_affinity(c, now)?,
             taste::all_tags(c)?,
             mixes::heard_track_ids(c)?,
+            recent,
         ))
     })?;
+    let recent_set: HashSet<String> = recent.iter().cloned().collect();
+    // The listener's main genre, unless they left it out ("sin reguetón").
     let top_genre = taste::genre_weights(&artists, &tags)
-        .first()
-        .map(|(g, _)| *g);
+        .into_iter()
+        .map(|(g, _)| g)
+        .find(|g| !req.exclude_genres.contains(g));
+    // Search words: language, and a varied ending so searches differ.
+    let lang = match req.english {
+        Some(true) => " english",
+        Some(false) => " en español",
+        None => "",
+    };
 
     let mut known: Vec<Track> = Vec::new();
     let mut fresh: Vec<Track> = Vec::new();
     let mut title_parts: Vec<String> = Vec::new();
 
-    if let Some(name) = &req.artist {
+    if req.like_current {
         title_parts.push(if es {
-            format!("Como {name}")
+            "Más como esta".into()
         } else {
-            format!("Like {name}")
+            "More like this".into()
         });
+        if let Some(id) = &local.current {
+            fresh.extend(radio(&ytm, id).await);
+        }
+    }
+    if !req.artists.is_empty() {
+        title_parts.push(if es {
+            format!("Como {}", req.artists.join(" y "))
+        } else {
+            format!("Like {}", req.artists.join(" and "))
+        });
+    }
+    for name in &req.artists {
         let found = ytm
             .search(name, Some(SearchFilter::Artists), None)
             .await
@@ -410,17 +690,20 @@ pub async fn request(app: &AppHandle, text: &str, local: LocalNow) -> AppResult<
         if let Some(a) = found
             && let Ok(page) = ytm.get_artist(&a.id).await
         {
-            if let Some(seed) = page.top_tracks.first() {
+            // A different top song seeds the radio each time.
+            let mut top = page.top_tracks.clone();
+            dice.shuffle(&mut top);
+            if let Some(seed) = top.first() {
                 fresh.extend(radio(&ytm, &seed.video_id).await);
             }
-            known.extend(page.top_tracks.into_iter().take(5));
+            known.extend(top.into_iter().take(4));
         } else {
             fresh.extend(search_songs(&ytm, name, 20).await);
         }
     }
     if let Some(month) = req.month {
         let (from, to) = month_range(month, local.year, local.month);
-        let got = db.read(move |c| taste::played_between(c, from, to, SET_SIZE))?;
+        let got = db.read(move |c| taste::played_between(c, from, to, SET_SIZE * 2))?;
         title_parts.push(if es {
             format!("Lo que escuchabas en {}", month_name(month, true))
         } else {
@@ -428,13 +711,34 @@ pub async fn request(app: &AppHandle, text: &str, local: LocalNow) -> AppResult<
         });
         known.extend(got);
     }
+    if let Some((from, to)) = req.years {
+        title_parts.push(if from == to {
+            if es { format!("Del {from}") } else { format!("From {from}") }
+        } else if es {
+            format!("De {from} a {to}")
+        } else {
+            format!("{from} to {to}")
+        });
+        let genre = req.genre.or(top_genre).map(genre_query).unwrap_or("");
+        let span = (to - from).max(0) as u64 + 1;
+        for _ in 0..span.min(3) {
+            let y = from + (dice.next() % span) as i64;
+            fresh.extend(
+                search_songs(&ytm, &vary(&mut dice, lang, &format!("{genre} {y}")), 25)
+                    .await
+                    .into_iter()
+                    .filter(|t| t.year.is_none_or(|ty| (from..=to).contains(&i64::from(ty)))),
+            );
+        }
+    }
     if let Some(decade) = req.decade {
         title_parts.push(if es {
             format!("Los {decade}s")
         } else {
             format!("The {decade}s")
         });
-        let got = db.read(move |c| taste::decade_tracks(c, decade, 20))?;
+        let mut got = db.read(move |c| taste::decade_tracks(c, decade, 40))?;
+        dice.shuffle(&mut got);
         if let Some(seed) = got.first() {
             fresh.extend(
                 radio(&ytm, &seed.video_id)
@@ -443,32 +747,37 @@ pub async fn request(app: &AppHandle, text: &str, local: LocalNow) -> AppResult<
                     .filter(|t| t.year.is_none_or(|y| (i64::from(y) / 10) * 10 == decade)),
             );
         }
-        if got.is_empty() {
+        if got.len() < 10 {
             let genre = req.genre.or(top_genre).map(genre_query).unwrap_or("");
-            fresh.extend(search_songs(&ytm, &format!("{genre} {decade}s hits"), 25).await);
+            fresh.extend(search_songs(&ytm, &vary(&mut dice, lang, &format!("{genre} {decade}s")), 25).await);
         }
         known.extend(got);
     }
     if let Some(genre) = req.genre {
         title_parts.push(genre_title(genre, es));
-        let ids: Vec<String> = taste::artists_of_genre(genre, &artists, &tags)
+        let mut ids: Vec<String> = taste::artists_of_genre(genre, &artists, &tags)
             .into_iter()
-            .take(8)
+            .take(16)
             .map(|a| a.id.clone())
             .collect();
-        let got = db.read(move |c| taste::known_tracks_by(c, &ids, 20))?;
+        dice.shuffle(&mut ids);
+        ids.truncate(8);
+        let mut got = db.read(move |c| taste::known_tracks_by(c, &ids, 30))?;
+        dice.shuffle(&mut got);
         for seed in got.iter().take(2) {
             fresh.extend(radio(&ytm, &seed.video_id).await);
         }
-        if got.is_empty() {
-            fresh.extend(search_songs(&ytm, &format!("{} hits", genre_query(genre)), 25).await);
+        if got.len() < 10 {
+            fresh.extend(search_songs(&ytm, &vary(&mut dice, lang, genre_query(genre)), 25).await);
         }
         known.extend(got);
     }
     if let Some(mood) = req.mood {
         title_parts.push(words.mood(mood).to_owned());
         let genre = req.genre.or(top_genre).map(genre_query).unwrap_or("");
-        fresh.extend(search_songs(&ytm, &format!("{} {genre}", Words::mood_query(mood)), 25).await);
+        fresh.extend(
+            search_songs(&ytm, &vary(&mut dice, lang, &format!("{} {genre}", Words::mood_query(mood))), 25).await,
+        );
     }
     if req.favorites {
         title_parts.push(if es {
@@ -476,7 +785,9 @@ pub async fn request(app: &AppHandle, text: &str, local: LocalNow) -> AppResult<
         } else {
             "Your favorites".into()
         });
-        known.extend(db.read(|c| taste::favorite_tracks(c, SET_SIZE))?);
+        let mut fav = db.read(|c| taste::favorite_tracks(c, SET_SIZE * 3))?;
+        dice.shuffle(&mut fav);
+        known.extend(fav);
     }
     if req.discover {
         title_parts.push(if es {
@@ -484,14 +795,16 @@ pub async fn request(app: &AppHandle, text: &str, local: LocalNow) -> AppResult<
         } else {
             "Something new".into()
         });
-        for a in artists
+        let pool: Vec<(String, f64)> = artists
             .iter()
             .filter(|a| !a.id.starts_with("name:"))
-            .take(4)
-        {
-            let ids = vec![a.id.clone()];
-            let seeds = db.read(move |c| taste::known_tracks_by(c, &ids, 1))?;
-            if let Some(seed) = seeds.first() {
+            .take(20)
+            .map(|a| (a.id.clone(), a.score))
+            .collect();
+        for id in dice.weighted(&pool, 4) {
+            let ids = vec![id];
+            let seeds = db.read(move |c| taste::known_tracks_by(c, &ids, 5))?;
+            if let Some(seed) = seeds.get((dice.next() % seeds.len().max(1) as u64) as usize) {
                 fresh.extend(
                     radio(&ytm, &seed.video_id)
                         .await
@@ -501,7 +814,8 @@ pub async fn request(app: &AppHandle, text: &str, local: LocalNow) -> AppResult<
             }
         }
     }
-    // Nothing understood (or nothing asked): the listener's own mix.
+    // Nothing understood (or nothing asked): the listener's own mix, from a
+    // different handful of their artists each time.
     if known.is_empty() && fresh.is_empty() {
         title_parts.clear();
         title_parts.push(if es {
@@ -509,42 +823,86 @@ pub async fn request(app: &AppHandle, text: &str, local: LocalNow) -> AppResult<
         } else {
             "For you".into()
         });
-        let ids: Vec<String> = artists.iter().take(6).map(|a| a.id.clone()).collect();
-        known = db.read(move |c| taste::known_tracks_by(c, &ids, 20))?;
-        for seed in known.iter().take(3) {
+        let pool: Vec<(String, f64)> = artists
+            .iter()
+            .take(25)
+            .map(|a| (a.id.clone(), a.score))
+            .collect();
+        let ids = dice.weighted(&pool, 6);
+        let mut mine = db.read(move |c| taste::known_tracks_by(c, &ids, 40))?;
+        dice.shuffle(&mut mine);
+        for seed in mine.iter().take(3) {
             fresh.extend(radio(&ytm, &seed.video_id).await);
         }
+        known = mine;
         if known.is_empty() && fresh.is_empty() {
-            fresh = search_songs(
-                &ytm,
-                if es {
-                    "éxitos del momento"
-                } else {
-                    "top hits"
-                },
-                25,
-            )
-            .await;
+            let q = if es { "éxitos del momento" } else { "top hits" };
+            fresh = search_songs(&ytm, &vary(&mut dice, lang, q), 25).await;
         }
     }
 
-    // Discovery sets lean on new songs; the rest on a balanced mix.
+    // What the listener left out, what they asked to be new, and what the
+    // last sessions already played (unless that leaves too little).
+    let excluded_artists: Vec<String> = req.exclude_artists.clone();
+    let left_out = |t: &Track| {
+        t.artists.iter().any(|a| {
+            let name = a.name.to_lowercase();
+            excluded_artists.iter().any(|x| name.contains(x.as_str()))
+                || a.id.as_ref().is_some_and(|id| {
+                    tags.get(id)
+                        .and_then(|tg| taste::main_genre(tg))
+                        .is_some_and(|g| req.exclude_genres.contains(&g))
+                })
+        })
+    };
     let mut seen = HashSet::new();
-    let known: Vec<Track> = known
+    let mut known: Vec<Track> = known
         .into_iter()
-        .filter(|t| seen.insert(t.video_id.clone()))
+        .filter(|t| !left_out(t) && seen.insert(t.video_id.clone()))
         .collect();
-    let fresh: Vec<Track> = fresh
+    let mut fresh: Vec<Track> = fresh
         .into_iter()
-        .filter(|t| seen.insert(t.video_id.clone()))
+        .filter(|t| !left_out(t) && seen.insert(t.video_id.clone()))
         .collect();
+    if req.only_new {
+        known.clear();
+        fresh.retain(|t| !heard.contains(&t.video_id));
+    }
+    let not_recent = |v: &[Track]| v.iter().filter(|t| !recent_set.contains(&t.video_id)).count();
+    if not_recent(&known) + not_recent(&fresh) >= size.min(15) {
+        known.retain(|t| !recent_set.contains(&t.video_id));
+        fresh.retain(|t| !recent_set.contains(&t.video_id));
+    }
+    dice.shuffle(&mut fresh);
     let tracks = if req.discover {
-        mixes::limit_runs(fresh.into_iter().chain(known).take(SET_SIZE).collect(), 2)
+        mixes::limit_runs(fresh.into_iter().chain(known).take(size).collect(), 2)
     } else {
-        mixes::assemble_mix(&known, &fresh, SET_SIZE)
+        mixes::assemble_mix(&known, &fresh, size)
     };
     if tracks.is_empty() {
         return Err(AppError::new(ErrorCode::NotFound, "nothing found for that"));
+    }
+    // Remember this set so the next one brings other songs.
+    let mut keep: Vec<String> = tracks.iter().map(|t| t.video_id.clone()).collect();
+    keep.extend(recent.into_iter().filter(|id| !tracks.iter().any(|t| &t.video_id == id)));
+    keep.truncate(RECENT_MAX);
+    if let Ok(json) = serde_json::to_string(&keep) {
+        let _ = db
+            .write(move |c| app_state::set(c, RECENT_KEY, &json))
+            .await;
+    }
+    if !req.exclude_genres.is_empty() || !req.exclude_artists.is_empty() {
+        let mut out: Vec<String> = req
+            .exclude_genres
+            .iter()
+            .map(|g| genre_title(g, es))
+            .collect();
+        out.extend(req.exclude_artists.iter().cloned());
+        title_parts.push(if es {
+            format!("sin {}", out.join(" ni "))
+        } else {
+            format!("no {}", out.join(" or "))
+        });
     }
     let title = title_parts.join(" · ");
     let intro = intro_for(&title, &tracks, local.hour, es);
@@ -776,6 +1134,48 @@ mod tests {
         let r = parse("mis favoritas");
         assert!(r.favorites);
         assert_eq!(parse("reguetón para la fiesta").genre, Some("reggaeton"));
+    }
+
+    #[test]
+    fn reads_detailed_requests() {
+        let r = parse("algo como Morat y Sebastián Yatra para la noche");
+        assert_eq!(r.artists, vec!["morat".to_owned(), "sebastián yatra".to_owned()]);
+        assert_eq!(r.artist.as_deref(), Some("morat"));
+
+        let r = parse("música para fiesta sin reguetón");
+        assert_eq!(r.mood, Some(Mood::Party));
+        assert_eq!(r.exclude_genres, vec!["reggaeton"]);
+        assert_eq!(r.genre, None);
+
+        let r = parse("rock en inglés del 2016, 20 canciones");
+        assert_eq!(r.genre, Some("rock"));
+        assert_eq!(r.years, Some((2016, 2016)));
+        assert_eq!(r.decade, None);
+        assert_eq!(r.count, Some(20));
+        assert_eq!(r.english, Some(true));
+
+        let r = parse("pop de 2015 a 2019, nada de Bad Bunny");
+        assert_eq!(r.years, Some((2015, 2019)));
+        assert_eq!(r.exclude_artists, vec!["bad bunny".to_owned()]);
+
+        let r = parse("una hora de canciones que no he escuchado");
+        assert_eq!(r.count, Some(15));
+        assert!(r.only_new && r.discover);
+
+        let r = parse("más como esta");
+        assert!(r.like_current);
+        assert!(r.artists.is_empty());
+    }
+
+    #[test]
+    fn the_dice_mix_things_up() {
+        let mut d = Dice(42);
+        let mut v: Vec<u32> = (0..20).collect();
+        d.shuffle(&mut v);
+        assert_ne!(v, (0..20).collect::<Vec<_>>());
+        let picks = d.weighted(&[("a", 1.0), ("b", 1.0), ("c", 1.0)], 2);
+        assert_eq!(picks.len(), 2);
+        assert_ne!(picks[0], picks[1]);
     }
 
     #[test]

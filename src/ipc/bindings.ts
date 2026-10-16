@@ -106,6 +106,11 @@ export const commands = {
 	/**  Ids of the playlists played most recently, newest first. */
 	libRecentPlaylists: (limit: number) => typedError<string[], AppError>(__TAURI_INVOKE("lib_recent_playlists", { limit })),
 	/**
+	 *  What the listener played from most recently (playlists, albums,
+	 *  artists, DJ sessions), newest first.
+	 */
+	libRecentContexts: (limit: number) => typedError<RecentContext[], AppError>(__TAURI_INVOKE("lib_recent_contexts", { limit })),
+	/**
 	 *  Listening statistics for `[from, to)` (Unix seconds); `offset_min` is the
 	 *  local time zone in minutes east of UTC, for hours and days.
 	 */
@@ -1041,11 +1046,15 @@ export type LikesImportProgress = {
 	restored: number,
 };
 
-/**  The listener's local clock (sent by the page: Rust has no time zone). */
+/**
+ *  The listener's local clock (sent by the page: Rust has no time zone),
+ *  and the song playing ("más como esta").
+ */
 export type LocalNow = {
 	year: number,
 	month: number,
 	hour: number,
+	current?: string | null,
 };
 
 export type LocalScanStatus = {
@@ -1305,6 +1314,19 @@ export type QueueView = {
 	next_from_context: QueueEntry[],
 	total_next_up: number,
 	total_from_context: number,
+};
+
+/**
+ *  Something the listener played from: a playlist, an album, an artist or
+ *  a DJ session, with the cover of the last song played from it.
+ */
+export type RecentContext = {
+	/**  `playlist`, `album`, `artist` or `dj`. */
+	kind: string,
+	id: string,
+	name: string,
+	thumb_url: string | null,
+	played_at: number,
 };
 
 export type RegionSettings = {

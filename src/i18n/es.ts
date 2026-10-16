@@ -476,6 +476,7 @@ const es = {
   "dj.again": "Otra sesión para mí",
   "dj.share": "Compartir lo que suena",
   "dj.switchUp": "Cambiar el rollo",
+  "dj.savePlaylist": "Guardar como playlist",
   "dj.inThisSet": "En esta sesión",
   "dj.cardSubtitle": "Tu DJ de Sonora: música para ti, sin parar",
   "dj.shared": "Imagen guardada: lista para tus redes",

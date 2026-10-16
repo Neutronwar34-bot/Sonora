@@ -206,6 +206,17 @@ pub async fn lib_recent_plays(
     read(&state, move |c| likes::recent_plays(c, offset, limit)).await
 }
 
+/// What the listener played from most recently (playlists, albums,
+/// artists, DJ sessions), newest first.
+#[tauri::command]
+#[specta::specta]
+pub async fn lib_recent_contexts(
+    state: State<'_, AppState>,
+    limit: u32,
+) -> AppResult<Vec<playlists::RecentContext>> {
+    read(&state, move |c| playlists::recent_contexts(c, limit)).await
+}
+
 /// Ids of the playlists played most recently, newest first.
 #[tauri::command]
 #[specta::specta]

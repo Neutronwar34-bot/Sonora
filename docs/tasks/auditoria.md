@@ -25,6 +25,18 @@ Estado: ✅ hecho · 🔧 en curso · ⏳ pendiente · 🔍 por revisar.
 - ⏳ **DJ con pedidos detallados y listas únicas.** «no puedo pedirle cosas más detalladas, o que le genere playlists únicas siempre, sino que siempre genera las mismas». Entender pedidos compuestos (género + ánimo + época + artista + «sin X»…), variar cada sesión (no repetir lo de la vez anterior) y poder guardar la sesión como playlist.
 - ⏳ **Entrega final.** Cuando todo esté revisado sin que se escape nada (y documentado aquí para no perder nada sin contexto): compilar el APK y el .exe.
 
+## Reproductor contra Spotify (estudio)
+
+Ya tiene: aleatorio (separa canciones del mismo artista), repetir, transición entre canciones, sin cortes, normalización, ecualizador, velocidad, temporizador de apagado, miniplayer, letras sincronizadas, cola editable y con «borrar cola», radio de canción, Conectar, descargas sin conexión, Jam, compartir, atajos y teclas multimedia, historial, DJ, Wrapped.
+
+Falta (orden de trabajo):
+1. ⏳ Sesión privada (no cuenta para historial, estadísticas, recomendaciones, Last.fm ni amigos).
+2. ⏳ «Ocultar canción» y «No me interesa este artista» (fuera de radio, DJ, mixes y recomendaciones).
+3. ⏳ Filtro de contenido explícito.
+4. ⏳ Créditos de la canción.
+5. ⏳ Aleatorio inteligente como el de Spotify (mezcla recomendaciones).
+6. 🔧 Recientes de Inicio solo con lo escuchado (playlists, álbumes, artistas, sesiones de DJ), sin rellenos.
+
 ## Hallazgos propios
 
 - ⚠️ YouTube Music responde 403 tras varias búsquedas seguidas: la búsqueda inteligente (T5.42) hace hasta 3 consultas extra; vigilar y reducir si molesta.

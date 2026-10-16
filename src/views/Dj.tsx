@@ -10,6 +10,7 @@ import { ipc } from "../ipc";
 import { artistNames } from "../lib/format";
 import { renderCard } from "../lib/wrappedImage";
 import { ask, busy, canSpeak, messages, set, setVoice, switchUp, voice } from "../stores/dj";
+import { createPlaylist } from "../stores/library";
 import { player } from "../stores/player";
 import { showToast } from "../stores/ui";
 import { slot } from "../themes/registry";
@@ -72,9 +73,26 @@ export default function DjView() {
           {set() ? t("dj.again") : t("dj.start")}
         </Dynamic>
         <Show when={set()}>
-          <Dynamic component={slot("Button")} disabled={busy()} onClick={() => switchUp()}>
-            {t("dj.switchUp")}
-          </Dynamic>
+          {(s) => (
+            <>
+              <Dynamic component={slot("Button")} disabled={busy()} onClick={() => switchUp()}>
+                {t("dj.switchUp")}
+              </Dynamic>
+              <Dynamic
+                component={slot("Button")}
+                onClick={() =>
+                  void createPlaylist(`DJ · ${s().title}`, s().tracks).then((p) =>
+                    showToast(
+                      t("playlist.added", { count: s().tracks.length, name: p.name }),
+                      "success",
+                    ),
+                  )
+                }
+              >
+                {t("dj.savePlaylist")}
+              </Dynamic>
+            </>
+          )}
         </Show>
         <Dynamic
           component={slot("Button")}

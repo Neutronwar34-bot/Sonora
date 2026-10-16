@@ -174,6 +174,54 @@ pub fn spotify_made(conn: &Connection) -> Result<Vec<PlaylistInfo>> {
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
 }
 
+/// Something the listener played from: a playlist, an album, an artist or
+/// a DJ session, with the cover of the last song played from it.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, specta::Type)]
+pub struct RecentContext {
+    /// `playlist`, `album`, `artist` or `dj`.
+    pub kind: String,
+    pub id: String,
+    pub name: String,
+    pub thumb_url: Option<String>,
+    pub played_at: i64,
+}
+
+/// What the listener played from most recently, newest first: only what
+/// they really played (the plays' context), never what a sync loaded.
+pub fn recent_contexts(conn: &Connection, limit: u32) -> Result<Vec<RecentContext>> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT json_extract(p.context, '$.kind') AS k,
+                coalesce(json_extract(p.context, '$.id'), json_extract(p.context, '$.seed')) AS cid,
+                coalesce(json_extract(p.context, '$.name'), json_extract(p.context, '$.title'),
+                         json_extract(p.context, '$.seed')) AS name,
+                max(p.played_at) AS at,
+                t.thumb_url
+           FROM plays p
+           JOIN tracks t ON t.id = p.track_id
+          WHERE json_extract(p.context, '$.kind') IN ('playlist', 'album', 'artist')
+             OR (json_extract(p.context, '$.kind') = 'radio'
+                 AND json_extract(p.context, '$.seed') LIKE 'DJ · %')
+          GROUP BY k, cid
+          ORDER BY at DESC
+          LIMIT ?1",
+    )?;
+    let rows = stmt.query_map([limit], |r| {
+        let kind: String = r.get(0)?;
+        Ok(RecentContext {
+            kind: if kind == "radio" { "dj".into() } else { kind },
+            id: r.get::<_, Option<String>>(1)?.unwrap_or_default(),
+            name: r.get::<_, Option<String>>(2)?.unwrap_or_default(),
+            played_at: r.get(3)?,
+            thumb_url: r.get(4)?,
+        })
+    })?;
+    Ok(rows
+        .collect::<rusqlite::Result<Vec<_>>>()?
+        .into_iter()
+        .filter(|c| !c.id.is_empty())
+        .collect())
+}
+
 /// Ids of the playlists played most recently, newest first (from the plays'
 /// context, so playlists the sync keeps updating don't jump ahead).
 pub fn recently_played(conn: &Connection, limit: u32) -> Result<Vec<String>> {
@@ -1053,7 +1101,29 @@ mod tests {
                 )?;
             }
             assert_eq!(recently_played(c, 10)?, vec![new.clone(), old.clone()]);
-            assert_eq!(recently_played(c, 1)?, vec![new]);
+            assert_eq!(recently_played(c, 1)?, vec![new.clone()]);
+            // An album and a DJ session count too; a plain search does not.
+            for (ctx, at) in [
+                (r#"{"kind":"album","id":"MPRE1","title":"Disco"}"#, 40),
+                (r#"{"kind":"radio","seed":"DJ · Para ti"}"#, 50),
+                (r#"{"kind":"search","query":"x"}"#, 60),
+            ] {
+                crate::tracks::record_play(
+                    c,
+                    &crate::tracks::Play {
+                        track: track("b"),
+                        played_ms: 60_000,
+                        skipped: false,
+                        context: Some(ctx.into()),
+                        played_at: at,
+                    },
+                )?;
+            }
+            let recent = recent_contexts(c, 10)?;
+            let kinds: Vec<&str> = recent.iter().map(|r| r.kind.as_str()).collect();
+            assert_eq!(kinds, ["dj", "album", "playlist", "playlist"]);
+            assert_eq!(recent[1].name, "Disco");
+            assert_eq!(recent[2].id, new);
             Ok(())
         })
         .unwrap();

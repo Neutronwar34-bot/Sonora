@@ -475,6 +475,7 @@ const en: Messages = {
   "dj.again": "Another session for me",
   "dj.share": "Share what's playing",
   "dj.switchUp": "Switch it up",
+  "dj.savePlaylist": "Save as playlist",
   "dj.inThisSet": "In this session",
   "dj.cardSubtitle": "Your Sonora DJ: music for you, non-stop",
   "dj.shared": "Image saved: ready for your socials",
