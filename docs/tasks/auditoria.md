@@ -23,7 +23,7 @@ Estado: ✅ hecho · 🔧 en curso · ⏳ pendiente · 🔍 por revisar.
   - Reintentos de 3 a 5, con pausa creciente (antes se agotaban todos los clientes en un segundo).
   - Vídeo retirado o no disponible: busca otra subida de la misma canción (comparador) y la reproduce; solo salta si no hay.
   - Descargas que fallaron todas a la vez con «no se encuentra el archivo» (32): si falta una carpeta o archivo, se vuelve a crear y la descarga se reintenta una vez.
-  - Pendiente: el espejo reintenta en cada pasada playlists que ya no existen en Spotify.
+  - El espejo ya no reintenta en cada pasada las playlists que Spotify lista pero no deja abrir (Blend borrados, privadas): esperan una semana.
 - ⏳ **Visual en PC y Android:** distribución, orden de botones, estética.
 - ⏳ **Recomendaciones** (Para ti, mixes, recomendaciones de playlist, autoplay): revisar calidad y utilidad.
 - 🔧 **DJ:** (lote 2 hecho; pendiente: voz en Android, que no tiene síntesis de voz en el WebView) revisar y completar para que quede excelente (investigar el DJ de Spotify).

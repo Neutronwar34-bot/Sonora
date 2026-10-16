@@ -374,6 +374,10 @@ struct LikesState {
 
 /// How long a like sent to Spotify is protected from looking "removed there".
 const PUSH_GRACE_S: i64 = 2 * 24 * 3600;
+/// Mirror state kind of Spotify playlists it lists but can't open, and
+/// until when they are left alone.
+const GONE: &str = "playlist_gone";
+const GONE_WAIT_S: i64 = 7 * 24 * 3600;
 /// Mirror state kind of liked Spotify songs with no equivalent here.
 pub const UNMATCHED_LIKES: &str = "unmatched_like";
 
@@ -1345,8 +1349,35 @@ async fn mirror_playlists(ctx: &Ctx, me: Option<&str>) -> Res<()> {
             })
             .await
             .map_err(err)?;
+        // Spotify lists playlists it can't open (a deleted Blend, one made
+        // private): they wait a week instead of failing every run.
+        let gone_until: i64 = ctx
+            .db
+            .read({
+                let id = rp.id.clone();
+                move |c| mirror_store::get(c, GONE, &id)
+            })
+            .ok()
+            .flatten()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0);
+        if gone_until > sonora_common::cache::unix_now() {
+            continue;
+        }
         if let Err(e) = mirror_playlist(ctx, &local_id, rp, owned(rp)).await {
-            tracing::warn!(playlist = rp.title, "mirror failed: {e}");
+            if e.contains("not found") {
+                let (id, until) = (
+                    rp.id.clone(),
+                    (sonora_common::cache::unix_now() + GONE_WAIT_S).to_string(),
+                );
+                let _ = ctx
+                    .db
+                    .write(move |c| mirror_store::set(c, GONE, &id, &until))
+                    .await;
+                tracing::info!(playlist = rp.title, "Spotify can't open it: retried in a week");
+            } else {
+                tracing::warn!(playlist = rp.title, "mirror failed: {e}");
+            }
         }
     }
     // Playlists uploaded to Spotify from Sonora: create them there.
