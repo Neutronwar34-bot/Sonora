@@ -606,3 +606,9 @@
 [data-theme="verde"] [data-ui="np-card"] {
   background: #ffffff14;
 }
+
+/* Spotify's own "Liked Songs" gradient. */
+[data-theme="verde"] [data-view="liked"] [data-ui="page-cover"] [data-ui="cover"][data-empty],
+[data-theme="verde"] [data-ui="card"][data-liked] [data-ui="cover"][data-empty] {
+  background: linear-gradient(135deg, #450af5, #c4efd9);
+}

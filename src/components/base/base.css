@@ -3186,3 +3186,22 @@ img[data-ui="cover"][data-fade][data-loaded] {
     transition: none;
   }
 }
+
+/* "Liked songs" has a cover of its own: a gradient in the theme's color
+   with a white heart (no grey empty square). */
+[data-view="liked"] [data-ui="page-cover"] [data-ui="cover"][data-empty],
+[data-ui="card"][data-liked] [data-ui="cover"][data-empty] {
+  position: relative;
+  background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 35%, #fff));
+}
+
+[data-view="liked"] [data-ui="page-cover"] [data-ui="cover"][data-empty]::after,
+[data-ui="card"][data-liked] [data-ui="cover"][data-empty]::after {
+  content: "";
+  position: absolute;
+  inset: 32%;
+  background: #fff;
+  mask:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 21s-7.5-4.6-9.6-9.3C.9 8.4 3 4.5 6.8 4.5c2.1 0 3.6 1.1 5.2 3 1.6-1.9 3.1-3 5.2-3 3.8 0 5.9 3.9 4.4 7.2C19.5 16.4 12 21 12 21z'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+}

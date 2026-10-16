@@ -302,6 +302,7 @@ function TrackListHeader(p: SlotProps["TrackListHeader"]) {
 }
 
 function Card(p: {
+  id?: string;
   title: string;
   subtitle: string;
   thumbUrl: string | null;
@@ -313,6 +314,7 @@ function Card(p: {
     // biome-ignore lint/a11y/noStaticElementInteractions: a right-click shortcut; open and play are the card's own buttons
     <div
       data-ui="card"
+      data-liked={p.id === "liked" || undefined}
       data-round={p.round || undefined}
       onContextMenu={(e) =>
         openContextMenu(e, [
