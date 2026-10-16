@@ -3129,3 +3129,33 @@ a[data-ui="stats-rank-name"]:hover {
   right: 2px;
   line-height: 1;
 }
+
+/* Song credits. */
+[data-ui="credits"] {
+  width: min(440px, calc(100vw - 32px));
+  padding: calc(var(--space-unit) * 5);
+  border: 1px solid var(--border);
+  border-radius: min(var(--radius-lg), 16px);
+  background: var(--bg-elevated);
+  color: var(--fg);
+}
+
+[data-ui="credits"]::backdrop {
+  background: rgb(0 0 0 / 0.55);
+}
+
+[data-ui="credits-list"] {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 8px 16px;
+  margin: 0 0 calc(var(--space-unit) * 4);
+}
+
+[data-ui="credits-list"] dt {
+  color: var(--fg-muted);
+  font-size: 13px;
+}
+
+[data-ui="credits-list"] dd {
+  margin: 0;
+}

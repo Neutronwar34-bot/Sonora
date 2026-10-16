@@ -2,6 +2,7 @@ import { Router, type RouteSectionProps } from "@solidjs/router";
 import { type Component, createEffect, createSignal, lazy, on, onMount, Show } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import CommandPalette from "./components/CommandPalette";
+import CreditsDialogHost from "./components/CreditsDialog";
 import EqualizerPanel from "./components/EqualizerPanel";
 import IntroVideo from "./components/IntroVideo";
 import LegalNotice from "./components/LegalNotice";
@@ -77,6 +78,7 @@ function Layout(props: RouteSectionProps) {
       </Dynamic>
       <ContextMenuHost />
       <ReleaseLink />
+      <CreditsDialogHost />
       <ShareDialogHost />
       <Shortcuts />
       <CommandPalette />

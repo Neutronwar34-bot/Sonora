@@ -33,7 +33,7 @@ Falta (orden de trabajo):
 1. ✅ Sesión privada (no cuenta para historial, estadísticas, recomendaciones, Last.fm ni amigos).
 2. ✅ «Ocultar canción» y «No me interesa este artista» (fuera de radio, DJ, mixes y recomendaciones).
 3. ✅ Filtro de contenido explícito.
-4. ⏳ Créditos de la canción.
+4. ✅ Créditos de la canción («Ver créditos» en el menú de cada canción).
 5. ✅ Aleatorio inteligente como el de Spotify (el botón rota: apagado → aleatorio → inteligente; una recomendada cada 4, marcada con ✦ en la cola).
 6. ✅ Recientes de Inicio solo con lo escuchado (playlists, álbumes, artistas, sesiones de DJ), sin rellenos.
 

@@ -1,5 +1,6 @@
 // Headless track actions shared by every view and theme (play, queue, menus).
 
+import { openCredits } from "../components/CreditsDialog";
 import { openShare } from "../components/ShareDialog";
 import { t } from "../i18n";
 import { ipc, type PlayContext, type Track, type WatchSeed } from "../ipc";
@@ -224,6 +225,12 @@ export function openTrackMenu(e: MouseEvent, tracks: Track[], ctx: MenuContext) 
         void navigator.clipboard?.writeText(trackLink(first));
         showToast(t("menu.linkCopied"), "success");
       },
+    },
+    {
+      id: "credits",
+      label: t("credits.title"),
+      disabled: !single,
+      run: () => openCredits(first),
     },
     // Like Spotify's "Hide song" and "Don't play this artist".
     {
