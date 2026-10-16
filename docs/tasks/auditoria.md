@@ -11,7 +11,7 @@ Estado: ✅ hecho · 🔧 en curso · ⏳ pendiente · 🔍 por revisar.
 - ✅ **Notificación de nuevo lanzamiento no llevaba a nada.** Al anunciarlo, Sonora recuerda el álbum; al volver a la app en los 3 minutos siguientes (tocar la notificación la trae al frente en Windows y Android) abre el álbum. Si la app ya estaba delante, un aviso dentro de la app.
 - ✅ **«120 no se cruzaron» sin poder revisarlos.** Botón «Revisar ahora» al final de la importación (la revisión se abre en la misma ventana), aviso con «Revisar» también en Me gusta, y cada canción busca sus candidatas sola al llegar a ella (sin pulsar «Buscar» una por una).
 - 🔧 **El buscador a veces no encuentra por letra.** Hecho: la búsqueda local busca en las letras guardadas (3 palabras o más). YouTube Music ya encuentra las letras conocidas. LRCLIB no busca dentro de letras y Genius bloquea; sin una fuente libre de búsqueda por letra, queda así por ahora.
-- ⏳ **Cuentas conectadas:** revisar una por una (Spotify web, Spotify API, YouTube Music, YouTube API, Sonora/Supabase, Last.fm/ListenBrainz si existen).
+- 🔧 **Cuentas conectadas:** (hecho: Ajustes → Cuentas reorganizado en «Tu cuenta de Sonora», «Plataformas de música», «Escuchas», «Discord» y «Avanzado»; texto de Spotify corregido. Pendiente: probar cada conexión de punta a punta) revisar una por una (Spotify web, Spotify API, YouTube Music, YouTube API, Sonora/Supabase, Last.fm/ListenBrainz si existen).
 - ⏳ **Seguridad.**
 - ⏳ **Reproducción** (el usuario vio varios bugs sin documentar).
 - ⏳ **Visual en PC y Android:** distribución, orden de botones, estética.

@@ -1879,16 +1879,13 @@ function Accounts(p: { s: Settings }) {
   const refresh = () => void refetch();
   return (
     <Group id="accounts" title={t("settings.section.accounts")}>
-      <Row label={t("accounts.scrobbling")} hint={t("accounts.scrobblingHint")}>
-        <Check
-          label={t("accounts.scrobbling")}
-          checked={p.s.accounts.scrobbling}
-          onChange={(scrobbling) => patch("accounts", { scrobbling })}
-        />
-      </Row>
+      {/* Your Sonora account first, then music platforms, listens, Discord
+          and the advanced keys at the end. */}
+      <h3 data-ui="settings-subhead">{t("accounts.groupSonora")}</h3>
       <Row label={t("cloud.title")} hint={t("cloud.rowHint")}>
         <CloudAccount />
       </Row>
+      <h3 data-ui="settings-subhead">{t("accounts.groupMusic")}</h3>
       <Show
         when={!isAndroid}
         fallback={
@@ -1897,18 +1894,23 @@ function Accounts(p: { s: Settings }) {
           </Row>
         }
       >
-        <LibrarySourceRow />
-        <MirrorRow s={p.s} />
-        <Row label="YouTube Music" hint={t("ytm.recommendation")}>
-          <YouTubeMusic s={p.s} />
-        </Row>
         <Row label="Spotify" hint={t("spotify.hint")}>
           <Spotify s={p.s} />
         </Row>
-        <Row label="YouTube Data API" hint={t("youtubeApi.hint")}>
-          <YouTubeApi s={p.s} />
+        <Row label="YouTube Music" hint={t("ytm.recommendation")}>
+          <YouTubeMusic s={p.s} />
         </Row>
+        <LibrarySourceRow />
+        <MirrorRow s={p.s} />
       </Show>
+      <h3 data-ui="settings-subhead">{t("accounts.groupListens")}</h3>
+      <Row label={t("accounts.scrobbling")} hint={t("accounts.scrobblingHint")}>
+        <Check
+          label={t("accounts.scrobbling")}
+          checked={p.s.accounts.scrobbling}
+          onChange={(scrobbling) => patch("accounts", { scrobbling })}
+        />
+      </Row>
       <Row label="Last.fm">
         <LastFm s={p.s} pending={status()?.lastfm.pending ?? 0} onChange={refresh} />
       </Row>
@@ -1916,6 +1918,7 @@ function Accounts(p: { s: Settings }) {
         <ListenBrainz s={p.s} pending={status()?.listenbrainz.pending ?? 0} onChange={refresh} />
       </Row>
       <Show when={!isAndroid}>
+        <h3 data-ui="settings-subhead">Discord</h3>
         <Row label={t("discord.enable")} hint={t("discord.hint")}>
           <Check
             label={t("discord.enable")}
@@ -1925,6 +1928,12 @@ function Accounts(p: { s: Settings }) {
         </Row>
         <Row label="Discord">
           <Discord s={p.s} />
+        </Row>
+      </Show>
+      <h3 data-ui="settings-subhead">{t("accounts.groupAdvanced")}</h3>
+      <Show when={!isAndroid}>
+        <Row label="YouTube Data API" hint={t("youtubeApi.hint")}>
+          <YouTubeApi s={p.s} />
         </Row>
       </Show>
       <Row label="AcoustID" hint={t("acoustid.hint")}>

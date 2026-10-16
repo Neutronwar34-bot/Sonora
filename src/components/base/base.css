@@ -3159,3 +3159,13 @@ a[data-ui="stats-rank-name"]:hover {
 [data-ui="credits-list"] dd {
   margin: 0;
 }
+
+/* Subheadings inside a settings group (Accounts). */
+[data-ui="settings-subhead"] {
+  margin: calc(var(--space-unit) * 6) 0 calc(var(--space-unit) * 2);
+  color: var(--fg-muted);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
