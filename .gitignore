@@ -6,3 +6,6 @@ perf-report.json
 bundle-report.json
 *.log
 .DS_Store
+
+# Personal Claude Code permissions
+.claude/settings.local.json

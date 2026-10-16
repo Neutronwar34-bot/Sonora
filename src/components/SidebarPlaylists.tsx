@@ -6,6 +6,7 @@ import { createSignal, For, Show } from "solid-js";
 import { defaultPlaylistName, readDraggedTracks, TRACKS_MIME } from "../hooks/trackActions";
 import { t } from "../i18n";
 import { ipc, type PlaylistFolder, type PlaylistInfo } from "../ipc";
+import { coverUrl } from "../lib/images";
 import { isAndroid } from "../lib/platform";
 import { addToPlaylist, createPlaylist, library } from "../stores/library";
 import { settings } from "../stores/settings";
@@ -275,7 +276,17 @@ export default function SidebarPlaylists() {
           playlistMenu(e, p.list, navigate);
         }}
       >
-        <span data-ui="sidebar-name">{p.list.name}</span>
+        {/* Cover and "Playlist · N songs": hidden unless the theme lists
+            the library with covers (Verde, like Spotify). */}
+        <span data-ui="sidebar-cover" aria-hidden="true">
+          <Show when={coverUrl(p.list.cover_path) ?? p.list.thumb_url}>
+            {(src) => <img src={src()} alt="" loading="lazy" decoding="async" />}
+          </Show>
+        </span>
+        <span data-ui="sidebar-text">
+          <span data-ui="sidebar-name">{p.list.name}</span>
+          <span data-ui="sidebar-meta">{t("sidebar.playlistMeta", { n: p.list.track_count })}</span>
+        </span>
         <span data-ui="sidebar-count">{p.list.track_count}</span>
       </A>
     </li>

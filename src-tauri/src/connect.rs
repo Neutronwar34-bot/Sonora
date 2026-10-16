@@ -38,7 +38,7 @@ const REPUBLISH_MS: i64 = 15_000;
 const HANDOFF_TRACKS: usize = 200;
 
 /// Another device of this account, as the UI shows it.
-#[derive(Debug, Clone, PartialEq, Serialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 pub struct ConnectDevice {
     pub id: String,
     pub name: String,
@@ -64,7 +64,7 @@ pub struct ConnectInfo {
 }
 
 /// The other devices changed (new list, or a new state on one of them).
-#[derive(Debug, Clone, Serialize, Type, tauri_specta::Event)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type, tauri_specta::Event)]
 pub struct ConnectDevicesChanged(pub Vec<ConnectDevice>);
 
 /// What a remote device can be told to do.
@@ -522,6 +522,21 @@ async fn send(app: &AppHandle, c: &Arc<Connect>, to: &str, cmd: &ConnectCommand)
 }
 
 // ------------------------------------------------------------------ commands
+
+/// The other devices as last seen (empty when Connect is off).
+#[cfg_attr(not(target_os = "android"), allow(dead_code))] // the phone's notification
+pub fn devices(app: &AppHandle) -> Vec<ConnectDevice> {
+    connect(app).map(|c| lock(&c).devices.clone()).unwrap_or_default()
+}
+
+/// The other device playing right now (the one that started last).
+#[cfg_attr(not(target_os = "android"), allow(dead_code))] // the phone's notification
+pub fn playing_elsewhere(devices: &[ConnectDevice]) -> Option<&ConnectDevice> {
+    devices
+        .iter()
+        .filter(|d| d.playing && d.track.is_some())
+        .max_by_key(|d| d.started_at)
+}
 
 pub async fn info(app: &AppHandle) -> AppResult<ConnectInfo> {
     let c = connect(app)?;

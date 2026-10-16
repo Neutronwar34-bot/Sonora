@@ -198,6 +198,7 @@ export default function PlayerBar() {
               />
               {/* Keyed on the track: a new block per song lets themes animate the change. */}
               <Show when={tr().video_id} keyed>
+                {/* biome-ignore lint/a11y/noStaticElementInteractions: a right-click shortcut; the same menu is reachable from the "more" button */}
                 <div
                   data-ui="mini-meta"
                   onContextMenu={(e) => openTrackMenu(e, [tr()], { navigate })}

@@ -347,3 +347,236 @@
     transition: none;
   }
 }
+
+/* ============================================================= Spotify, piece by piece */
+
+/* Sidebar: icon + label navigation, then "Your Library" with covers. */
+[data-theme="verde"] [data-ui="nav-item"] {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 8px 12px;
+  font-size: 15px;
+}
+
+[data-theme="verde"] [data-ui="nav-icon"] {
+  display: inline-flex;
+}
+
+[data-theme="verde"] [data-ui="nav-item"].active {
+  background: none;
+}
+
+[data-theme="verde"] [data-ui="sidebar-heading"] h2 {
+  color: var(--fg);
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+[data-theme="verde"] a[data-ui="sidebar-item"] {
+  align-items: center;
+  justify-content: flex-start;
+  gap: 12px;
+  padding: 6px 8px;
+  border-radius: 6px;
+}
+
+[data-theme="verde"] [data-ui="sidebar-cover"] {
+  display: block;
+  flex: none;
+  width: 48px;
+  height: 48px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: #282828;
+}
+
+[data-theme="verde"] [data-ui="sidebar-cover"] img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+[data-theme="verde"] [data-ui="sidebar-text"] {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+[data-theme="verde"] [data-ui="sidebar-name"] {
+  overflow: hidden;
+  color: var(--fg);
+  font-size: 15px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+[data-theme="verde"] [data-ui="sidebar-meta"] {
+  display: block;
+  overflow: hidden;
+  color: var(--fg-muted);
+  font-size: 13px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+[data-theme="verde"] a[data-ui="sidebar-item"] [data-ui="sidebar-count"] {
+  display: none;
+}
+
+[data-theme="verde"] a[data-ui="sidebar-item"].active [data-ui="sidebar-name"] {
+  color: var(--accent);
+}
+
+/* Page actions: the big green round play button; the rest as quiet text. */
+[data-theme="verde"] [data-ui="page-actions"] {
+  align-items: center;
+  gap: 16px;
+}
+
+[data-theme="verde"] [data-ui="page-actions"] [data-ui="button"][data-variant="primary"] {
+  position: relative;
+  width: 56px;
+  height: 56px;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 50%;
+  color: transparent;
+  font-size: 0;
+}
+
+[data-theme="verde"] [data-ui="page-actions"] [data-ui="button"][data-variant="primary"]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 20px;
+  height: 22px;
+  translate: 2px 0;
+  background: #000;
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
+}
+
+[data-theme="verde"] [data-ui="page-actions"] [data-ui="button"]:not([data-variant="primary"]) {
+  border-color: transparent;
+  color: var(--fg-muted);
+}
+
+[data-theme="verde"]
+  [data-ui="page-actions"]
+  [data-ui="button"]:not([data-variant="primary"]):hover {
+  border-color: transparent;
+  color: var(--fg);
+}
+
+/* Track list header: small caps-less grey labels, a clock for the duration. */
+[data-theme="verde"] [data-ui="track-header"] {
+  border-bottom: 1px solid #ffffff1a;
+  color: var(--fg-muted);
+  font-size: 14px;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+[data-theme="verde"] [data-ui="track-header"] > span:last-child {
+  font-size: 0;
+}
+
+[data-theme="verde"] [data-ui="track-header"] > span:last-child::after {
+  content: "";
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  background: currentColor;
+  mask:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 1.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM0 8a8 8 0 1 1 16 0A8 8 0 0 1 0 8z'/%3E%3Cpath d='M8 3.25a.75.75 0 0 1 .75.75v3.25H11a.75.75 0 0 1 0 1.5H7.25V4A.75.75 0 0 1 8 3.25z'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+}
+
+/* Player bar: unplayed part of the bars in Spotify's grey. */
+[data-theme="verde"] [data-ui="progress"] input::-webkit-slider-runnable-track,
+[data-theme="verde"] [data-ui="volume"] input::-webkit-slider-runnable-track {
+  background: linear-gradient(to right, var(--fg) var(--fill, 0%), #4d4d4d var(--fill, 0%));
+}
+
+[data-theme="verde"] [data-ui="progress"] input:hover::-webkit-slider-runnable-track,
+[data-theme="verde"] [data-ui="volume"] input:hover::-webkit-slider-runnable-track {
+  background: linear-gradient(to right, var(--accent) var(--fill, 0%), #4d4d4d var(--fill, 0%));
+}
+
+[data-theme="verde"] [data-region="player"] [data-ui="icon-button"] {
+  color: var(--fg-muted);
+}
+
+[data-theme="verde"] [data-region="player"] [data-ui="icon-button"]:hover:not(:disabled) {
+  color: var(--fg);
+  background: none;
+  transform: scale(1.04);
+}
+
+[data-theme="verde"] [data-ui="mini-title"] {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+[data-theme="verde"] [data-ui="mini-artists"] {
+  color: var(--fg-muted);
+  font-size: 12px;
+}
+
+[data-theme="verde"] [data-ui="mini-artists"] a:hover,
+[data-theme="verde"] [data-ui="mini-title"]:hover {
+  color: var(--fg);
+  text-decoration: underline;
+}
+
+/* Section headers: bold white title, "Show all" in grey to the right. */
+[data-theme="verde"] [data-ui="shelf-header"] a {
+  color: var(--fg-muted);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+[data-theme="verde"] [data-ui="shelf-header"] a:hover {
+  color: var(--fg);
+  text-decoration: underline;
+}
+
+/* Search box: the white-on-grey pill at the top. */
+[data-theme="verde"] [data-ui="search-box"] {
+  height: 48px;
+  border: 1px solid transparent;
+  background: #1f1f1f;
+  transition: background var(--duration-fast) var(--easing);
+}
+
+[data-theme="verde"] [data-ui="search-box"]:hover {
+  border-color: #ffffff1f;
+  background: #2a2a2a;
+}
+
+[data-theme="verde"] [data-ui="search-box"]:focus-within {
+  border-color: var(--fg);
+}
+
+/* Genre / mood tiles: big bold label, square corners like Spotify's. */
+[data-theme="verde"] [data-ui="mood-tile"] {
+  font-size: 20px;
+  font-weight: 800;
+}
+
+/* DJ card: Spotify's DJ is blue-green. */
+[data-theme="verde"] [data-ui="dj-cover"] {
+  background: linear-gradient(135deg, #1ed760, #0b6b4d 55%, #1e3264);
+  color: #fff;
+}
+
+/* The playlist's description in grey, like Spotify's. */
+[data-theme="verde"] [data-ui="page-header"] [data-ui="page-meta"] {
+  color: var(--fg-muted);
+  font-size: 14px;
+  font-weight: 400;
+}

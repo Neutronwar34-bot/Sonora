@@ -52,6 +52,7 @@ const en: Messages = {
   "queue.addedNext": "Playing next: {count}",
   "queue.fromSearch": "search “{query}”",
   "menu.open": "Open",
+  "sidebar.playlistMeta": "Playlist · {n} songs",
   "releases.toast": "New from {artist}: {title}",
   "menu.playNext": "Play next",
   "menu.addToQueue": "Add to queue",

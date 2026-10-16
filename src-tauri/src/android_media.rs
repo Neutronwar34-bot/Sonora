@@ -33,6 +33,18 @@ const ROUTE_CHANGED: jint = 8;
 /// Cover size for the notification, lock screen and widgets.
 const COVER_PX: u32 = 512;
 
+/// The other device whose playback the notification and the widgets show
+/// while the phone itself is idle (Connect): their buttons control it.
+static REMOTE: Mutex<Option<String>> = Mutex::new(None);
+
+fn remote_id() -> Option<String> {
+    REMOTE.lock().unwrap_or_else(|p| p.into_inner()).clone()
+}
+
+fn set_remote(id: Option<String>) {
+    *REMOTE.lock().unwrap_or_else(|p| p.into_inner()) = id;
+}
+
 struct Shown {
     title: String,
     artist: String,
@@ -215,6 +227,61 @@ async fn refresh(app: AppHandle, view: PlayerStateView) {
     }
 }
 
+/// What the notification shows: this phone's player while it plays; else
+/// what plays on another device of the account (in real time, with its
+/// buttons sent there); else this phone's last song, paused.
+async fn refresh_any(app: AppHandle) {
+    let Some(player) = app.try_state::<Arc<Player>>().map(|p| p.inner().clone()) else {
+        return;
+    };
+    let view = player.state();
+    if !playing(view.status) {
+        let devices = crate::connect::devices(&app);
+        if let Some(d) = crate::connect::playing_elsewhere(&devices).cloned()
+            && let Some(t) = d.track.clone()
+        {
+            set_remote(Some(d.id.clone()));
+            let english = app
+                .state::<AppState>()
+                .settings
+                .lock()
+                .map(|s| matches!(s.appearance.language, sonora_common::settings::Language::En))
+                .unwrap_or(false);
+            let images = app.state::<AppState>().images.clone();
+            let art = match (images, t.thumbnail.as_ref()) {
+                (Some(images), Some(th)) if !th.url.starts_with("sonora-cover:") => images
+                    .file(&th.url, COVER_PX)
+                    .await
+                    .ok()
+                    .map(|p| p.to_string_lossy().into_owned()),
+                _ => None,
+            };
+            let shown = Shown {
+                liked: liked(&app, &t.video_id).await,
+                title: t.title.clone(),
+                artist: t.artist_names(),
+                album: if english {
+                    format!("Playing on {}", d.name)
+                } else {
+                    format!("Sonando en {}", d.name)
+                },
+                duration_ms: d.duration_ms.max(t.duration_ms.unwrap_or(0)) as i64,
+                position_ms: d.position_ms as i64,
+                playing: true,
+                loading: false,
+                art,
+            };
+            let done = tauri::async_runtime::spawn_blocking(move || push(&shown)).await;
+            if let Ok(Err(e)) = done {
+                tracing::warn!("media notification not updated: {e}");
+            }
+            return;
+        }
+    }
+    set_remote(None);
+    refresh(app, view).await;
+}
+
 /// Playing, or about to (the notification shows pause and stays).
 fn playing(status: PlaybackState) -> bool {
     matches!(
@@ -250,21 +317,57 @@ pub fn start(app: &AppHandle) {
             }
             l.clone_from(&key);
         }
-        tauri::async_runtime::spawn(refresh(handle.clone(), view.clone()));
+        tauri::async_runtime::spawn(refresh_any(handle.clone()));
+    });
+    // Another device started, changed song or stopped: the notification and
+    // the widgets follow it in real time while the phone is idle.
+    let seen: Arc<Mutex<Option<(String, String, bool)>>> = Arc::default();
+    let handle = app.clone();
+    crate::connect::ConnectDevicesChanged::listen(app, move |e| {
+        let key = crate::connect::playing_elsewhere(&e.payload.0).map(|d| {
+            (
+                d.id.clone(),
+                d.track.as_ref().map(|t| t.video_id.clone()).unwrap_or_default(),
+                d.playing,
+            )
+        });
+        {
+            let mut l = seen.lock().unwrap_or_else(|p| p.into_inner());
+            if *l == key {
+                return;
+            }
+            l.clone_from(&key);
+        }
+        tauri::async_runtime::spawn(refresh_any(handle.clone()));
     });
     // Likes change the star in the notification and the widget.
     let handle = app.clone();
     crate::events::LibraryChanged::listen(app, move |e| {
-        if e.payload.scope == crate::events::LibraryScope::Likes
-            && let Some(p) = handle.try_state::<Arc<Player>>()
-        {
-            tauri::async_runtime::spawn(refresh(handle.clone(), p.state()));
+        if e.payload.scope == crate::events::LibraryScope::Likes {
+            tauri::async_runtime::spawn(refresh_any(handle.clone()));
         }
     });
 }
 
 async fn toggle_like(app: AppHandle, player: Arc<Player>) {
     let Some(track) = player.state().current.map(|e| e.track) else {
+        return;
+    };
+    let now = !liked(&app, &track.video_id).await;
+    let state = app.state::<AppState>();
+    if let Err(e) = crate::commands::library::lib_set_liked(app.clone(), state, track, now).await {
+        tracing::warn!("like from the notification failed: {}", e.message);
+    }
+}
+
+/// The heart on the notification while it shows another device's song.
+async fn toggle_remote_like(app: AppHandle, device: &str) {
+    let devices = crate::connect::devices(&app);
+    let Some(track) = devices
+        .iter()
+        .find(|d| d.id == device)
+        .and_then(|d| d.track.clone())
+    else {
         return;
     };
     let now = !liked(&app, &track.video_id).await;
@@ -289,6 +392,35 @@ pub extern "system" fn Java_app_sonora_player_SonoraNative_command(
     let Some(player) = app.try_state::<Arc<Player>>().map(|p| p.inner().clone()) else {
         return jni::sys::JNI_FALSE;
     };
+    // Showing another device's playback: its buttons go there.
+    if code != ROUTE_CHANGED
+        && let Some(device) = remote_id()
+    {
+        let cmd = match code {
+            PLAY => Some(crate::connect::ConnectCommand::Play),
+            PAUSE => Some(crate::connect::ConnectCommand::Pause),
+            TOGGLE => Some(crate::connect::ConnectCommand::Toggle),
+            NEXT => Some(crate::connect::ConnectCommand::Next),
+            PREVIOUS => Some(crate::connect::ConnectCommand::Previous),
+            SEEK => Some(crate::connect::ConnectCommand::Seek {
+                position_ms: arg.max(0) as u64,
+            }),
+            _ => None,
+        };
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            match cmd {
+                Some(cmd) => {
+                    if let Err(e) = crate::connect::command(&app, &device, cmd).await {
+                        tracing::warn!("remote control from the notification failed: {}", e.message);
+                    }
+                }
+                None if code == LIKE => toggle_remote_like(app, &device).await,
+                None => {}
+            }
+        });
+        return jni::sys::JNI_TRUE;
+    }
     match code {
         PLAY => player.resume(),
         PAUSE => player.pause(),

@@ -3077,3 +3077,14 @@ a[data-ui="stats-rank-name"]:hover {
   background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 35%, #000));
   color: var(--accent-fg);
 }
+
+/* Navigation icons and the library's covers: themes that want them show them. */
+[data-ui="nav-icon"],
+[data-ui="sidebar-cover"],
+[data-ui="sidebar-meta"] {
+  display: none;
+}
+
+[data-ui="sidebar-text"] {
+  display: contents;
+}

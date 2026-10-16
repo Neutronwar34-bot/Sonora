@@ -276,6 +276,7 @@ function Card(p: {
   onPlay?: () => void;
 }) {
   return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: a right-click shortcut; open and play are the card's own buttons
     <div
       data-ui="card"
       data-round={p.round || undefined}

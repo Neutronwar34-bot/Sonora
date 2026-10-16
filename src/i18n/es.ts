@@ -51,6 +51,7 @@ const es = {
   "queue.addedNext": "Sonarán a continuación: {count}",
   "queue.fromSearch": "búsqueda «{query}»",
   "menu.open": "Abrir",
+  "sidebar.playlistMeta": "Playlist · {n} canciones",
   "releases.toast": "Nuevo de {artist}: {title}",
   "menu.playNext": "Reproducir a continuación",
   "menu.addToQueue": "Añadir a la cola",
