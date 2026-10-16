@@ -221,7 +221,10 @@ pub async fn lib_hide_track(
     track: Track,
     hide: bool,
 ) -> AppResult<sonora_library::hidden::Hidden> {
-    write(&state, move |c| sonora_library::hidden::set_track(c, &track, hide)).await
+    write(&state, move |c| {
+        sonora_library::hidden::set_track(c, &track, hide)
+    })
+    .await
 }
 
 /// "No me interesa este artista" (or allows it again).
@@ -232,7 +235,10 @@ pub async fn lib_hide_artist(
     name: String,
     hide: bool,
 ) -> AppResult<sonora_library::hidden::Hidden> {
-    write(&state, move |c| sonora_library::hidden::set_artist(c, &name, hide)).await
+    write(&state, move |c| {
+        sonora_library::hidden::set_artist(c, &name, hide)
+    })
+    .await
 }
 
 /// Leaves explicit songs out (or lets them play again).

@@ -381,7 +381,8 @@ impl Queue {
     pub fn remove_upcoming_recommended(&mut self) {
         let keep_until = self.cursor.map_or(0, |c| c + 1);
         let items = &self.context_items;
-        let mut order: Vec<usize> = self.context_order[..keep_until.min(self.context_order.len())].to_vec();
+        let mut order: Vec<usize> =
+            self.context_order[..keep_until.min(self.context_order.len())].to_vec();
         order.extend(
             self.context_order
                 .iter()
@@ -915,7 +916,11 @@ mod tests {
         q.add_to_queue(tracks(&["q1"]));
         q.replace_upcoming(tracks(&["j1", "j2"]));
         assert_eq!(q.current().unwrap().track.video_id, "2");
-        let next: Vec<_> = q.peek_next(5).iter().map(|e| e.track.video_id.clone()).collect();
+        let next: Vec<_> = q
+            .peek_next(5)
+            .iter()
+            .map(|e| e.track.video_id.clone())
+            .collect();
         assert_eq!(next, ["j1", "j2"]);
         assert_eq!(id(&q.next(false)), "j1");
         assert_eq!(id(&q.previous(0)), "2");

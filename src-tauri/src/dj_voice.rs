@@ -32,7 +32,10 @@ pub struct DjVoice(Mutex<(Option<Worker>, Option<std::time::Instant>)>);
 
 fn dirs(app: &AppHandle) -> Option<(PathBuf, PathBuf)> {
     let paths = app.try_state::<AppPaths>()?;
-    Some((paths.data.join("bin").join("piper"), paths.cache.join("dj-voice")))
+    Some((
+        paths.data.join("bin").join("piper"),
+        paths.cache.join("dj-voice"),
+    ))
 }
 
 fn sha256_hex(bytes: &[u8]) -> String {
@@ -168,7 +171,9 @@ async fn synthesize(
                 .await
                 .map_err(|e| e.to_string())?;
             w.stdin.flush().await.map_err(|e| e.to_string())?;
-            match tokio::time::timeout(std::time::Duration::from_secs(60), w.stdout.next_line()).await {
+            match tokio::time::timeout(std::time::Duration::from_secs(60), w.stdout.next_line())
+                .await
+            {
                 Ok(Ok(Some(_))) => Ok(()),
                 Ok(Ok(None)) => Err("piper stopped".to_owned()),
                 Ok(Err(e)) => Err(e.to_string()),

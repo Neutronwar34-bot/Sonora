@@ -1374,7 +1374,10 @@ async fn mirror_playlists(ctx: &Ctx, me: Option<&str>) -> Res<()> {
                     .db
                     .write(move |c| mirror_store::set(c, GONE, &id, &until))
                     .await;
-                tracing::info!(playlist = rp.title, "Spotify can't open it: retried in a week");
+                tracing::info!(
+                    playlist = rp.title,
+                    "Spotify can't open it: retried in a week"
+                );
             } else {
                 tracing::warn!(playlist = rp.title, "mirror failed: {e}");
             }

@@ -196,11 +196,9 @@ async fn pull_external(app: &AppHandle) -> Result<bool, String> {
         )
         .await
         .map_err(|e| e.to_string())?;
-    let Some(remote) = rows
-        .into_iter()
-        .next()
-        .and_then(|r| serde_json::from_value::<taste::ExternalTaste>(r.data["external_taste"].clone()).ok())
-    else {
+    let Some(remote) = rows.into_iter().next().and_then(|r| {
+        serde_json::from_value::<taste::ExternalTaste>(r.data["external_taste"].clone()).ok()
+    }) else {
         return Ok(false);
     };
     let db = state.db().await.map_err(|e| e.message)?;

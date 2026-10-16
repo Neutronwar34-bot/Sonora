@@ -8,7 +8,7 @@ use std::collections::HashSet;
 
 use serde::Serialize;
 use sonora_common::cache::unix_now;
-use sonora_common::{ShelfItem, Track, WatchSeed};
+use sonora_common::{ShelfItem, Track, TrackKind, WatchSeed};
 use sonora_library::{app_state, mixes, taste};
 use sonora_ytm::Ytm;
 use sonora_ytm::search::SearchFilter;
@@ -198,6 +198,19 @@ fn take_exclusions(t: &str, r: &mut Request) -> String {
                 .or_else(|| rest.find(" pero "))
                 .unwrap_or(rest.len());
             let phrase = rest[..end].trim().to_owned();
+            // "que no conozca", "no he escuchado": what the listener doesn't
+            // know yet (read as "only new"), not something left out.
+            let first = phrase.split_whitespace().next().unwrap_or("");
+            let not_an_exclusion = first.starts_with("escuch")
+                || [
+                    "conozca", "conozco", "conozcas", "he", "haya", "hayas", "tenga", "tengo",
+                    "oído", "oido", "sepa", "know", "heard", "have",
+                ]
+                .contains(&first);
+            if not_an_exclusion {
+                clean.replace_range(pos..start + end, " ");
+                continue;
+            }
             for name in names_in(&phrase) {
                 match genre_in(&format!(" {name} ")) {
                     Some(g) => {
@@ -281,6 +294,10 @@ pub fn parse(text: &str) -> Request {
             "no he oido",
             "nunca he escuchado",
             "no conozco",
+            "no conozca",
+            "no haya escuchado",
+            "no tenga",
+            "don't know",
             "haven't heard",
             "never heard",
             "solo nuevas",
@@ -930,14 +947,14 @@ pub async fn request(app: &AppHandle, text: &str, local: LocalNow) -> AppResult<
     let left_out = |t: &Track| {
         !hidden.keeps(t)
             || t.artists.iter().any(|a| {
-            let name = a.name.to_lowercase();
-            excluded_artists.iter().any(|x| name.contains(x.as_str()))
-                || a.id.as_ref().is_some_and(|id| {
-                    tags.get(id)
-                        .and_then(|tg| taste::main_genre(tg))
-                        .is_some_and(|g| req.exclude_genres.contains(&g))
-                })
-        })
+                let name = a.name.to_lowercase();
+                excluded_artists.iter().any(|x| name.contains(x.as_str()))
+                    || a.id.as_ref().is_some_and(|id| {
+                        tags.get(id)
+                            .and_then(|tg| taste::main_genre(tg))
+                            .is_some_and(|g| req.exclude_genres.contains(&g))
+                    })
+            })
     };
     let mut seen = HashSet::new();
     let mut known: Vec<Track> = known
@@ -948,6 +965,11 @@ pub async fn request(app: &AppHandle, text: &str, local: LocalNow) -> AppResult<
         .into_iter()
         .filter(|t| !left_out(t) && seen.insert(t.video_id.clone()))
         .collect();
+    // "Something new" brings songs, not uploads of them (covers, live
+    // battles, fan videos), when there are enough.
+    if req.discover && fresh.iter().filter(|t| t.kind == TrackKind::Song).count() >= size.min(15) {
+        fresh.retain(|t| t.kind == TrackKind::Song);
+    }
     if req.only_new {
         known.clear();
         fresh.retain(|t| !familiar.knows(t));
@@ -1121,11 +1143,30 @@ fn intro_for(title: &str, tracks: &[Track], hour: u32, es: bool) -> String {
 
 /// Picks one of several wordings, steady for a given song (no two sets say
 /// the same line for the same song in a row of blocks).
-fn pick<'a>(id: &str, salt: usize, options: &[&'a str]) -> &'a str {
-    let h = id.bytes().fold(salt as u64, |h, b| {
-        h.wrapping_mul(31).wrapping_add(u64::from(b))
-    });
-    options[(h % options.len() as u64) as usize]
+/// Whether a voice for Latin-script languages can read `s` (no Japanese,
+/// Korean, Chinese, Cyrillic...).
+fn latin(s: &str) -> bool {
+    s.chars().all(|c| (c as u32) < 0x0250 || !c.is_alphabetic())
+}
+
+/// The title as the DJ can say it: the Latin part of "日本語 - English" or
+/// "Título (日本語)", or `None` when there's no such part.
+fn speakable(title: &str) -> Option<String> {
+    if latin(title) {
+        return Some(title.to_owned());
+    }
+    title
+        .split(" - ")
+        .chain(title.split(['(', ')', '[', ']', '-', '–', '/', '|']))
+        .map(str::trim)
+        .find(|part| !part.is_empty() && latin(part) && part.chars().any(char::is_alphabetic))
+        .map(str::to_owned)
+}
+
+/// The `turn`-th wording of a kind of line, starting from a place that
+/// changes with each set: consecutive lines of the same kind never repeat.
+fn pick<'a>(seed: u64, turn: usize, options: &[&'a str]) -> &'a str {
+    options[((seed % options.len() as u64) as usize + turn) % options.len()]
 }
 
 /// What the DJ says at the start of each block of songs: what kind of song
@@ -1134,17 +1175,28 @@ fn pick<'a>(id: &str, salt: usize, options: &[&'a str]) -> &'a str {
 fn lines_for(tracks: &[Track], familiar: &Familiar, es: bool) -> Vec<DjLine> {
     let this_year = 1970 + unix_now() / (365 * 86_400 + 21_600);
     let mut out = Vec::new();
+    let seed = tracks.first().map_or(0, |t| {
+        t.video_id
+            .bytes()
+            .fold(7u64, |h, b| h.wrapping_mul(31).wrapping_add(u64::from(b)))
+    });
+    let mut turns: std::collections::HashMap<(bool, bool, bool), usize> =
+        std::collections::HashMap::new();
     for (i, t) in tracks.iter().enumerate().skip(BLOCK).step_by(BLOCK) {
         let artist = first_artist(t);
         let title = &t.title;
         let new = !familiar.knows(t);
         let again = tracks[..i].iter().any(|p| first_artist(p) == artist);
         let old = t.year.filter(|y| this_year - i64::from(*y) >= 10);
-        let n = i / BLOCK;
+        let turn = {
+            let c = turns.entry((new, old.is_some(), again)).or_insert(0);
+            *c += 1;
+            *c - 1
+        };
         let template = match (new, old, again, es) {
             (true, _, _, true) => pick(
-                &t.video_id,
-                n,
+                seed,
+                turn,
                 &[
                     "Algo que no has escuchado: «{t}» de {a}. Dime si te gusta.",
                     "Te traigo algo nuevo: {a}, con «{t}». Si te gusta, dale like y te pongo más así.",
@@ -1152,8 +1204,8 @@ fn lines_for(tracks: &[Track], familiar: &Familiar, es: bool) -> Vec<DjLine> {
                 ],
             ),
             (true, _, _, false) => pick(
-                &t.video_id,
-                n,
+                seed,
+                turn,
                 &[
                     "Something you haven't heard: “{t}” by {a}. Let me know if you like it.",
                     "Here's something new: {a} with “{t}”. Like it and I'll play more like this.",
@@ -1161,8 +1213,8 @@ fn lines_for(tracks: &[Track], familiar: &Familiar, es: bool) -> Vec<DjLine> {
                 ],
             ),
             (false, Some(_), _, true) => pick(
-                &t.video_id,
-                n,
+                seed,
+                turn,
                 &[
                     "Volvemos a {y}: «{t}» de {a}.",
                     "Un clásico de {y} que sigue sonando bien: «{t}», de {a}.",
@@ -1170,8 +1222,8 @@ fn lines_for(tracks: &[Track], familiar: &Familiar, es: bool) -> Vec<DjLine> {
                 ],
             ),
             (false, Some(_), _, false) => pick(
-                &t.video_id,
-                n,
+                seed,
+                turn,
                 &[
                     "Back to {y}: “{t}” by {a}.",
                     "A {y} classic that still hits: “{t}” by {a}.",
@@ -1179,8 +1231,8 @@ fn lines_for(tracks: &[Track], familiar: &Familiar, es: bool) -> Vec<DjLine> {
                 ],
             ),
             (false, None, true, true) => pick(
-                &t.video_id,
-                n,
+                seed,
+                turn,
                 &[
                     "Seguimos con {a}: «{t}».",
                     "Más de {a}, porque sé que te gusta: «{t}».",
@@ -1188,8 +1240,8 @@ fn lines_for(tracks: &[Track], familiar: &Familiar, es: bool) -> Vec<DjLine> {
                 ],
             ),
             (false, None, true, false) => pick(
-                &t.video_id,
-                n,
+                seed,
+                turn,
                 &[
                     "More {a}: “{t}”.",
                     "Another one from {a}, because I know you like them: “{t}”.",
@@ -1197,8 +1249,8 @@ fn lines_for(tracks: &[Track], familiar: &Familiar, es: bool) -> Vec<DjLine> {
                 ],
             ),
             (false, None, false, true) => pick(
-                &t.video_id,
-                n,
+                seed,
+                turn,
                 &[
                     "Una de las tuyas: «{t}» de {a}.",
                     "No te muevas, que viene «{t}» de {a}.",
@@ -1207,8 +1259,8 @@ fn lines_for(tracks: &[Track], familiar: &Familiar, es: bool) -> Vec<DjLine> {
                 ],
             ),
             (false, None, false, false) => pick(
-                &t.video_id,
-                n,
+                seed,
+                turn,
                 &[
                     "One of yours: “{t}” by {a}.",
                     "Stay right there, here's “{t}” by {a}.",
@@ -1218,8 +1270,26 @@ fn lines_for(tracks: &[Track], familiar: &Familiar, es: bool) -> Vec<DjLine> {
             ),
         };
         let year = old.map(|y| y.to_string()).unwrap_or_default();
+        let said = speakable(title)
+            .unwrap_or_else(|| if es { "esta canción" } else { "this song" }.to_owned());
         let text = template
-            .replace("{t}", title)
+            .replace(
+                "«{t}»",
+                if speakable(title).is_some() {
+                    "«{t}»"
+                } else {
+                    "{t}"
+                },
+            )
+            .replace(
+                "“{t}”",
+                if speakable(title).is_some() {
+                    "“{t}”"
+                } else {
+                    "{t}"
+                },
+            )
+            .replace("{t}", &said)
             .replace("{a}", &artist)
             .replace("{y}", &year);
         out.push(DjLine {
@@ -1251,6 +1321,12 @@ mod tests {
 
         let r = parse("sorpréndeme con algo nuevo");
         assert!(r.discover);
+
+        let r = parse("ponme algo nuevo que no conozca");
+        assert!(r.discover && r.only_new);
+        assert!(r.exclude_artists.is_empty(), "{:?}", r.exclude_artists);
+        let r = parse("rock sin heavy metal");
+        assert!(!r.exclude_genres.is_empty() || !r.exclude_artists.is_empty());
 
         let r = parse("música de los 80s para bailar");
         assert_eq!(r.decade, Some(1980));
@@ -1305,6 +1381,24 @@ mod tests {
         let picks = d.weighted(&[("a", 1.0), ("b", 1.0), ("c", 1.0)], 2);
         assert_eq!(picks.len(), 2);
         assert_ne!(picks[0], picks[1]);
+    }
+
+    #[test]
+    fn titles_are_said_in_letters_the_voice_can_read() {
+        assert_eq!(speakable("Provenza").as_deref(), Some("Provenza"));
+        assert_eq!(
+            speakable("ドメスティックでバイオレンス - Domestic De Violence").as_deref(),
+            Some("Domestic De Violence")
+        );
+        assert_eq!(
+            speakable("汝、星のごとく - You, Like a Star").as_deref(),
+            Some("You, Like a Star")
+        );
+        assert_eq!(speakable("透明軌道"), None);
+        assert_eq!(
+            speakable("Canción (ñandú)").as_deref(),
+            Some("Canción (ñandú)")
+        );
     }
 
     #[test]
@@ -1371,6 +1465,8 @@ mod tests {
         let tracks: Vec<Track> = (0..12).map(|i| t(&i.to_string())).collect();
         let lines = lines_for(&tracks, &Familiar::new(HashSet::new(), &[]), true);
         assert_eq!(lines.iter().map(|l| l.index).collect::<Vec<_>>(), [5, 10]);
+        // Two lines of the same kind in a row say it differently.
+        assert_ne!(lines[0].text[..12], lines[1].text[..12]);
         // A song new to the listener, named in the line.
         assert!(lines[0].text.contains("«5»"));
         // An old song the listener knows: the line says its year.

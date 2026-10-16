@@ -521,14 +521,23 @@ impl Player {
                         .alternatives
                         .lock()
                         .is_ok_and(|a| a.contains_key(&e.track.video_id));
-                    let alt = if tried { None } else { me.alternative_of(&e.track).await };
-                    let still = lock(&me.inner).queue.current().map(|c| c.entry_id) == Some(e.entry_id);
+                    let alt = if tried {
+                        None
+                    } else {
+                        me.alternative_of(&e.track).await
+                    };
+                    let still =
+                        lock(&me.inner).queue.current().map(|c| c.entry_id) == Some(e.entry_id);
                     if !still {
                         return;
                     }
                     match alt {
                         Some(id) => {
-                            tracing::info!(track = e.track.video_id, upload = id, "playing another upload");
+                            tracing::info!(
+                                track = e.track.video_id,
+                                upload = id,
+                                "playing another upload"
+                            );
                             if let Ok(mut a) = me.alternatives.lock() {
                                 a.insert(e.track.video_id.clone(), id);
                             }
@@ -1184,7 +1193,10 @@ impl Player {
             normalize_title(&clean.title).title
         );
         let mut candidates: Vec<Track> = Vec::new();
-        for filter in [sonora_ytm::SearchFilter::Songs, sonora_ytm::SearchFilter::Videos] {
+        for filter in [
+            sonora_ytm::SearchFilter::Songs,
+            sonora_ytm::SearchFilter::Videos,
+        ] {
             if let Ok(page) = ytm.search(&query, Some(filter), None).await {
                 candidates.extend(page.items.into_iter().filter_map(|i| match i {
                     sonora_common::ShelfItem::Track(t) if t.video_id != track.video_id => Some(t),

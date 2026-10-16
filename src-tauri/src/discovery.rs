@@ -697,7 +697,8 @@ pub async fn playlist_recommendations(
         radios.push(radio(&ytm, &seed).await);
     }
     let hidden = read(&db, sonora_library::hidden::get).await?;
-    Ok(hidden.filter(rank_recommendations(&have, radios, RECOMMEND_SIZE * 2))
+    Ok(hidden
+        .filter(rank_recommendations(&have, radios, RECOMMEND_SIZE * 2))
         .into_iter()
         .take(RECOMMEND_SIZE)
         .collect())

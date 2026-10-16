@@ -634,10 +634,7 @@ async fn remember(app: &AppHandle, id: Option<String>) {
         return;
     };
     let value = id.unwrap_or_default();
-    if let Err(e) = db
-        .write(move |c| app_state::set(c, JAM_KEY, &value))
-        .await
-    {
+    if let Err(e) = db.write(move |c| app_state::set(c, JAM_KEY, &value)).await {
         tracing::debug!("jam not remembered: {e}");
     }
 }
@@ -751,10 +748,7 @@ pub async fn join_jam(app: &AppHandle, jam_id: &str) -> AppResult<()> {
     // duplicate) is fine.
     let sent = now_ms();
     let fresh = match cloud
-        .insert(
-            "jam_members",
-            &json!([{ "jam_id": jam_id, "user_id": me }]),
-        )
+        .insert("jam_members", &json!([{ "jam_id": jam_id, "user_id": me }]))
         .await
     {
         Ok(()) => true,
@@ -876,7 +870,11 @@ async fn resume(app: &AppHandle) -> AppResult<()> {
         let inside: Vec<JamMemberRow> = cloud
             .select(
                 "jam_members",
-                &format!("select=joined_at&jam_id={}&user_id={}", eq(&row.id), eq(&me)),
+                &format!(
+                    "select=joined_at&jam_id={}&user_id={}",
+                    eq(&row.id),
+                    eq(&me)
+                ),
             )
             .await
             .map_err(cloud_err)?;
@@ -1006,7 +1004,11 @@ async fn follow(app: &AppHandle, id: &str, local: &Arc<Mutex<JamLocal>>) -> AppR
         .and_then(|t| t.duration_ms)
         .map_or(view.duration_ms as i64, |d| d as i64);
     let target = |ms: i64| {
-        let ms = if duration > 1000 { ms.min(duration - 1000) } else { ms };
+        let ms = if duration > 1000 {
+            ms.min(duration - 1000)
+        } else {
+            ms
+        };
         ms.max(0) as u64
     };
     let mark = |value: Option<JamState>, hold: bool| {
@@ -1155,7 +1157,10 @@ mod tests {
         // Written 2 s ago by the server's clock; this clock agrees with it.
         let pos = expected_position(&state, Some(now_ms() - 2000), Some(0), "me");
         assert!((11_900..=12_500).contains(&pos), "{pos}");
-        let paused = JamState { playing: false, ..state };
+        let paused = JamState {
+            playing: false,
+            ..state
+        };
         assert_eq!(expected_position(&paused, None, None, "me"), 10_000);
     }
 }
