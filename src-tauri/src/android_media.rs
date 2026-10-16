@@ -327,7 +327,10 @@ pub fn start(app: &AppHandle) {
         let key = crate::connect::playing_elsewhere(&e.payload.0).map(|d| {
             (
                 d.id.clone(),
-                d.track.as_ref().map(|t| t.video_id.clone()).unwrap_or_default(),
+                d.track
+                    .as_ref()
+                    .map(|t| t.video_id.clone())
+                    .unwrap_or_default(),
                 d.playing,
             )
         });
@@ -412,7 +415,10 @@ pub extern "system" fn Java_app_sonora_player_SonoraNative_command(
             match cmd {
                 Some(cmd) => {
                     if let Err(e) = crate::connect::command(&app, &device, cmd).await {
-                        tracing::warn!("remote control from the notification failed: {}", e.message);
+                        tracing::warn!(
+                            "remote control from the notification failed: {}",
+                            e.message
+                        );
                     }
                 }
                 None if code == LIKE => toggle_remote_like(app, &device).await,

@@ -60,7 +60,13 @@ fn title_match(title: &str, wordings: &[String]) -> f64 {
     let t = normalize_title(title).title;
     wordings
         .iter()
-        .map(|w| if t == *w { 1.0 } else { strsim::jaro_winkler(&t, w) })
+        .map(|w| {
+            if t == *w {
+                1.0
+            } else {
+                strsim::jaro_winkler(&t, w)
+            }
+        })
         .fold(0.0, f64::max)
 }
 
@@ -95,13 +101,21 @@ pub fn rank(
     }
     let hinted: HashSet<&str> = hinted.iter().map(String::as_str).collect();
     let mut scored: Vec<(f64, f64, &Track)> = Vec::new();
-    for t in pages.iter().flatten().flat_map(tracks_of).chain(by_artist.iter().flat_map(tracks_of)) {
+    for t in pages
+        .iter()
+        .flatten()
+        .flat_map(tracks_of)
+        .chain(by_artist.iter().flat_map(tracks_of))
+    {
         let tm = title_match(&t.title, &wordings);
         if tm < TITLE_MATCH {
             continue;
         }
         let k = known_score(t, known);
-        let hint = t.artists.iter().any(|a| hinted.contains(fold(&a.name).as_str()));
+        let hint = t
+            .artists
+            .iter()
+            .any(|a| hinted.contains(fold(&a.name).as_str()));
         // Songs YouTube Music already ranks keep their place unless the
         // listener knows the artist or the results pointed at them.
         if k == 0.0 && !hint {
@@ -128,7 +142,10 @@ pub fn rank(
 
     // A better top result only for an artist the listener plays, and only
     // when the plain top isn't already what they meant.
-    let plain_top = pages.first().and_then(|p| p.as_ref()).and_then(|p| p.top.as_ref());
+    let plain_top = pages
+        .first()
+        .and_then(|p| p.as_ref())
+        .and_then(|p| p.top.as_ref());
     let keep_top = match plain_top {
         Some(ShelfItem::Track(t)) => {
             title_match(&t.title, &wordings) >= TITLE_MATCH && known_score(t, known) > 0.0
@@ -283,13 +300,21 @@ mod tests {
         let plain = SearchPage {
             top: Some(song("rk", "Me Matas", "Rakim & Ken-y")),
             items: vec![
-                song("bb", "Me Mata (con Arcangel, Almighty y Noriel)", "Bad Bunny"),
+                song(
+                    "bb",
+                    "Me Mata (con Arcangel, Almighty y Noriel)",
+                    "Bad Bunny",
+                ),
                 song("ea", "Me Matas", "Eslabon Armado"),
             ],
             continuation: None,
         };
         let variant = SearchPage {
-            top: Some(song("bb", "Me Mata (con Arcangel, Almighty y Noriel)", "Bad Bunny")),
+            top: Some(song(
+                "bb",
+                "Me Mata (con Arcangel, Almighty y Noriel)",
+                "Bad Bunny",
+            )),
             items: vec![song("fq", "Me Mata", "Frank Quintero"), artist("Morat")],
             continuation: None,
         };
@@ -315,7 +340,11 @@ mod tests {
         assert_eq!(b.top.as_ref().map(|t| t.video_id.as_str()), Some("mo"));
         assert_eq!(b.songs[0].video_id, "mo");
         // Not the other Morat song, nor "Mora".
-        assert!(b.songs.iter().all(|t| t.video_id != "ec" && t.video_id != "ma"));
+        assert!(
+            b.songs
+                .iter()
+                .all(|t| t.video_id != "ec" && t.video_id != "ma")
+        );
     }
 
     #[test]
@@ -338,7 +367,13 @@ mod tests {
     #[test]
     fn without_knowing_the_artist_the_song_still_comes_first_but_not_on_top() {
         let (pages, by_artist) = me_matas();
-        let b = rank("me matas", &pages, &["morat".into()], &by_artist, &HashMap::new());
+        let b = rank(
+            "me matas",
+            &pages,
+            &["morat".into()],
+            &by_artist,
+            &HashMap::new(),
+        );
         assert_eq!(b.top, None);
         assert_eq!(b.songs.first().map(|t| t.video_id.as_str()), Some("mo"));
     }

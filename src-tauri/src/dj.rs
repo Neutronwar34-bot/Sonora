@@ -153,7 +153,10 @@ fn count_in(t: &str) -> Option<usize> {
     for (words, n) in [
         (&["media hora", "half an hour", "half hour"][..], 8),
         (&["dos horas", "2 horas", "two hours", "2 hours"][..], 30),
-        (&["una hora", "1 hora", "an hour", "one hour", "1 hour"][..], 15),
+        (
+            &["una hora", "1 hora", "an hour", "one hour", "1 hour"][..],
+            15,
+        ),
     ] {
         if has(t, words) {
             return Some(n);
@@ -204,7 +207,10 @@ fn take_exclusions(t: &str, r: &mut Request) -> String {
                     }
                     // "no quiero tristes", "sin canciones lentas": moods are not artists.
                     None if name.split_whitespace().count() <= 4
-                        && !has(&format!(" {name} "), &[" canci", " música", " musica", " algo"]) =>
+                        && !has(
+                            &format!(" {name} "),
+                            &[" canci", " música", " musica", " algo"],
+                        ) =>
                     {
                         r.exclude_artists.push(name);
                     }
@@ -284,21 +290,21 @@ pub fn parse(text: &str) -> Request {
     let t = take_exclusions(&raw, &mut r);
     let t = t.as_str();
     let mood = if has(
-        &t,
+        t,
         &[
             "tranquil", "relaj", "chill", "calm", "suave", "dormir", "sleep", "relax",
         ],
     ) {
         Some(Mood::Chill)
     } else if has(
-        &t,
+        t,
         &[
             "fiesta", "bailar", "party", "dance", "animad", "prender", "perreo", "rumba",
         ],
     ) {
         Some(Mood::Party)
     } else if has(
-        &t,
+        t,
         &[
             "triste",
             "sad",
@@ -311,16 +317,16 @@ pub fn parse(text: &str) -> Request {
     ) {
         Some(Mood::Sad)
     } else if has(
-        &t,
+        t,
         &["concentr", "estudi", "focus", "study", "trabajar", "work "],
     ) {
         Some(Mood::Focus)
     } else if has(
-        &t,
+        t,
         &["gym", "entren", "ejercicio", "workout", "correr", "running"],
     ) {
         Some(Mood::Workout)
-    } else if has(&t, &["romant", "amor", "love", "enamor"]) {
+    } else if has(t, &["romant", "amor", "love", "enamor"]) {
         Some(Mood::Romantic)
     } else {
         None
@@ -352,7 +358,9 @@ pub fn parse(text: &str) -> Request {
         }
     }
     match years.as_slice() {
-        [y] if y % 10 == 0 && !has(t, &[" del ", " en el ", " año ", " in "]) => r.decade = Some(*y),
+        [y] if y % 10 == 0 && !has(t, &[" del ", " en el ", " año ", " in "]) => {
+            r.decade = Some(*y)
+        }
         [y] => r.years = Some((*y, *y)),
         [a, b, ..] => r.years = Some(((*a).min(*b), (*a).max(*b))),
         [] => {}
@@ -366,19 +374,19 @@ pub fn parse(text: &str) -> Request {
         .map(|(_, m)| *m);
     r.discover = r.only_new
         || has(
-        &t,
-        &[
-            "nuev",
-            "sorpr",
-            "descubr",
-            "surprise",
-            "new ",
-            "discover",
-            "algo distinto",
-        ],
-    );
+            t,
+            &[
+                "nuev",
+                "sorpr",
+                "descubr",
+                "surprise",
+                "new ",
+                "discover",
+                "algo distinto",
+            ],
+        );
     r.favorites = has(
-        &t,
+        t,
         &["favorit", "me gusta", "mis canciones", "favorite", "liked"],
     );
     // An artist: "como X", "parecido a X", "de X", "pon X", "like X", "play X".
@@ -412,8 +420,8 @@ pub fn parse(text: &str) -> Request {
             if !generic && !r.like_current {
                 // A genre word inside the artist's name ("Daft Punk") is not
                 // a genre request.
-                r.genre = genre_in(&t.replacen(&name, " ", 1))
-                    .filter(|g| !r.exclude_genres.contains(g));
+                r.genre =
+                    genre_in(&t.replacen(&name, " ", 1)).filter(|g| !r.exclude_genres.contains(g));
                 // Mood words after the name are not part of it.
                 let names: Vec<String> = names_in(&name)
                     .into_iter()
@@ -713,7 +721,11 @@ pub async fn request(app: &AppHandle, text: &str, local: LocalNow) -> AppResult<
     }
     if let Some((from, to)) = req.years {
         title_parts.push(if from == to {
-            if es { format!("Del {from}") } else { format!("From {from}") }
+            if es {
+                format!("Del {from}")
+            } else {
+                format!("From {from}")
+            }
         } else if es {
             format!("De {from} a {to}")
         } else {
@@ -749,7 +761,14 @@ pub async fn request(app: &AppHandle, text: &str, local: LocalNow) -> AppResult<
         }
         if got.len() < 10 {
             let genre = req.genre.or(top_genre).map(genre_query).unwrap_or("");
-            fresh.extend(search_songs(&ytm, &vary(&mut dice, lang, &format!("{genre} {decade}s")), 25).await);
+            fresh.extend(
+                search_songs(
+                    &ytm,
+                    &vary(&mut dice, lang, &format!("{genre} {decade}s")),
+                    25,
+                )
+                .await,
+            );
         }
         known.extend(got);
     }
@@ -776,7 +795,16 @@ pub async fn request(app: &AppHandle, text: &str, local: LocalNow) -> AppResult<
         title_parts.push(words.mood(mood).to_owned());
         let genre = req.genre.or(top_genre).map(genre_query).unwrap_or("");
         fresh.extend(
-            search_songs(&ytm, &vary(&mut dice, lang, &format!("{} {genre}", Words::mood_query(mood))), 25).await,
+            search_songs(
+                &ytm,
+                &vary(
+                    &mut dice,
+                    lang,
+                    &format!("{} {genre}", Words::mood_query(mood)),
+                ),
+                25,
+            )
+            .await,
         );
     }
     if req.favorites {
@@ -836,7 +864,11 @@ pub async fn request(app: &AppHandle, text: &str, local: LocalNow) -> AppResult<
         }
         known = mine;
         if known.is_empty() && fresh.is_empty() {
-            let q = if es { "éxitos del momento" } else { "top hits" };
+            let q = if es {
+                "éxitos del momento"
+            } else {
+                "top hits"
+            };
             fresh = search_songs(&ytm, &vary(&mut dice, lang, q), 25).await;
         }
     }
@@ -868,7 +900,11 @@ pub async fn request(app: &AppHandle, text: &str, local: LocalNow) -> AppResult<
         known.clear();
         fresh.retain(|t| !heard.contains(&t.video_id));
     }
-    let not_recent = |v: &[Track]| v.iter().filter(|t| !recent_set.contains(&t.video_id)).count();
+    let not_recent = |v: &[Track]| {
+        v.iter()
+            .filter(|t| !recent_set.contains(&t.video_id))
+            .count()
+    };
     if not_recent(&known) + not_recent(&fresh) >= size.min(15) {
         known.retain(|t| !recent_set.contains(&t.video_id));
         fresh.retain(|t| !recent_set.contains(&t.video_id));
@@ -884,7 +920,11 @@ pub async fn request(app: &AppHandle, text: &str, local: LocalNow) -> AppResult<
     }
     // Remember this set so the next one brings other songs.
     let mut keep: Vec<String> = tracks.iter().map(|t| t.video_id.clone()).collect();
-    keep.extend(recent.into_iter().filter(|id| !tracks.iter().any(|t| &t.video_id == id)));
+    keep.extend(
+        recent
+            .into_iter()
+            .filter(|id| !tracks.iter().any(|t| &t.video_id == id)),
+    );
     keep.truncate(RECENT_MAX);
     if let Ok(json) = serde_json::to_string(&keep) {
         let _ = db
@@ -1030,7 +1070,9 @@ fn intro_for(title: &str, tracks: &[Track], hour: u32, es: bool) -> String {
 /// Picks one of several wordings, steady for a given song (no two sets say
 /// the same line for the same song in a row of blocks).
 fn pick<'a>(id: &str, salt: usize, options: &[&'a str]) -> &'a str {
-    let h = id.bytes().fold(salt as u64, |h, b| h.wrapping_mul(31).wrapping_add(u64::from(b)));
+    let h = id.bytes().fold(salt as u64, |h, b| {
+        h.wrapping_mul(31).wrapping_add(u64::from(b))
+    });
     options[(h % options.len() as u64) as usize]
 }
 
@@ -1048,48 +1090,80 @@ fn lines_for(tracks: &[Track], heard: &HashSet<String>, es: bool) -> Vec<DjLine>
         let old = t.year.filter(|y| this_year - i64::from(*y) >= 10);
         let n = i / BLOCK;
         let template = match (new, old, again, es) {
-            (true, _, _, true) => pick(&t.video_id, n, &[
-                "Algo que no has escuchado: «{t}» de {a}. Dime si te gusta.",
-                "Te traigo algo nuevo: {a}, con «{t}». Si te gusta, dale like y te pongo más así.",
-                "Primera vez por aquí para «{t}» de {a}. Creo que te va a gustar.",
-            ]),
-            (true, _, _, false) => pick(&t.video_id, n, &[
-                "Something you haven't heard: “{t}” by {a}. Let me know if you like it.",
-                "Here's something new: {a} with “{t}”. Like it and I'll play more like this.",
-                "First time for “{t}” by {a}. I think you'll like this one.",
-            ]),
-            (false, Some(_), _, true) => pick(&t.video_id, n, &[
-                "Volvemos a {y}: «{t}» de {a}.",
-                "Un clásico de {y} que sigue sonando bien: «{t}», de {a}.",
-                "Retrocedemos a {y} con {a} y «{t}».",
-            ]),
-            (false, Some(_), _, false) => pick(&t.video_id, n, &[
-                "Back to {y}: “{t}” by {a}.",
-                "A {y} classic that still hits: “{t}” by {a}.",
-                "Rewinding to {y} with {a} and “{t}”.",
-            ]),
-            (false, None, true, true) => pick(&t.video_id, n, &[
-                "Seguimos con {a}: «{t}».",
-                "Más de {a}, porque sé que te gusta: «{t}».",
-                "Otra de {a}: «{t}».",
-            ]),
-            (false, None, true, false) => pick(&t.video_id, n, &[
-                "More {a}: “{t}”.",
-                "Another one from {a}, because I know you like them: “{t}”.",
-                "Staying with {a}: “{t}”.",
-            ]),
-            (false, None, false, true) => pick(&t.video_id, n, &[
-                "Una de las tuyas: «{t}» de {a}.",
-                "No te muevas, que viene «{t}» de {a}.",
-                "Esta la tienes guardada: {a}, «{t}».",
-                "Sube el volumen para «{t}» de {a}.",
-            ]),
-            (false, None, false, false) => pick(&t.video_id, n, &[
-                "One of yours: “{t}” by {a}.",
-                "Stay right there, here's “{t}” by {a}.",
-                "You saved this one: {a}, “{t}”.",
-                "Turn it up for “{t}” by {a}.",
-            ]),
+            (true, _, _, true) => pick(
+                &t.video_id,
+                n,
+                &[
+                    "Algo que no has escuchado: «{t}» de {a}. Dime si te gusta.",
+                    "Te traigo algo nuevo: {a}, con «{t}». Si te gusta, dale like y te pongo más así.",
+                    "Primera vez por aquí para «{t}» de {a}. Creo que te va a gustar.",
+                ],
+            ),
+            (true, _, _, false) => pick(
+                &t.video_id,
+                n,
+                &[
+                    "Something you haven't heard: “{t}” by {a}. Let me know if you like it.",
+                    "Here's something new: {a} with “{t}”. Like it and I'll play more like this.",
+                    "First time for “{t}” by {a}. I think you'll like this one.",
+                ],
+            ),
+            (false, Some(_), _, true) => pick(
+                &t.video_id,
+                n,
+                &[
+                    "Volvemos a {y}: «{t}» de {a}.",
+                    "Un clásico de {y} que sigue sonando bien: «{t}», de {a}.",
+                    "Retrocedemos a {y} con {a} y «{t}».",
+                ],
+            ),
+            (false, Some(_), _, false) => pick(
+                &t.video_id,
+                n,
+                &[
+                    "Back to {y}: “{t}” by {a}.",
+                    "A {y} classic that still hits: “{t}” by {a}.",
+                    "Rewinding to {y} with {a} and “{t}”.",
+                ],
+            ),
+            (false, None, true, true) => pick(
+                &t.video_id,
+                n,
+                &[
+                    "Seguimos con {a}: «{t}».",
+                    "Más de {a}, porque sé que te gusta: «{t}».",
+                    "Otra de {a}: «{t}».",
+                ],
+            ),
+            (false, None, true, false) => pick(
+                &t.video_id,
+                n,
+                &[
+                    "More {a}: “{t}”.",
+                    "Another one from {a}, because I know you like them: “{t}”.",
+                    "Staying with {a}: “{t}”.",
+                ],
+            ),
+            (false, None, false, true) => pick(
+                &t.video_id,
+                n,
+                &[
+                    "Una de las tuyas: «{t}» de {a}.",
+                    "No te muevas, que viene «{t}» de {a}.",
+                    "Esta la tienes guardada: {a}, «{t}».",
+                    "Sube el volumen para «{t}» de {a}.",
+                ],
+            ),
+            (false, None, false, false) => pick(
+                &t.video_id,
+                n,
+                &[
+                    "One of yours: “{t}” by {a}.",
+                    "Stay right there, here's “{t}” by {a}.",
+                    "You saved this one: {a}, “{t}”.",
+                    "Turn it up for “{t}” by {a}.",
+                ],
+            ),
         };
         let year = old.map(|y| y.to_string()).unwrap_or_default();
         let text = template
@@ -1139,7 +1213,10 @@ mod tests {
     #[test]
     fn reads_detailed_requests() {
         let r = parse("algo como Morat y Sebastián Yatra para la noche");
-        assert_eq!(r.artists, vec!["morat".to_owned(), "sebastián yatra".to_owned()]);
+        assert_eq!(
+            r.artists,
+            vec!["morat".to_owned(), "sebastián yatra".to_owned()]
+        );
         assert_eq!(r.artist.as_deref(), Some("morat"));
 
         let r = parse("música para fiesta sin reguetón");

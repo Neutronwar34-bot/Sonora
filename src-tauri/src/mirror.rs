@@ -493,11 +493,7 @@ async fn mirror_likes(ctx: &Ctx) -> Res<()> {
             .map_err(err)?;
         changed(&ctx.app, LibraryScope::Likes, None);
     }
-    let items: Vec<String> = m
-        .base
-        .into_iter()
-        .filter(|k| !unsent.contains(k))
-        .collect();
+    let items: Vec<String> = m.base.into_iter().filter(|k| !unsent.contains(k)).collect();
     ctx.write_state(
         "likes_v2",
         "",
@@ -894,7 +890,10 @@ async fn save_on_spotify(
     if batch.is_empty() {
         return Ok(());
     }
-    let uris: Vec<String> = batch.iter().map(|id| format!("spotify:track:{id}")).collect();
+    let uris: Vec<String> = batch
+        .iter()
+        .map(|id| format!("spotify:track:{id}"))
+        .collect();
     ctx.sp.set_saved(&uris, true).await.map_err(err)?;
     p.restored += batch.len() as u32;
     batch.clear();
@@ -1175,10 +1174,7 @@ async fn mirror_playlist(
     // (it may just have no equivalent yet), and the order is never sent.
     let m = add_only(ctx.base(&base.items), &local_keys, &remote_keys);
     if writable && !m.push.is_empty() {
-        ctx.sp
-            .add_tracks(&remote.id, &m.push)
-            .await
-            .map_err(err)?;
+        ctx.sp.add_tracks(&remote.id, &m.push).await.map_err(err)?;
         ctx.count(&ctx.pushed, m.push.len());
     }
     let new_here: Vec<Track> = m
@@ -1510,10 +1506,7 @@ async fn mirror_albums(ctx: &Ctx) -> Res<()> {
         ids.iter().map(|i| format!("spotify:album:{i}")).collect()
     };
     if !m.push.is_empty() {
-        ctx.sp
-            .set_saved(&uris(&m.push), true)
-            .await
-            .map_err(err)?;
+        ctx.sp.set_saved(&uris(&m.push), true).await.map_err(err)?;
     }
     ctx.count(&ctx.pushed, m.push.len());
     let mut writes: Vec<AlbumSummary> = Vec::new();
@@ -1568,10 +1561,7 @@ async fn mirror_artists(ctx: &Ctx) -> Res<()> {
         ids.iter().map(|i| format!("spotify:artist:{i}")).collect()
     };
     if !m.push.is_empty() {
-        ctx.sp
-            .set_saved(&uris(&m.push), true)
-            .await
-            .map_err(err)?;
+        ctx.sp.set_saved(&uris(&m.push), true).await.map_err(err)?;
     }
     ctx.count(&ctx.pushed, m.push.len());
     let mut writes: Vec<ArtistSummary> = Vec::new();

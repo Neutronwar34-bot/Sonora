@@ -526,7 +526,9 @@ async fn send(app: &AppHandle, c: &Arc<Connect>, to: &str, cmd: &ConnectCommand)
 /// The other devices as last seen (empty when Connect is off).
 #[cfg_attr(not(target_os = "android"), allow(dead_code))] // the phone's notification
 pub fn devices(app: &AppHandle) -> Vec<ConnectDevice> {
-    connect(app).map(|c| lock(&c).devices.clone()).unwrap_or_default()
+    connect(app)
+        .map(|c| lock(&c).devices.clone())
+        .unwrap_or_default()
 }
 
 /// The other device playing right now (the one that started last).

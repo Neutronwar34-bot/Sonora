@@ -56,10 +56,19 @@ pub async fn ytm_search_boost(
             .unwrap_or_default(),
         Err(_) => Vec::new(),
     };
-    let top = artists.first().map(|a| a.score).unwrap_or(1.0).max(f64::EPSILON);
+    let top = artists
+        .first()
+        .map(|a| a.score)
+        .unwrap_or(1.0)
+        .max(f64::EPSILON);
     let known = artists
         .into_iter()
-        .map(|a| (sonora_sync::matcher::fold(&a.name), (a.score / top).clamp(0.0, 1.0)))
+        .map(|a| {
+            (
+                sonora_sync::matcher::fold(&a.name),
+                (a.score / top).clamp(0.0, 1.0),
+            )
+        })
         .collect();
     Ok(crate::search_boost::boost(ytm(&state)?, &query, &known).await)
 }

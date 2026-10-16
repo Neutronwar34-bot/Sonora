@@ -287,7 +287,10 @@ pub async fn shared_with_me(app: &AppHandle) -> AppResult<Vec<SharedPlaylist>> {
         let items: Vec<Value> = cloud
             .select(
                 "playlist_items",
-                &format!("select=track_id&playlist_id={}&order=position,id", eq(&r.id)),
+                &format!(
+                    "select=track_id&playlist_id={}&order=position,id",
+                    eq(&r.id)
+                ),
             )
             .await
             .map_err(cloud_err)?;

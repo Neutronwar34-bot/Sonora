@@ -287,7 +287,9 @@ async fn apply_local(db: &Database, kind: &str, data: Value, on: bool) -> Res<()
 /// source of the likes restore (2026-10-04).
 pub async fn every_cloud_like(app: &AppHandle) -> Res<Vec<(Track, Vec<String>)>> {
     let cloud = crate::cloud_account::cloud(app).map_err(|e| e.message)?;
-    let me = cloud.user_id().ok_or("not signed in to the Sonora account")?;
+    let me = cloud
+        .user_id()
+        .ok_or("not signed in to the Sonora account")?;
     let rows: Vec<ItemRow> = cloud
         .select(
             "library_items",
@@ -531,11 +533,19 @@ async fn sync_playlist(
     // and the order is not rewritten.
     let m = add_only(ctx.base(&base.items), &local_keys, &remote_keys);
     if writable && !m.push.is_empty() {
-        let new_there: Vec<Track> = m.push.iter().filter_map(|k| by_id.get(k).cloned()).collect();
+        let new_there: Vec<Track> = m
+            .push
+            .iter()
+            .filter_map(|k| by_id.get(k).cloned())
+            .collect();
         append_items(ctx, &remote.id, remote_keys.len(), &new_there).await?;
     }
     if !m.pull.is_empty() {
-        let new_here: Vec<Track> = m.pull.iter().filter_map(|k| by_id.get(k).cloned()).collect();
+        let new_here: Vec<Track> = m
+            .pull
+            .iter()
+            .filter_map(|k| by_id.get(k).cloned())
+            .collect();
         let l = local_id.to_owned();
         ctx.db
             .write(move |c| playlists::add_items(c, &l, &new_here, None).map(|_| ()))

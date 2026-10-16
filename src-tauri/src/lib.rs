@@ -223,8 +223,7 @@ pub fn run() {
             // A development build can run isolated from the real accounts
             // (SONORA_ISOLATED=1): no Connect, cloud, mirror or account
             // syncs, so testing never touches the user's music or devices.
-            let isolated =
-                cfg!(debug_assertions) && std::env::var_os("SONORA_ISOLATED").is_some();
+            let isolated = cfg!(debug_assertions) && std::env::var_os("SONORA_ISOLATED").is_some();
             if isolated {
                 tracing::warn!("isolated development build: account services are off");
             } else {
