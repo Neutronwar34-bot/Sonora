@@ -178,7 +178,8 @@ const en: Messages = {
   "hifi.shuffle": "Shuffle",
   "hifi.repeat": "Repeat",
   "hifi.repeatOne": "Repeat 1",
-  "spotify.hint": "Your Spotify likes, playlists, albums and artists in Sonora (and what you add here, there).",
+  "spotify.hint":
+    "Your Spotify likes, playlists, albums and artists in Sonora (and what you add here, there).",
   "spotify.step1": "Go to developer.spotify.com/dashboard and create an app (free).",
   "spotify.step2": "In the app, add this Redirect URI: {uri}",
   "spotify.step3":

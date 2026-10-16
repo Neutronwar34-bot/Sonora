@@ -177,7 +177,8 @@ const es = {
   "hifi.shuffle": "Aleat",
   "hifi.repeat": "Repet",
   "hifi.repeatOne": "Repet 1",
-  "spotify.hint": "Tus me gusta, playlists, álbumes y artistas de Spotify en Sonora (y lo que añadas aquí, allá).",
+  "spotify.hint":
+    "Tus me gusta, playlists, álbumes y artistas de Spotify en Sonora (y lo que añadas aquí, allá).",
   "spotify.step1": "Entra en developer.spotify.com/dashboard y crea una app (gratis).",
   "spotify.step2": "En la app, añade como Redirect URI: {uri}",
   "spotify.step3":

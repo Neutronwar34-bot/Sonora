@@ -4,6 +4,7 @@ import { createSignal } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import { t } from "../i18n";
 import { events, ipc, type PlayerStateView, type QueueView } from "../ipc";
+import { blurUrl, imgUrl } from "../lib/images";
 import { showToast } from "./ui";
 
 const [player, setPlayer] = createStore<{ value: PlayerStateView | null }>({ value: null });
@@ -13,6 +14,25 @@ const [queue, setQueue] = createStore<{ value: QueueView | null }>({ value: null
 const [position, setPosition] = createSignal({ ms: 0, durMs: 0, at: 0 });
 
 export { player, position, queue };
+
+/** Covers of the next songs, fetched ahead (bar, queue, now playing, the
+ *  blurred backdrop): a new song shows its picture with its title. */
+const warmed = new Set<string>();
+function warmCovers(view: QueueView | null) {
+  const next = [...(view?.next_up ?? []), ...(view?.next_from_context ?? [])].slice(0, 3);
+  for (const e of next) {
+    const url = e.track.thumbnail?.url;
+    if (!url || warmed.has(url)) continue;
+    warmed.add(url);
+    for (const src of [imgUrl(url, 56), imgUrl(url, 40), imgUrl(url, 512), blurUrl(url)]) {
+      if (!src) continue;
+      const img = new Image();
+      img.decoding = "async";
+      img.src = src;
+    }
+  }
+  if (warmed.size > 500) warmed.clear();
+}
 
 let started = false;
 
@@ -24,7 +44,10 @@ export async function loadPlayer(): Promise<void> {
     setPlayer("value", reconcile(e.payload));
     setPosition({ ms: e.payload.position_ms, durMs: e.payload.duration_ms, at: performance.now() });
   });
-  await events.queueChanged.listen((e) => setQueue("value", reconcile(e.payload)));
+  await events.queueChanged.listen((e) => {
+    setQueue("value", reconcile(e.payload));
+    warmCovers(e.payload);
+  });
   await events.segmentSkipped.listen(() => showToast(t("player.segmentSkipped")));
   await ipc.playerSubscribePosition((p) =>
     setPosition({ ms: p.pos_ms, durMs: p.dur_ms, at: performance.now() }),

@@ -172,9 +172,32 @@ function LikeButton(p: SlotProps["LikeButton"]) {
 }
 
 function CoverArt(p: SlotProps["CoverArt"]) {
+  // When the picture changes (next song), the old one stays until the new
+  // one is ready: no blank flash while it downloads. The first one shows at
+  // once (lists don't wait), fading in when it arrives.
+  const [src, setSrc] = createSignal(imgUrl(p.url, p.size));
+  const [loaded, setLoaded] = createSignal(false);
+  createEffect(
+    on(
+      () => imgUrl(p.url, p.size),
+      (next, prev) => {
+        if (prev === undefined || !next || !src()) {
+          setSrc(next);
+          return;
+        }
+        const img = new Image();
+        img.decoding = "async";
+        img.onload = img.onerror = () => {
+          if (imgUrl(p.url, p.size) === next) setSrc(next);
+        };
+        img.src = next;
+      },
+      { defer: true },
+    ),
+  );
   return (
     <Show
-      when={p.url}
+      when={src()}
       fallback={
         // A size hint, not inline width/height: cards and grids size covers
         // in CSS, and a fixed placeholder looked bigger than its neighbors.
@@ -184,12 +207,16 @@ function CoverArt(p: SlotProps["CoverArt"]) {
       {(url) => (
         <img
           data-ui="cover"
-          src={imgUrl(url(), p.size)}
+          data-fade
+          data-loaded={loaded() || undefined}
+          src={url()}
           alt={p.alt}
           width={p.size}
           height={p.size}
           loading="lazy"
           decoding="async"
+          onLoad={() => setLoaded(true)}
+          onError={() => setLoaded(true)}
         />
       )}
     </Show>

@@ -3169,3 +3169,20 @@ a[data-ui="stats-rank-name"]:hover {
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
+
+/* Covers fade in over a quiet placeholder instead of popping in. */
+img[data-ui="cover"][data-fade] {
+  background: color-mix(in srgb, var(--fg) 8%, transparent);
+  opacity: 0;
+  transition: opacity 160ms ease-out;
+}
+
+img[data-ui="cover"][data-fade][data-loaded] {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  img[data-ui="cover"][data-fade] {
+    transition: none;
+  }
+}
