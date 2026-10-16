@@ -65,6 +65,22 @@ pub async fn taste_for_you(
     crate::taste::for_you(&app, refresh).await
 }
 
+/// Says a DJ line with the system's voice (Android: its WebView can't).
+#[tauri::command]
+#[specta::specta]
+pub async fn dj_speak(text: String, spanish: bool) -> AppResult<()> {
+    #[cfg(target_os = "android")]
+    {
+        tauri::async_runtime::spawn_blocking(move || crate::android_media::speak(&text, spanish))
+            .await
+            .map_err(|e| crate::error::AppError::internal(e.to_string()))?
+            .map_err(|e| crate::error::AppError::internal(e.to_string()))?;
+    }
+    #[cfg(not(target_os = "android"))]
+    let _ = (text, spanish);
+    Ok(())
+}
+
 /// Asks the DJ for a set ("algo tranquilo", "rock de los 2000"...; empty:
 /// "for you"). `local` is the listener's clock (greetings, "in June").
 #[tauri::command]

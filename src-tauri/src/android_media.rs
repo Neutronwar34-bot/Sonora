@@ -363,6 +363,44 @@ async fn toggle_like(app: AppHandle, player: Arc<Player>) {
     }
 }
 
+/// The DJ's voice on the phone (Android's text to speech).
+pub fn speak(text: &str, spanish: bool) -> jni::errors::Result<()> {
+    if !CONTEXT_READY.load(Ordering::Acquire) {
+        return Ok(());
+    }
+    let ctx = ndk_context::android_context();
+    // SAFETY: as in `push`: process-wide JavaVM and a global context reference.
+    let vm = unsafe { jni::JavaVM::from_raw(ctx.vm().cast())? };
+    let mut env = vm.attach_current_thread()?;
+    // SAFETY: see above.
+    let context = unsafe { JObject::from_raw(ctx.context().cast()) };
+    let loader = env
+        .call_method(&context, "getClassLoader", "()Ljava/lang/ClassLoader;", &[])?
+        .l()?;
+    let name = env.new_string("app.sonora.player.PlaybackService")?;
+    let class = env
+        .call_method(
+            &loader,
+            "loadClass",
+            "(Ljava/lang/String;)Ljava/lang/Class;",
+            &[JValue::Object(&name)],
+        )?
+        .l()?;
+    let class = JClass::from(class);
+    let text = env.new_string(text)?;
+    env.call_static_method(
+        class,
+        "speak",
+        "(Landroid/content/Context;Ljava/lang/String;Z)V",
+        &[
+            JValue::Object(&context),
+            JValue::Object(&text),
+            JValue::Bool(u8::from(spanish)),
+        ],
+    )?;
+    Ok(())
+}
+
 /// The heart on the notification while it shows another device's song.
 async fn toggle_remote_like(app: AppHandle, device: &str) {
     let devices = crate::connect::devices(&app);

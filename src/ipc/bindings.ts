@@ -416,6 +416,8 @@ export const commands = {
 	 *  "for you"). `local` is the listener's clock (greetings, "in June").
 	 */
 	djRequest: (text: string, local: LocalNow) => typedError<DjSet, AppError>(__TAURI_INVOKE("dj_request", { text, local })),
+	/**  Says a DJ line with the system's voice (Android: its WebView can't). */
+	djSpeak: (text: string, spanish: boolean) => typedError<null, AppError>(__TAURI_INVOKE("dj_speak", { text, spanish })),
 	/**  Lyrics of `track` (cached, or fetched now). `None`: nobody has them. */
 	lyricsGet: (track: Track) => typedError<{
 	/**  `lrclib`, `ytm` or `file`. */

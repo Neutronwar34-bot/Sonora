@@ -192,6 +192,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             discovery::taste_genres,
             discovery::taste_for_you,
             discovery::dj_request,
+            discovery::dj_speak,
             lyrics::lyrics_get,
             lyrics::lyrics_set_offset,
             scrobble::scrobble_status,

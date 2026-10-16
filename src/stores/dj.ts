@@ -5,6 +5,7 @@ import { createEffect, createRoot, createSignal, on } from "solid-js";
 import { addToQueue, playTracks } from "../hooks/trackActions";
 import { t } from "../i18n";
 import { type DjSet, ipc } from "../ipc";
+import { isAndroid } from "../lib/platform";
 import { player } from "./player";
 import { settings } from "./settings";
 import { showToast } from "./ui";
@@ -40,8 +41,10 @@ export function setVoice(on: boolean) {
   if (!on) window.speechSynthesis?.cancel();
 }
 
-/** Whether this WebView can speak (the Windows WebView can; Android's can't). */
-export const canSpeak = () => typeof window !== "undefined" && "speechSynthesis" in window;
+/** Whether the DJ can speak: the Windows WebView can; on Android the
+ *  system's text to speech speaks for it. */
+export const canSpeak = () =>
+  isAndroid || (typeof window !== "undefined" && "speechSynthesis" in window);
 
 /** The music goes down while the DJ talks (like a radio host), and back up. */
 let ducked: number | null = null;
@@ -60,8 +63,16 @@ function duck(on: boolean) {
 function say(text: string) {
   setMessages((m) => [...m, { from: "dj", text }]);
   if (!voice() || !canSpeak()) return;
-  const u = new SpeechSynthesisUtterance(text);
   const lang = document.documentElement.lang || "es";
+  if (isAndroid) {
+    // No "end" event from Android: the music comes back after about the
+    // time the line takes to say.
+    duck(true);
+    void ipc.djSpeak(text, !lang.startsWith("en")).catch(() => undefined);
+    setTimeout(() => duck(false), 1200 + text.length * 65);
+    return;
+  }
+  const u = new SpeechSynthesisUtterance(text);
   u.lang = lang.startsWith("en") ? "en-US" : "es-ES";
   u.rate = 1.02;
   u.onstart = () => duck(true);

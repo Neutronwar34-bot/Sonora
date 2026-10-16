@@ -21,6 +21,8 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.speech.tts.TextToSpeech
+import java.util.Locale
 import android.support.v4.media.MediaMetadataCompat
 import android.support.v4.media.session.MediaSessionCompat
 import android.support.v4.media.session.PlaybackStateCompat
@@ -367,6 +369,35 @@ class PlaybackService : Service() {
 
     @Volatile var instance: PlaybackService? = null
     @Volatile var current: State? = null
+
+    /** The DJ's voice: the WebView has no speech synthesis on Android. */
+    @Volatile private var tts: TextToSpeech? = null
+
+    /**
+     * Called from Rust (JNI): says `text` (the DJ between songs), replacing
+     * anything it was still saying.
+     */
+    @JvmStatic
+    fun speak(context: Context, text: String, spanish: Boolean) {
+      val app = context.applicationContext
+      Handler(Looper.getMainLooper()).post {
+        val locale = if (spanish) Locale("es", "ES") else Locale.US
+        val ready = tts
+        if (ready != null) {
+          ready.language = locale
+          ready.speak(text, TextToSpeech.QUEUE_FLUSH, null, "sonora-dj")
+        } else {
+          var created: TextToSpeech? = null
+          created = TextToSpeech(app) { status ->
+            if (status == TextToSpeech.SUCCESS) {
+              created?.language = locale
+              created?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "sonora-dj")
+            }
+          }
+          tts = created
+        }
+      }
+    }
 
     /**
      * Called from Rust (JNI) on every track or play/pause change. Starts the

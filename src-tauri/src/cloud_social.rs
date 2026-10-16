@@ -616,14 +616,21 @@ pub async fn start_jam(app: &AppHandle) -> AppResult<String> {
 pub async fn join_jam(app: &AppHandle, jam_id: &str) -> AppResult<()> {
     let cloud = cloud(app)?;
     let me = me(&cloud)?;
-    cloud
-        .upsert(
+    // A plain insert that returns nothing: an upsert asks for the row back,
+    // and the members' read policy (only those already inside) refused it
+    // ("new row violates row-level security policy"). Already inside (a
+    // duplicate) is fine.
+    match cloud
+        .insert(
             "jam_members",
             &json!([{ "jam_id": jam_id, "user_id": me }]),
-            "jam_id,user_id",
         )
         .await
-        .map_err(cloud_err)?;
+    {
+        Ok(()) => {}
+        Err(sonora_cloud::CloudError::Api { status: 409, .. }) => {}
+        Err(e) => return Err(cloud_err(e)),
+    }
     enter(app, jam_id);
     Ok(())
 }

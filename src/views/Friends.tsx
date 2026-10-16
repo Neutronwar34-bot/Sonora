@@ -121,10 +121,61 @@ function Signed(p: { code: string }) {
     refresh();
   };
   const joined = () => (jams() ?? []).some((j) => j.joined);
+  const mine = () => (jams() ?? []).find((j) => j.mine && j.joined);
+  const copy = async (text: string, ok: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast(ok, "success");
+    } catch {
+      showToast(t("friends.failed"), "error");
+    }
+  };
+  // "sonora://jam/<id>?friend=<code>": the code lets a non-friend send the
+  // friend request in the same step (only friends of the host may join).
+  const inviteLink = (jamId: string) =>
+    `sonora://jam/${jamId}?friend=${encodeURIComponent(p.code)}`;
+  const [invite, setInvite] = createSignal("");
+  const joinByLink = async () => {
+    const text = invite().trim();
+    const id = text.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i)?.[0];
+    const friend = text.match(/friend=([A-Za-z0-9]+)/)?.[1];
+    if (!id) {
+      showToast(t("jam.badLink"), "error");
+      return;
+    }
+    try {
+      await ipc.jamJoin(id);
+      setInvite("");
+      showToast(t("jam.joined"), "success");
+    } catch {
+      // Not friends yet: the request goes with the code from the link.
+      if (friend && friend !== p.code) {
+        try {
+          await ipc.friendsAdd(friend.toUpperCase());
+          showToast(t("jam.requestSent"), "success");
+        } catch (e) {
+          showToast(errorText(e, t("friends.failed")), "error");
+        }
+      } else {
+        showToast(t("jam.notFriends"), "error");
+      }
+    }
+    refresh();
+  };
   return (
     <>
       <section data-ui="stats-section">
-        <p data-ui="setting-hint">{t("friends.yourCode", { code: p.code })}</p>
+        <div data-ui="toolbar">
+          <p data-ui="setting-hint">{t("friends.yourCode", { code: p.code })}</p>
+          <Dynamic
+            component={slot("Button")}
+            variant="ghost"
+            disabled={p.code === "—"}
+            onClick={() => void copy(p.code, t("friends.codeCopied"))}
+          >
+            {t("friends.copyCode")}
+          </Dynamic>
+        </div>
         <div data-ui="toolbar">
           <input
             data-ui="input"
@@ -180,6 +231,22 @@ function Signed(p: { code: string }) {
               </Dynamic>
             }
           >
+            <Show when={mine()}>
+              {(j) => (
+                <Dynamic
+                  component={slot("Button")}
+                  variant="primary"
+                  onClick={() =>
+                    void copy(
+                      t("jam.inviteText", { link: inviteLink(j().id) }),
+                      t("jam.inviteCopied"),
+                    )
+                  }
+                >
+                  {t("jam.copyInvite")}
+                </Dynamic>
+              )}
+            </Show>
             <Dynamic
               component={slot("Button")}
               variant="ghost"
@@ -189,6 +256,31 @@ function Signed(p: { code: string }) {
             </Dynamic>
           </Show>
         </div>
+        <form
+          data-ui="toolbar"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void joinByLink();
+          }}
+        >
+          <input
+            data-ui="input"
+            type="text"
+            spellcheck={false}
+            autocomplete="off"
+            aria-label={t("jam.joinByLink")}
+            placeholder={t("jam.joinByLink")}
+            value={invite()}
+            onInput={(e) => setInvite(e.currentTarget.value)}
+          />
+          <Dynamic
+            component={slot("Button")}
+            disabled={!invite().trim()}
+            onClick={() => void joinByLink()}
+          >
+            {t("jam.join")}
+          </Dynamic>
+        </form>
         <ul data-ui="friend-list">
           <For each={(jams() ?? []).filter((j) => !j.mine)}>
             {(j) => (
