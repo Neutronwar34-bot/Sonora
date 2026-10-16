@@ -22,7 +22,8 @@ Estado: ✅ hecho · 🔧 en curso · ⏳ pendiente · 🔍 por revisar.
   - Respuesta vacía de YouTube («no suitable format reader») y cortes de red ya cuentan como recuperables (antes saltaban la canción).
   - Reintentos de 3 a 5, con pausa creciente (antes se agotaban todos los clientes en un segundo).
   - Vídeo retirado o no disponible: busca otra subida de la misma canción (comparador) y la reproduce; solo salta si no hay.
-  - Pendiente: descargas que fallan con «no se encuentra el archivo» (32), espejo que reintenta playlists que ya no existen en Spotify.
+  - Descargas que fallaron todas a la vez con «no se encuentra el archivo» (32): si falta una carpeta o archivo, se vuelve a crear y la descarga se reintenta una vez.
+  - Pendiente: el espejo reintenta en cada pasada playlists que ya no existen en Spotify.
 - ⏳ **Visual en PC y Android:** distribución, orden de botones, estética.
 - ⏳ **Recomendaciones** (Para ti, mixes, recomendaciones de playlist, autoplay): revisar calidad y utilidad.
 - 🔧 **DJ:** (lote 2 hecho; pendiente: voz en Android, que no tiene síntesis de voz en el WebView) revisar y completar para que quede excelente (investigar el DJ de Spotify).
@@ -32,6 +33,7 @@ Estado: ✅ hecho · 🔧 en curso · ⏳ pendiente · 🔍 por revisar.
 - 🔧 **Tema Spotify 100 %.** (Hecho en PC: fuente Figtree, navegación con iconos, biblioteca con portadas y «Playlist · N canciones», botón verde redondo, acciones en gris, reloj en la duración, grises de Spotify en las barras, buscador en píldora, descripciones en gris, tarjeta del DJ. Pendiente: revisar móvil, pantalla «Reproduciendo ahora», menús.) «el modo Spotify es literalmente que se vea 100 % como Spotify, un tema completo, no solo color verde, sino toda la estética» (barra de reproducción, barra lateral «Tu biblioteca», cabeceras con degradado, botones, tipografía, tarjetas, móvil…).
 - ⏳ **Reproductor completo como Spotify.** «un estudio y mejora automática de las funcionalidades básicas de un reproductor, que tenga todas las funcionalidades que tiene Spotify… que quede 100 % completo». Lista de funciones de Spotify contra Sonora, y completar lo que falte.
 - ✅ **DJ con pedidos detallados y listas únicas.** (varios artistas, exclusiones, años, cantidad, solo nuevas, «más como esta», idioma; evita las últimas 400 canciones; azar ponderado; guardar como playlist) «no puedo pedirle cosas más detalladas, o que le genere playlists únicas siempre, sino que siempre genera las mismas». Entender pedidos compuestos (género + ánimo + época + artista + «sin X»…), variar cada sesión (no repetir lo de la vez anterior) y poder guardar la sesión como playlist.
+- ⏳ **Imágenes instantáneas.** «cuando paso la canción se pone el título pero la imagen se demora, y cuando busco algo las imágenes se demoran en cargar». Precargar la portada de la siguiente canción, mostrar al instante la miniatura ya cargada mientras llega la grande, y precargar las imágenes de los resultados de búsqueda.
 - ⏳ **Entrega final.** Cuando todo esté revisado sin que se escape nada (y documentado aquí para no perder nada sin contexto): compilar el APK y el .exe.
 
 ## Reproductor contra Spotify (estudio)

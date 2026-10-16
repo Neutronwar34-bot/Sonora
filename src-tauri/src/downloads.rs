@@ -256,7 +256,17 @@ impl Downloader {
         tauri::async_runtime::spawn(async move {
             let id = job.id;
             let track_id = job.track.video_id.clone();
-            let result = this.process(&job, &cancel).await;
+            let mut result = this.process(&job, &cancel).await;
+            // A folder that vanished mid-way (the partial folder cleared, a
+            // drive reconnected): every job failed at once with "file not
+            // found". The folders are made again and the job tried once more.
+            if let Err(DlError::Io(e)) = &result
+                && e.kind() == std::io::ErrorKind::NotFound
+                && !cancel.load(std::sync::atomic::Ordering::Relaxed)
+            {
+                tracing::info!(id, track = %track_id, "download retried after a missing file: {e}");
+                result = this.process(&job, &cancel).await;
+            }
             lock(&this.active).remove(&id);
             lock(&this.progress).remove(&id);
             let finished = match result {
