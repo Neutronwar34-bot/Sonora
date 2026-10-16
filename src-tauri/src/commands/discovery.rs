@@ -81,6 +81,24 @@ pub async fn dj_speak(text: String, spanish: bool) -> AppResult<()> {
     Ok(())
 }
 
+/// Gets the DJ's lines ready in its natural voice (PC; downloads the voice
+/// the first time). Errors only mean the system voice speaks instead.
+#[tauri::command]
+#[specta::specta]
+pub async fn dj_voice_prepare(app: tauri::AppHandle, texts: Vec<String>) -> AppResult<()> {
+    crate::dj_voice::prepare(&app, texts)
+        .await
+        .map_err(|e| crate::error::AppError::new(crate::error::ErrorCode::Network, e))
+}
+
+/// One line in the DJ's natural voice: a WAV file in base64, or `None` when
+/// that voice isn't available (the system voice speaks).
+#[tauri::command]
+#[specta::specta]
+pub async fn dj_voice_clip(app: tauri::AppHandle, text: String) -> AppResult<Option<String>> {
+    Ok(crate::dj_voice::clip(&app, text).await)
+}
+
 /// Asks the DJ for a set ("algo tranquilo", "rock de los 2000"...; empty:
 /// "for you"). `local` is the listener's clock (greetings, "in June").
 #[tauri::command]

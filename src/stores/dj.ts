@@ -38,7 +38,11 @@ export function setVoice(on: boolean) {
   } catch {
     // Private storage unavailable: the choice lasts this session.
   }
-  if (!on) window.speechSynthesis?.cancel();
+  if (!on) {
+    window.speechSynthesis?.cancel();
+    clip?.pause();
+    duck(false);
+  }
 }
 
 /** Whether the DJ can speak: the Windows WebView can; on Android the
@@ -60,20 +64,81 @@ function duck(on: boolean) {
   }
 }
 
+/** The DJ's natural voice (PC): Rust speaks with a neural voice, downloaded
+ *  the first time; this long is waited for a line before the system voice
+ *  says it instead. */
+const CLIP_WAIT_MS = 6000;
+let clip: HTMLAudioElement | null = null;
+
+async function speakNatural(text: string): Promise<boolean> {
+  const wav = await Promise.race([
+    ipc.djVoiceClip(text).catch(() => null),
+    new Promise<null>((r) => setTimeout(() => r(null), CLIP_WAIT_MS)),
+  ]);
+  if (!wav || !voice()) return false;
+  clip?.pause();
+  window.speechSynthesis?.cancel();
+  const a = new Audio(`data:audio/wav;base64,${wav}`);
+  clip = a;
+  a.onplay = () => duck(true);
+  a.onended = () => duck(false);
+  a.onerror = () => duck(false);
+  try {
+    await a.play();
+    return true;
+  } catch {
+    duck(false);
+    return false;
+  }
+}
+
+/** Gets the set's lines ready in the natural voice while the music plays. */
+function prepareVoice(lines: string[]) {
+  const english = (document.documentElement.lang || "es").startsWith("en");
+  if (isAndroid || english || !voice() || lines.length === 0) return;
+  void ipc.djVoicePrepare(lines).catch(() => undefined);
+}
+
+/** The most natural system voice for the language (the listener's region
+ *  first: es-MX, es-CO...; Microsoft's "Natural" voices when present). */
+function systemVoice(lang: string): SpeechSynthesisVoice | undefined {
+  const all = window.speechSynthesis.getVoices();
+  const base = lang.slice(0, 2);
+  const region = navigator.language.toLowerCase();
+  const score = (v: SpeechSynthesisVoice) =>
+    (v.lang.toLowerCase() === region ? 4 : 0) +
+    (/natural|neural|online/i.test(v.name) ? 3 : 0) +
+    (v.lang.toLowerCase().startsWith(base) ? 2 : 0);
+  return all
+    .filter((v) => v.lang.toLowerCase().startsWith(base))
+    .sort((a, b) => score(b) - score(a))[0];
+}
+
 function say(text: string) {
   setMessages((m) => [...m, { from: "dj", text }]);
   if (!voice() || !canSpeak()) return;
   const lang = document.documentElement.lang || "es";
-  if (isAndroid) {
-    // No "end" event from Android: the music comes back after about the
-    // time the line takes to say.
-    duck(true);
-    void ipc.djSpeak(text, !lang.startsWith("en")).catch(() => undefined);
-    setTimeout(() => duck(false), 1200 + text.length * 65);
+  if (!isAndroid) {
+    // The natural voice speaks Spanish; English lines use the system's.
+    if (lang.startsWith("en")) speakSystem(text, lang);
+    else
+      void speakNatural(text).then((ok) => {
+        if (!ok && voice()) speakSystem(text, lang);
+      });
     return;
   }
+  // No "end" event from Android: the music comes back after about the
+  // time the line takes to say.
+  duck(true);
+  void ipc.djSpeak(text, !lang.startsWith("en")).catch(() => undefined);
+  setTimeout(() => duck(false), 1200 + text.length * 65);
+}
+
+function speakSystem(text: string, lang: string) {
   const u = new SpeechSynthesisUtterance(text);
-  u.lang = lang.startsWith("en") ? "en-US" : "es-ES";
+  const v = systemVoice(lang.startsWith("en") ? "en" : "es");
+  if (v) u.voice = v;
+  u.lang = v?.lang ?? (lang.startsWith("en") ? "en-US" : "es-ES");
   u.rate = 1.02;
   u.onstart = () => duck(true);
   u.onend = () => duck(false);
@@ -126,6 +191,7 @@ async function extend(s: DjSet) {
       .filter((l) => l.index < offset + fresh.length);
     await addToQueue(fresh);
     setSet({ ...s, tracks: [...s.tracks, ...fresh], lines: [...s.lines, ...lines] });
+    prepareVoice(lines.map((l) => l.text));
   } catch {
     // The current set plays out; the next request starts a new one.
   } finally {
@@ -150,6 +216,7 @@ export async function ask(text: string) {
     });
     setSet(s);
     say(s.intro);
+    prepareVoice(s.lines.map((l) => l.text));
     await playTracks(context(s), s.tracks, 0);
   } catch {
     const sorry = t("dj.notFound");

@@ -381,22 +381,51 @@ class PlaybackService : Service() {
     fun speak(context: Context, text: String, spanish: Boolean) {
       val app = context.applicationContext
       Handler(Looper.getMainLooper()).post {
-        val locale = if (spanish) Locale("es", "ES") else Locale.US
+        // The phone's own region first (es-CO, es-MX...), Spain otherwise.
+        val here = Locale.getDefault()
+        val locale = when {
+          !spanish -> Locale.US
+          here.language == "es" -> here
+          else -> Locale("es", "US")
+        }
         val ready = tts
         if (ready != null) {
-          ready.language = locale
-          ready.speak(text, TextToSpeech.QUEUE_FLUSH, null, "sonora-dj")
+          say(ready, locale, text)
         } else {
           var created: TextToSpeech? = null
           created = TextToSpeech(app) { status ->
-            if (status == TextToSpeech.SUCCESS) {
-              created?.language = locale
-              created?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "sonora-dj")
-            }
+            if (status == TextToSpeech.SUCCESS) created?.let { say(it, locale, text) }
           }
           tts = created
         }
       }
+    }
+
+    /**
+     * Speaks with the most natural installed voice for the language: the
+     * phone's region first, then the highest quality (Google's "network"
+     * voices sound much more human than the default one).
+     */
+    private fun say(engine: TextToSpeech, locale: Locale, text: String) {
+      val best = try {
+        engine.voices
+          ?.filter {
+            it.locale.language == locale.language &&
+              !it.features.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED)
+          }
+          ?.sortedWith(
+            compareByDescending<android.speech.tts.Voice> { it.locale.country == locale.country }
+              .thenByDescending { it.quality }
+              .thenBy { it.latency }
+          )
+          ?.firstOrNull()
+      } catch (_: Exception) {
+        null
+      }
+      if (best != null) engine.voice = best else engine.language = locale
+      engine.setSpeechRate(1.0f)
+      engine.setPitch(1.0f)
+      engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "sonora-dj")
     }
 
     /**

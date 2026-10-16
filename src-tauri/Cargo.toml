@@ -25,7 +25,7 @@ specta.workspace = true
 specta-typescript.workspace = true
 tauri-specta.workspace = true
 thiserror.workspace = true
-tokio.workspace = true
+tokio = { workspace = true, features = ["process", "io-util"] }
 url = "2"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 sha2 = "0.10"

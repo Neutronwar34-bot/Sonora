@@ -851,6 +851,24 @@ impl SpotifyProvider {
         Ok(())
     }
 
+    /// The listener's most played artists and songs over `range`
+    /// (`SHORT_TERM`: about a month, `MID_TERM`: 6 months, `LONG_TERM`:
+    /// years). Only through the web player session (the developer app has
+    /// no `user-top-read` scope).
+    pub async fn top_content(
+        &self,
+        range: &str,
+        limit: usize,
+    ) -> ProviderResult<(Vec<RemoteItem>, Vec<RemoteTrack>)> {
+        if !self.web() {
+            return Err(ProviderError::Other(
+                "top artists need the web player session".into(),
+            ));
+        }
+        let data = self.gql(pf::USER_TOP, pf::top_vars(range, limit)).await?;
+        Ok(pf::top_content(&data))
+    }
+
     /// Albums (`kind = "album"`) or artists (`"artist"`) matching `q`.
     pub async fn search_items(&self, kind: &str, q: &str) -> ProviderResult<Vec<RemoteItem>> {
         if self.web() {

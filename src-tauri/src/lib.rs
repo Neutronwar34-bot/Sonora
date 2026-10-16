@@ -10,6 +10,7 @@ mod crash;
 mod discord;
 mod discovery;
 mod dj;
+mod dj_voice;
 mod downloads;
 mod enrich;
 mod error;

@@ -418,6 +418,16 @@ export const commands = {
 	djRequest: (text: string, local: LocalNow) => typedError<DjSet, AppError>(__TAURI_INVOKE("dj_request", { text, local })),
 	/**  Says a DJ line with the system's voice (Android: its WebView can't). */
 	djSpeak: (text: string, spanish: boolean) => typedError<null, AppError>(__TAURI_INVOKE("dj_speak", { text, spanish })),
+	/**
+	 *  Gets the DJ's lines ready in its natural voice (PC; downloads the voice
+	 *  the first time). Errors only mean the system voice speaks instead.
+	 */
+	djVoicePrepare: (texts: string[]) => typedError<null, AppError>(__TAURI_INVOKE("dj_voice_prepare", { texts })),
+	/**
+	 *  One line in the DJ's natural voice: a WAV file in base64, or `None` when
+	 *  that voice isn't available (the system voice speaks).
+	 */
+	djVoiceClip: (text: string) => typedError<string | null, AppError>(__TAURI_INVOKE("dj_voice_clip", { text })),
 	/**  Lyrics of `track` (cached, or fetched now). `None`: nobody has them. */
 	lyricsGet: (track: Track) => typedError<{
 	/**  `lrclib`, `ytm` or `file`. */

@@ -65,6 +65,17 @@ pub fn start(app: &AppHandle) {
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(STARTUP_DELAY).await;
         loop {
+            #[cfg(desktop)]
+            match fetch_spotify_top(&app).await {
+                Ok(n) if n > 0 => tracing::info!(artists = n, "Spotify's most played fetched"),
+                Ok(_) => {}
+                Err(e) => tracing::debug!("Spotify's most played: {e}"),
+            }
+            match pull_external(&app).await {
+                Ok(true) => tracing::info!("Spotify taste taken from the account"),
+                Ok(false) => {}
+                Err(e) => tracing::debug!("Spotify taste from the account: {e}"),
+            }
             match fetch_tags(&app).await {
                 Ok(n) if n > 0 => tracing::info!(artists = n, "artist genres fetched"),
                 Ok(_) => {}
@@ -73,6 +84,139 @@ pub fn start(app: &AppHandle) {
             tokio::time::sleep(TAGS_EVERY).await;
         }
     });
+}
+
+/// Spotify's "most played" (this month, half a year, all time), refetched
+/// after this long: the taste, the DJ and the mixes then know what the
+/// listener plays outside Sonora.
+const SPOTIFY_TOP_MAX_AGE_S: i64 = 24 * 3600;
+/// Weight of the first artist of each range (the rest decrease from it):
+/// this month counts most; a like weighs 0.5.
+const SPOTIFY_RANGES: [(&str, f64); 3] =
+    [("SHORT_TERM", 8.0), ("MID_TERM", 5.0), ("LONG_TERM", 3.0)];
+const SPOTIFY_TOP: usize = 50;
+
+#[cfg(desktop)]
+async fn fetch_spotify_top(app: &AppHandle) -> Result<usize, String> {
+    let state = app.state::<AppState>();
+    let connected = state
+        .settings
+        .lock()
+        .is_ok_and(|s| s.accounts.spotify_web && !s.storage.offline_mode);
+    if !connected {
+        return Ok(0);
+    }
+    let db = state.db().await.map_err(|e| e.message)?;
+    let now = unix_now();
+    let old = db.read(taste::external).map_err(|e| e.to_string())?;
+    if now - old.fetched_at < SPOTIFY_TOP_MAX_AGE_S {
+        return Ok(0);
+    }
+    let spotify = crate::spotify_account::provider(app)?;
+    // By lowercase name: (name as shown, weight).
+    let mut weights: std::collections::HashMap<String, (String, f64)> =
+        std::collections::HashMap::new();
+    let mut add = |name: &str, w: f64| {
+        let e = weights
+            .entry(name.to_lowercase())
+            .or_insert_with(|| (name.to_owned(), 0.0));
+        e.1 += w;
+    };
+    for (range, top) in SPOTIFY_RANGES {
+        let (artists, tracks) = spotify
+            .top_content(range, SPOTIFY_TOP)
+            .await
+            .map_err(|e| e.to_string())?;
+        let n = artists.len().max(1) as f64;
+        for (i, a) in artists.iter().enumerate() {
+            add(&a.name, top * (1.0 - i as f64 / n));
+        }
+        // The artists of the most played songs count a little too.
+        let n = tracks.len().max(1) as f64;
+        for (i, t) in tracks.iter().enumerate() {
+            if let Some(a) = t.artists.first() {
+                add(a, top * 0.25 * (1.0 - i as f64 / n));
+            }
+        }
+    }
+    let mut artists: Vec<(String, f64)> = weights.into_values().collect();
+    artists.sort_by(|a, b| b.1.total_cmp(&a.1));
+    let count = artists.len();
+    let fetched = taste::ExternalTaste {
+        fetched_at: now,
+        artists,
+    };
+    push_external(app, &fetched).await;
+    db.write(move |c| taste::save_external(c, &fetched))
+        .await
+        .map_err(|e| e.to_string())?;
+    if let Some(cache) = app.try_state::<ForYouCache>()
+        && let Ok(mut c) = cache.0.lock()
+    {
+        // "For you" follows the new taste on its next visit.
+        *c = None;
+    }
+    Ok(count)
+}
+
+/// Puts Spotify's most played in the account's cloud settings (only this
+/// account can read them): the phone, which has no Spotify session, gets
+/// the same taste.
+#[cfg(desktop)]
+async fn push_external(app: &AppHandle, value: &taste::ExternalTaste) {
+    let Ok(cloud) = crate::cloud_account::cloud(app) else {
+        return;
+    };
+    let Some(me) = cloud.user_id() else { return };
+    let row = serde_json::json!({ "user_id": me, "data": { "external_taste": value } });
+    if let Err(e) = cloud.upsert("user_settings", &row, "user_id").await {
+        tracing::debug!("taste not shared with the account's devices: {e}");
+    }
+}
+
+/// Takes the account's Spotify taste from the cloud when it's newer than
+/// the one here (devices without a Spotify session).
+async fn pull_external(app: &AppHandle) -> Result<bool, String> {
+    #[derive(serde::Deserialize)]
+    struct Row {
+        data: serde_json::Value,
+    }
+    let state = app.state::<AppState>();
+    if state.settings.lock().is_ok_and(|s| s.accounts.spotify_web) {
+        return Ok(false);
+    }
+    let cloud = crate::cloud_account::cloud(app).map_err(|e| e.message)?;
+    let Some(me) = cloud.user_id() else {
+        return Ok(false);
+    };
+    let rows: Vec<Row> = cloud
+        .select(
+            "user_settings",
+            &format!("select=data&user_id={}", sonora_cloud::eq(&me)),
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+    let Some(remote) = rows
+        .into_iter()
+        .next()
+        .and_then(|r| serde_json::from_value::<taste::ExternalTaste>(r.data["external_taste"].clone()).ok())
+    else {
+        return Ok(false);
+    };
+    let db = state.db().await.map_err(|e| e.message)?;
+    let here = db.read(taste::external).map_err(|e| e.to_string())?;
+    if remote.fetched_at <= here.fetched_at {
+        return Ok(false);
+    }
+    db.write(move |c| taste::save_external(c, &remote))
+        .await
+        .map_err(|e| e.to_string())?;
+    if let Some(cache) = app.try_state::<ForYouCache>()
+        && let Ok(mut c) = cache.0.lock()
+    {
+        *c = None;
+    }
+    Ok(true)
 }
 
 async fn fetch_tags(app: &AppHandle) -> Result<usize, String> {

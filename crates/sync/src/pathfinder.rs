@@ -64,6 +64,12 @@ pub const MOVE_IN_PLAYLIST: Op = op(
     "moveItemsInPlaylist",
     "47b2a1234b17748d332dd0431534f22450e9ecbb3d5ddcdacbd83368636a0990",
 );
+/// The listener's most played artists and songs (the profile page's "Top
+/// artists this month"), by `SHORT_TERM`, `MID_TERM` or `LONG_TERM`.
+pub const USER_TOP: Op = op(
+    "userTopContent",
+    "61b7353d3625780022dbc63d459eb64cd609e7e5e2a820f9160d65030efe2e15",
+);
 pub const SEARCH_TRACKS: Op = op(
     "searchTracks",
     "b02683192a98dde7966b5e6655a79eeb62713eab703eda9902c932818dd52751",
@@ -97,6 +103,16 @@ pub fn library_vars(filter: &str, offset: usize, limit: usize) -> Value {
         "flatten": true,
         "folderUri": null,
         "includeFoldersWhenFlattening": false,
+    })
+}
+
+pub fn top_vars(range: &str, limit: usize) -> Value {
+    let input = json!({ "offset": 0, "limit": limit, "sortBy": "AFFINITY", "timeRange": range });
+    json!({
+        "includeTopArtists": true,
+        "topArtistsInput": input,
+        "includeTopTracks": true,
+        "topTracksInput": input,
     })
 }
 
@@ -407,6 +423,23 @@ pub fn search_artists(data: &Value) -> Vec<RemoteItem> {
         .collect()
 }
 
+/// `userTopContent`: most played artists and songs, most played first.
+pub fn top_content(data: &Value) -> (Vec<RemoteItem>, Vec<RemoteTrack>) {
+    let items = |list: &str| -> Vec<Value> {
+        data.pointer(&format!("/me/profile/{list}/items"))
+            .and_then(Value::as_array)
+            .map(|a| a.iter().filter_map(|i| i.get("data").cloned()).collect())
+            .unwrap_or_default()
+    };
+    let artists = items("topArtists")
+        .iter()
+        .filter(|d| d.get("__typename").and_then(Value::as_str) == Some("Artist"))
+        .filter_map(artist_item)
+        .collect();
+    let tracks = items("topTracks").iter().filter_map(track).collect();
+    (artists, tracks)
+}
+
 /// `profileAttributes`: (username, display name).
 pub fn profile(data: &Value) -> ProviderResult<(String, String)> {
     let username = text(data, "/me/profile/username").ok_or(ProviderError::NotSignedIn)?;
@@ -530,6 +563,23 @@ mod tests {
             track(&json!({ "__typename": "Episode", "uri": "spotify:episode:x", "name": "E" }))
                 .is_none()
         );
+    }
+
+    #[test]
+    fn top_artists_and_songs() {
+        let d = json!({ "me": { "profile": {
+            "topArtists": { "totalCount": 2, "items": [
+                { "data": { "__typename": "Artist", "uri": "spotify:artist:a1",
+                            "profile": { "name": "Uno" } } },
+                { "data": { "__typename": "NotFound" } },
+            ] },
+            "topTracks": { "totalCount": 1, "items": [{ "data": track_json("t1", "Song") }] },
+        } } });
+        let (artists, tracks) = top_content(&d);
+        assert_eq!(artists.len(), 1);
+        assert_eq!((artists[0].id.as_str(), artists[0].name.as_str()), ("a1", "Uno"));
+        assert_eq!(tracks[0].title, "Song");
+        assert_eq!(top_vars("SHORT_TERM", 50)["topArtistsInput"]["timeRange"], "SHORT_TERM");
     }
 
     #[test]

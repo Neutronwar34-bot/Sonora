@@ -482,6 +482,42 @@ impl Words {
     }
 }
 
+/// Songs the listener already knows: heard in Sonora, liked or in their own
+/// playlists. By id and by title and artist too: the same song often comes
+/// back as another upload (official video, lyric video, topic channel), and
+/// "something new" must not bring what they already have.
+struct Familiar {
+    ids: HashSet<String>,
+    keys: HashSet<String>,
+}
+
+fn song_key(title: &str, artist: &str) -> String {
+    use sonora_sync::matcher;
+    let artist = artist.split(',').next().unwrap_or("").trim();
+    let title = matcher::strip_artist_prefix(title, &[artist.to_owned()]);
+    format!(
+        "{}|{}",
+        matcher::fold(&matcher::normalize_title(title).title),
+        matcher::fold(artist)
+    )
+}
+
+impl Familiar {
+    /// `owned`: (id, title, artist names) of liked and playlist songs.
+    fn new(mut ids: HashSet<String>, owned: &[(String, String, String)]) -> Self {
+        let keys = owned
+            .iter()
+            .map(|(_, title, artists)| song_key(title, artists))
+            .collect();
+        ids.extend(owned.iter().map(|(id, _, _)| id.clone()));
+        Self { ids, keys }
+    }
+
+    fn knows(&self, t: &Track) -> bool {
+        self.ids.contains(&t.video_id) || self.keys.contains(&song_key(&t.title, &first_artist(t)))
+    }
+}
+
 fn first_artist(t: &Track) -> String {
     t.artists
         .iter()
@@ -639,7 +675,7 @@ pub async fn request(app: &AppHandle, text: &str, local: LocalNow) -> AppResult<
     let req = parse(text);
     let size = req.count.unwrap_or(SET_SIZE);
     let mut dice = Dice::new();
-    let (artists, tags, heard, recent, hidden) = db.read(move |c| {
+    let (artists, tags, heard, owned, recent, hidden) = db.read(move |c| {
         let recent: Vec<String> = app_state::get(c, RECENT_KEY)?
             .and_then(|s| serde_json::from_str(&s).ok())
             .unwrap_or_default();
@@ -647,10 +683,12 @@ pub async fn request(app: &AppHandle, text: &str, local: LocalNow) -> AppResult<
             taste::artist_affinity(c, now)?,
             taste::all_tags(c)?,
             mixes::heard_track_ids(c)?,
+            taste::owned_songs(c)?,
             recent,
             sonora_library::hidden::get(c)?,
         ))
     })?;
+    let familiar = Familiar::new(heard, &owned);
     let recent_set: HashSet<String> = recent.iter().cloned().collect();
     // The listener's main genre, unless they left it out ("sin reguetón").
     let top_genre = taste::genre_weights(&artists, &tags)
@@ -826,19 +864,31 @@ pub async fn request(app: &AppHandle, text: &str, local: LocalNow) -> AppResult<
         });
         let pool: Vec<(String, f64)> = artists
             .iter()
-            .filter(|a| !a.id.starts_with("name:"))
             .take(20)
             .map(|a| (a.id.clone(), a.score))
             .collect();
-        for id in dice.weighted(&pool, 4) {
-            let ids = vec![id];
-            let seeds = db.read(move |c| taste::known_tracks_by(c, &ids, 5))?;
+        for id in dice.weighted(&pool, 5) {
+            // Artists known only by name (Spotify's most played that aren't
+            // in the library yet) start from a search.
+            let seeds = match id.strip_prefix("name:") {
+                Some(_) => {
+                    let name = artists
+                        .iter()
+                        .find(|a| a.id == id)
+                        .map_or_else(String::new, |a| a.name.clone());
+                    search_songs(&ytm, &name, 5).await
+                }
+                None => {
+                    let ids = vec![id];
+                    db.read(move |c| taste::known_tracks_by(c, &ids, 5))?
+                }
+            };
             if let Some(seed) = seeds.get((dice.next() % seeds.len().max(1) as u64) as usize) {
                 fresh.extend(
                     radio(&ytm, &seed.video_id)
                         .await
                         .into_iter()
-                        .filter(|t| !heard.contains(&t.video_id)),
+                        .filter(|t| !familiar.knows(t)),
                 );
             }
         }
@@ -900,7 +950,7 @@ pub async fn request(app: &AppHandle, text: &str, local: LocalNow) -> AppResult<
         .collect();
     if req.only_new {
         known.clear();
-        fresh.retain(|t| !heard.contains(&t.video_id));
+        fresh.retain(|t| !familiar.knows(t));
     }
     let not_recent = |v: &[Track]| {
         v.iter()
@@ -948,7 +998,7 @@ pub async fn request(app: &AppHandle, text: &str, local: LocalNow) -> AppResult<
     }
     let title = title_parts.join(" · ");
     let intro = intro_for(&title, &tracks, local.hour, es);
-    let lines = lines_for(&tracks, &heard, es);
+    let lines = lines_for(&tracks, &familiar, es);
     Ok(DjSet {
         title,
         intro,
@@ -1081,13 +1131,13 @@ fn pick<'a>(id: &str, salt: usize, options: &[&'a str]) -> &'a str {
 /// What the DJ says at the start of each block of songs: what kind of song
 /// comes (new to the listener, an old one, one of theirs, the same artist
 /// again), in several wordings, like a radio host instead of a template.
-fn lines_for(tracks: &[Track], heard: &HashSet<String>, es: bool) -> Vec<DjLine> {
+fn lines_for(tracks: &[Track], familiar: &Familiar, es: bool) -> Vec<DjLine> {
     let this_year = 1970 + unix_now() / (365 * 86_400 + 21_600);
     let mut out = Vec::new();
     for (i, t) in tracks.iter().enumerate().skip(BLOCK).step_by(BLOCK) {
         let artist = first_artist(t);
         let title = &t.title;
-        let new = !heard.contains(&t.video_id);
+        let new = !familiar.knows(t);
         let again = tracks[..i].iter().any(|p| first_artist(p) == artist);
         let old = t.year.filter(|y| this_year - i64::from(*y) >= 10);
         let n = i / BLOCK;
@@ -1258,6 +1308,34 @@ mod tests {
     }
 
     #[test]
+    fn something_new_is_not_a_song_already_saved() {
+        let owned = vec![(
+            "spotify-id".to_owned(),
+            "Tusa".to_owned(),
+            "KAROL G, Nicki Minaj".to_owned(),
+        )];
+        let known = Familiar::new(HashSet::from(["heard1".to_owned()]), &owned);
+        let song = |id: &str, title: &str, artist: &str| Track {
+            video_id: id.into(),
+            title: title.into(),
+            artists: vec![sonora_common::ArtistRef {
+                id: None,
+                name: artist.into(),
+            }],
+            album: None,
+            duration_ms: None,
+            thumbnail: None,
+            explicit: false,
+            kind: sonora_common::TrackKind::Song,
+            year: None,
+        };
+        // Another upload of a liked song, a song heard here, a new one.
+        assert!(known.knows(&song("v1", "KAROL G - TUSA (Official Video)", "Karol G")));
+        assert!(known.knows(&song("heard1", "Otra", "Otro")));
+        assert!(!known.knows(&song("v2", "Provenza", "Karol G")));
+    }
+
+    #[test]
     fn reads_english_requests() {
         let r = parse("play something like Daft Punk");
         assert_eq!(r.artist.as_deref(), Some("daft punk"));
@@ -1291,7 +1369,7 @@ mod tests {
             year: None,
         };
         let tracks: Vec<Track> = (0..12).map(|i| t(&i.to_string())).collect();
-        let lines = lines_for(&tracks, &HashSet::new(), true);
+        let lines = lines_for(&tracks, &Familiar::new(HashSet::new(), &[]), true);
         assert_eq!(lines.iter().map(|l| l.index).collect::<Vec<_>>(), [5, 10]);
         // A song new to the listener, named in the line.
         assert!(lines[0].text.contains("«5»"));
@@ -1299,7 +1377,7 @@ mod tests {
         let mut old = tracks.clone();
         old[5].year = Some(2009);
         let heard: HashSet<String> = old.iter().map(|t| t.video_id.clone()).collect();
-        let lines = lines_for(&old, &heard, true);
+        let lines = lines_for(&old, &Familiar::new(heard, &[]), true);
         assert!(lines[0].text.contains("2009"), "{}", lines[0].text);
         assert!(!lines.iter().any(|l| l.text.contains('{')));
     }

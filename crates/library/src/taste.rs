@@ -24,8 +24,47 @@ const LIKES_CAP: f64 = 20.0;
 /// Following an artist counts this much.
 const FOLLOW_WEIGHT: f64 = 3.0;
 
+/// Songs the listener already has: liked or in one of their own playlists
+/// (not Sonora's generated ones), as (id, title, artist names).
+pub fn owned_songs(conn: &Connection) -> Result<Vec<(String, String, String)>> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT id, title, artist_names FROM tracks
+          WHERE liked_at IS NOT NULL
+             OR id IN (SELECT pi.track_id FROM playlist_items pi
+                         JOIN playlists p ON p.id = pi.playlist_id
+                        WHERE p.system_kind IS NULL)",
+    )?;
+    let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
+/// What the listener plays on other services (Spotify's most played
+/// artists): app_state, JSON. Read by `artist_affinity`.
+pub const EXTERNAL_KEY: &str = "taste.external";
+
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct ExternalTaste {
+    /// Unix seconds of the last fetch.
+    pub fetched_at: i64,
+    /// (artist name, weight), on the same scale as likes and follows.
+    pub artists: Vec<(String, f64)>,
+}
+
+pub fn external(conn: &Connection) -> Result<ExternalTaste> {
+    Ok(crate::app_state::get(conn, EXTERNAL_KEY)?
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default())
+}
+
+pub fn save_external(conn: &Connection, taste: &ExternalTaste) -> Result<()> {
+    let json = serde_json::to_string(taste).unwrap_or_default();
+    crate::app_state::set(conn, EXTERNAL_KEY, &json)
+}
+
 /// Artists by affinity, highest first: recent plays (recency-weighted,
-/// skips subtract), likes and follows.
+/// skips subtract), likes, follows and what other services say the
+/// listener plays most.
 pub fn artist_affinity(conn: &Connection, now: i64) -> Result<Vec<ArtistTaste>> {
     let plays = mixes::plays_since(conn, now - WINDOW_DAYS * DAY)?;
     let mut names: HashMap<String, String> = plays
@@ -61,6 +100,26 @@ pub fn artist_affinity(conn: &Connection, now: i64) -> Result<Vec<ArtistTaste>> 
         let (id, name) = row?;
         *score.entry(id.clone()).or_default() += FOLLOW_WEIGHT;
         names.entry(id).or_insert(name);
+    }
+
+    // Spotify's most played: the library's artist with that name, or the
+    // name alone ("name:…", like artists known only by name elsewhere).
+    let outside = external(conn)?;
+    if !outside.artists.is_empty() {
+        let mut by_name = conn.prepare_cached(
+            "SELECT id, name FROM artists WHERE name = ?1 COLLATE NOCASE ORDER BY id LIMIT 1",
+        )?;
+        for (name, weight) in &outside.artists {
+            let found = by_name
+                .query_row([name], |r| {
+                    Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+                })
+                .optional()?;
+            let (id, shown) = found
+                .unwrap_or_else(|| (format!("name:{}", name.to_lowercase()), name.clone()));
+            *score.entry(id.clone()).or_default() += weight;
+            names.entry(id).or_insert(shown);
+        }
     }
 
     let mut out: Vec<ArtistTaste> = score
@@ -437,6 +496,33 @@ mod tests {
             let due = tags_due(c, &["ar1".into(), "ar2".into()], 20, 100)?;
             assert_eq!(due, vec!["ar2".to_owned()]);
             assert_eq!(all_tags(c)?["ar1"][0].0, "rock");
+            Ok(())
+        })
+        .unwrap();
+    }
+
+    #[test]
+    fn spotify_top_artists_add_to_the_taste() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = crate::Database::open(&dir.path().join("sonora.db")).unwrap();
+        db.write_blocking(|c| {
+            c.execute(
+                "INSERT INTO artists (id, name, updated_at) VALUES ('ar1', 'Uno', 1)",
+                [],
+            )?;
+            save_external(
+                c,
+                &ExternalTaste {
+                    fetched_at: 5,
+                    artists: vec![("UNO".into(), 4.0), ("Nuevo".into(), 2.0)],
+                },
+            )?;
+            assert_eq!(external(c)?.fetched_at, 5);
+            let got = artist_affinity(c, 1_000_000)?;
+            assert_eq!(got[0].id, "ar1");
+            assert!((got[0].score - 4.0).abs() < 1e-9);
+            assert_eq!(got[1].id, "name:nuevo");
+            assert_eq!(got[1].name, "Nuevo");
             Ok(())
         })
         .unwrap();

@@ -2,17 +2,27 @@
 // Rust), drop tracks in, remove, and edit name/description/cover.
 
 import { useNavigate, useSearchParams } from "@solidjs/router";
-import { createSignal, onCleanup, onMount, Show } from "solid-js";
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  on,
+  onCleanup,
+  onMount,
+  Show,
+} from "solid-js";
 import { Dynamic } from "solid-js/web";
 import PlaylistRecommendations from "../components/PlaylistRecommendations";
 import SharePlaylistDialog from "../components/SharePlaylistDialog";
 import { playlistMenu } from "../components/SidebarPlaylists";
 import TrackList from "../components/TrackList";
 import { createRangeList } from "../hooks/rangeList";
-import { playFromSlice } from "../hooks/trackActions";
-import { t } from "../i18n";
+import { playFromSlice, playTracks } from "../hooks/trackActions";
+import { type MessageKey, t } from "../i18n";
 import { ipc, type PlayContext, type PlaylistInfo, type PlaylistItem, type Track } from "../ipc";
 import { formatLongDuration } from "../lib/format";
+import { fold, matchScore } from "../lib/fuzzy";
 import { coverUrl } from "../lib/images";
 import { playlistTitle } from "../lib/playlistName";
 import { onLibraryChanged } from "../stores/library";
@@ -21,6 +31,30 @@ import { slot } from "../themes/registry";
 import { LoadingPage } from "./LoadError";
 
 const COVER_PX = 600;
+
+/** "Sort by" of a playlist (like Spotify's): the saved order stays as it is. */
+type PlaylistSort = "custom" | "title" | "artist" | "album" | "added" | "duration";
+const SORTS: { key: PlaylistSort; label: MessageKey }[] = [
+  { key: "custom", label: "playlist.sort.custom" },
+  { key: "title", label: "library.sort.title" },
+  { key: "artist", label: "library.sort.artist" },
+  { key: "album", label: "library.sort.album" },
+  { key: "added", label: "library.sort.added" },
+  { key: "duration", label: "library.sort.duration" },
+];
+
+const byText = (pick: (i: PlaylistItem) => string) => (a: PlaylistItem, b: PlaylistItem) =>
+  fold(pick(a)).localeCompare(fold(pick(b)));
+const COMPARE: Record<
+  Exclude<PlaylistSort, "custom">,
+  (a: PlaylistItem, b: PlaylistItem) => number
+> = {
+  title: byText((i) => i.track.title),
+  artist: byText((i) => i.track.artists[0]?.name ?? ""),
+  album: byText((i) => i.track.album?.title ?? ""),
+  added: (a, b) => b.added_at - a.added_at,
+  duration: (a, b) => (a.track.duration_ms ?? 0) - (b.track.duration_ms ?? 0),
+};
 
 /** Downscales a picked image to a 600 px square JPEG (small IPC payload). */
 async function toCoverBytes(file: File): Promise<number[]> {
@@ -237,6 +271,48 @@ export default function LocalPlaylist(p: { id: string }) {
     await ipc.libPlaylistRemove(p.id, ids as number[]);
   };
 
+  // Search in the playlist and "sort by": the whole list is loaded once and
+  // shaped here; the saved order (and drag to reorder) is the "custom" one.
+  const [query, setQuery] = createSignal("");
+  const [sort, setSort] = createSignal<PlaylistSort>("custom");
+  const shaping = () => query().trim() !== "" || sort() !== "custom";
+  const [all, setAll] = createSignal<PlaylistItem[]>([]);
+  const loadAll = async () => {
+    const n = Math.max(list.count(), info()?.track_count ?? 0, 1);
+    setAll(await ipc.libPlaylistItems(p.id, 0, n));
+  };
+  createEffect(
+    on(shaping, (active) => {
+      if (active) void loadAll();
+    }),
+  );
+  onCleanup(
+    onLibraryChanged((e) => {
+      if (e.playlist_id && e.playlist_id !== p.id) return;
+      if (shaping() && e.scope === "playlist_items") void loadAll();
+    }),
+  );
+  const shown = createMemo(() => {
+    let items = all();
+    const q = query().trim();
+    if (q) {
+      items = items.filter(
+        (i) =>
+          matchScore(
+            `${i.track.title} ${i.track.artists.map((a) => a.name).join(" ")} ${i.track.album?.title ?? ""}`,
+            q,
+          ) > 0,
+      );
+    }
+    const key = sort();
+    return key === "custom" ? items : [...items].sort(COMPARE[key]);
+  });
+  const shownTracks = () => shown().map((i) => i.track);
+  const removeShown = async (indices: number[]) => {
+    const ids = indices.map((i) => shown()[i]?.item_id).filter((x) => x != null);
+    await ipc.libPlaylistRemove(p.id, ids as number[]);
+  };
+
   const cover = () => {
     const i = info();
     return coverUrl(i?.cover_path) ?? i?.thumb_url ?? null;
@@ -361,33 +437,86 @@ export default function LocalPlaylist(p: { id: string }) {
                 />
               }
             >
-              <TrackList
-                tracks={tracks()}
-                context={context()}
-                label={title()}
-                onRangeChange={list.onRange}
-                loadRows={list.loadRows}
-                onPlayIndex={(n) => play(n, "row")}
-                onReorder={fixedItems() ? undefined : (from, to) => void reorder(from, to)}
-                onDropTracks={
-                  fixedItems()
-                    ? undefined
-                    : (dropped, index) =>
-                        void ipc.libPlaylistAdd(p.id, dropped.slice(0, 500), index)
-                }
-                menuExtra={
-                  fixedItems()
-                    ? undefined
-                    : (_, indices) => [
-                        {
-                          id: "remove-from-playlist",
-                          label: t("playlist.removeItems"),
-                          danger: true,
-                          run: () => void remove(indices),
-                        },
-                      ]
-                }
-              />
+              <div data-ui="toolbar">
+                <input
+                  data-ui="input"
+                  type="search"
+                  placeholder={t("playlist.searchIn")}
+                  aria-label={t("playlist.searchIn")}
+                  value={query()}
+                  onInput={(e) => setQuery(e.currentTarget.value)}
+                />
+                <label data-ui="select-field">
+                  <span class="visually-hidden">{t("library.sortBy")}</span>
+                  <select
+                    data-ui="select"
+                    value={sort()}
+                    onChange={(e) => setSort(e.currentTarget.value as PlaylistSort)}
+                  >
+                    <For each={SORTS}>{(s) => <option value={s.key}>{t(s.label)}</option>}</For>
+                  </select>
+                </label>
+              </div>
+              <Show when={shaping()}>
+                <Show
+                  when={shown().length > 0 || all().length === 0}
+                  fallback={
+                    <Dynamic
+                      component={slot("EmptyState")}
+                      title={t("playlist.noMatchTitle")}
+                      message={t("playlist.noMatchMessage", { query: query().trim() })}
+                    />
+                  }
+                >
+                  <TrackList
+                    tracks={shownTracks()}
+                    context={context()}
+                    label={title()}
+                    onPlayIndex={(n) => void playTracks(context(), shownTracks(), n)}
+                    menuExtra={
+                      fixedItems()
+                        ? undefined
+                        : (_, indices) => [
+                            {
+                              id: "remove-from-playlist",
+                              label: t("playlist.removeItems"),
+                              danger: true,
+                              run: () => void removeShown(indices),
+                            },
+                          ]
+                    }
+                  />
+                </Show>
+              </Show>
+              <Show when={!shaping()}>
+                <TrackList
+                  tracks={tracks()}
+                  context={context()}
+                  label={title()}
+                  onRangeChange={list.onRange}
+                  loadRows={list.loadRows}
+                  onPlayIndex={(n) => play(n, "row")}
+                  onReorder={fixedItems() ? undefined : (from, to) => void reorder(from, to)}
+                  onDropTracks={
+                    fixedItems()
+                      ? undefined
+                      : (dropped, index) =>
+                          void ipc.libPlaylistAdd(p.id, dropped.slice(0, 500), index)
+                  }
+                  menuExtra={
+                    fixedItems()
+                      ? undefined
+                      : (_, indices) => [
+                          {
+                            id: "remove-from-playlist",
+                            label: t("playlist.removeItems"),
+                            danger: true,
+                            run: () => void remove(indices),
+                          },
+                        ]
+                  }
+                />
+              </Show>
             </Show>
             <Show when={!fixedItems()}>
               <PlaylistRecommendations playlist={i()} />
