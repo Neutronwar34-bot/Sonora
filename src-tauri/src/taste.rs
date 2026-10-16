@@ -89,11 +89,14 @@ pub fn start(app: &AppHandle) {
 /// Spotify's "most played" (this month, half a year, all time), refetched
 /// after this long: the taste, the DJ and the mixes then know what the
 /// listener plays outside Sonora.
+#[cfg(desktop)]
 const SPOTIFY_TOP_MAX_AGE_S: i64 = 24 * 3600;
 /// Weight of the first artist of each range (the rest decrease from it):
 /// this month counts most; a like weighs 0.5.
+#[cfg(desktop)]
 const SPOTIFY_RANGES: [(&str, f64); 3] =
     [("SHORT_TERM", 8.0), ("MID_TERM", 5.0), ("LONG_TERM", 3.0)];
+#[cfg(desktop)]
 const SPOTIFY_TOP: usize = 50;
 
 #[cfg(desktop)]
