@@ -231,6 +231,7 @@ pub fn run() {
                 cloud_account::start(app.handle());
                 cloud_sync::start(app.handle());
                 cloud_social::start_presence(app.handle());
+                cloud_social::resume_jam(app.handle());
                 connect::start(app.handle());
                 ytm_account::start(app.handle().clone());
                 sync_jobs::start_background(app.handle().clone());

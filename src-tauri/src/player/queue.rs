@@ -472,6 +472,19 @@ impl Queue {
         true
     }
 
+    /// Replaces everything after the current track with `tracks`, in this
+    /// order (a Jam's shared queue). The current track keeps playing.
+    pub fn replace_upcoming(&mut self, tracks: Vec<Track>) {
+        self.user_queue.clear();
+        self.context_items = self.entries(tracks);
+        self.context_order = (0..self.context_items.len()).collect();
+        self.cursor = None;
+        if let Some(cur) = &mut self.current {
+            // "Previous" must not restore a cursor into the old list.
+            cur.origin = Origin::User;
+        }
+    }
+
     pub fn clear_user_queue(&mut self) {
         self.user_queue.clear();
     }
@@ -892,5 +905,21 @@ mod tests {
         assert_eq!(back.current().unwrap().track.video_id, "2");
         assert_eq!(id(&back.next(true)), "q1");
         assert_eq!(id(&back.next(true)), "3");
+    }
+
+    #[test]
+    fn a_jam_queue_replaces_whats_next_but_not_the_current_song() {
+        let mut q = q();
+        q.set_shuffle(true);
+        album(&mut q, 1);
+        q.add_to_queue(tracks(&["q1"]));
+        q.replace_upcoming(tracks(&["j1", "j2"]));
+        assert_eq!(q.current().unwrap().track.video_id, "2");
+        let next: Vec<_> = q.peek_next(5).iter().map(|e| e.track.video_id.clone()).collect();
+        assert_eq!(next, ["j1", "j2"]);
+        assert_eq!(id(&q.next(false)), "j1");
+        assert_eq!(id(&q.previous(0)), "2");
+        assert_eq!(id(&q.next(false)), "j1");
+        assert_eq!(id(&q.next(false)), "j2");
     }
 }

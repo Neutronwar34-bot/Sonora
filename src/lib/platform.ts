@@ -3,7 +3,10 @@
 // PC and reach the phone through the Sonora cloud.
 
 /** True on Android (the app, not a narrow desktop window). */
-export const isAndroid = typeof navigator !== "undefined" && /android/i.test(navigator.userAgent);
+export const isAndroid =
+  // Set by `tauri android build`: the APK never depends on the user agent.
+  import.meta.env.TAURI_ENV_PLATFORM === "android" ||
+  (typeof navigator !== "undefined" && /android/i.test(navigator.userAgent));
 
 /**
  * A click made with a finger (or on the phone layout): one tap should act,

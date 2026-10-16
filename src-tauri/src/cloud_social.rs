@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use sonora_audio::PlaybackState;
 use sonora_cloud::{Cloud, eq};
 use sonora_common::Track;
-use sonora_library::{cloud_store, playlists};
+use sonora_library::{app_state, cloud_store, playlists};
 use specta::Type;
 use tauri::{AppHandle, Manager};
 use tauri_specta::Event;
@@ -503,13 +503,20 @@ pub async fn make_blend(app: &AppHandle, friend_id: &str) -> AppResult<String> {
 
 // --------------------------------------------------------------------- jam
 
+/// The Jam this device is in (app_state): it goes on after a restart.
+const JAM_KEY: &str = "jam.current";
+/// Songs of the shared queue (what comes next, for everyone).
+const JAM_QUEUE: usize = 30;
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 struct JamState {
     track: Option<Track>,
+    /// The next songs, in play order: everyone's queue.
+    queue: Vec<Track>,
     position_ms: i64,
     playing: bool,
-    /// Unix ms when this state was written.
+    /// Unix ms (the writer's clock) when this state was written.
     at: i64,
     /// Who wrote it (members don't react to their own changes).
     by: String,
@@ -523,12 +530,41 @@ struct JamRow {
     ended: bool,
 }
 
+/// The cheap poll: has the shared state changed since it was last read?
+#[derive(Debug, Deserialize)]
+struct JamHead {
+    ended: bool,
+    #[serde(default)]
+    updated_at: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct JamStateRow {
+    state: Value,
+    #[serde(default)]
+    updated_at: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct JamMemberRow {
+    #[serde(default)]
+    joined_at: Option<String>,
+}
+
 #[derive(Default)]
 struct JamLocal {
     id: Option<String>,
     last_seen: Option<JamState>,
     /// Set while this device applies a remote change (don't echo it back).
     applying_until: i64,
+    /// The last shared state read, with its `updated_at` (server time) and
+    /// that time in Unix ms: an unchanged row isn't downloaded again.
+    shared: Option<(Option<String>, Option<i64>, JamState)>,
+    /// Server clock minus this device's clock (ms), once measured: phones and
+    /// computers disagree by seconds, enough to put everyone out of sync.
+    skew_ms: Option<i64>,
+    /// Player seeks already accounted for (more: the listener seeked here).
+    seeks_known: u64,
 }
 
 fn jam_local(app: &AppHandle) -> Arc<Mutex<JamLocal>> {
@@ -541,7 +577,69 @@ fn jam_local(app: &AppHandle) -> Arc<Mutex<JamLocal>> {
 }
 
 fn now_ms() -> i64 {
-    sonora_common::cache::unix_now() * 1000
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as i64)
+}
+
+/// Unix ms of a Postgres timestamp ("2026-10-16T12:34:56.123456+00:00").
+fn parse_ts(s: &str) -> Option<i64> {
+    let b = s.as_bytes();
+    let num = |r: std::ops::Range<usize>| s.get(r)?.parse::<i64>().ok();
+    let (y, mo, d) = (num(0..4)?, num(5..7)?, num(8..10)?);
+    let (h, mi, se) = (num(11..13)?, num(14..16)?, num(17..19)?);
+    let mut i = 19;
+    let mut ms = 0;
+    if b.get(i) == Some(&b'.') {
+        let start = i + 1;
+        i = start;
+        while b.get(i).is_some_and(u8::is_ascii_digit) {
+            i += 1;
+        }
+        let digits: String = s[start..i]
+            .chars()
+            .chain(std::iter::repeat('0'))
+            .take(3)
+            .collect();
+        ms = digits.parse::<i64>().ok()?;
+    }
+    let offset = match b.get(i) {
+        None | Some(b'Z' | b'z') => 0,
+        Some(&sign @ (b'+' | b'-')) => {
+            let oh = num(i + 1..i + 3)?;
+            let om = if b.get(i + 3) == Some(&b':') {
+                num(i + 4..i + 6)
+            } else {
+                num(i + 3..i + 5)
+            }
+            .unwrap_or(0);
+            let o = (oh * 60 + om) * 60_000;
+            if sign == b'-' { -o } else { o }
+        }
+        _ => return None,
+    };
+    // Days since 1970 of the civil date (Howard Hinnant's algorithm).
+    let y = if mo <= 2 { y - 1 } else { y };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let doy = (153 * ((mo + 9) % 12) + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146_097 + doe - 719_468;
+    Some(((days * 24 + h) * 60 + mi) * 60_000 + se * 1000 + ms - offset)
+}
+
+/// Remembers (or forgets) the Jam this device is in.
+async fn remember(app: &AppHandle, id: Option<String>) {
+    let Ok(db) = app.state::<AppState>().db().await else {
+        return;
+    };
+    let value = id.unwrap_or_default();
+    if let Err(e) = db
+        .write(move |c| app_state::set(c, JAM_KEY, &value))
+        .await
+    {
+        tracing::debug!("jam not remembered: {e}");
+    }
 }
 
 /// Active Jams of friends (and this account's own).
@@ -578,28 +676,59 @@ pub async fn jams(app: &AppHandle) -> AppResult<Vec<JamView>> {
         .collect())
 }
 
-fn state_of(view: &PlayerStateView, me: &str) -> JamState {
+/// What comes next here, in play order (the queue a Jam shares).
+fn upcoming(player: &Player) -> Vec<Track> {
+    let q = player.queue_page(0, JAM_QUEUE);
+    q.next_up
+        .into_iter()
+        .chain(q.next_from_context)
+        .take(JAM_QUEUE)
+        .map(|e| e.track)
+        .collect()
+}
+
+fn state_of(view: &PlayerStateView, queue: Vec<Track>, me: &str) -> JamState {
     JamState {
         track: view.current.as_ref().map(|e| e.track.clone()),
+        queue,
         position_ms: view.position_ms as i64,
+        // A song that is still loading counts as playing: it's about to.
         playing: matches!(
             view.status,
-            PlaybackState::Playing | PlaybackState::Buffering
+            PlaybackState::Playing | PlaybackState::Buffering | PlaybackState::Loading
         ),
         at: now_ms(),
         by: me.to_owned(),
     }
 }
 
+/// Where the shared song is now. Someone else's change is timed with the
+/// server's clock (`updated_at`), not theirs.
+fn expected_position(
+    shared: &JamState,
+    updated_ms: Option<i64>,
+    skew_ms: Option<i64>,
+    me: &str,
+) -> i64 {
+    if !shared.playing {
+        return shared.position_ms;
+    }
+    let elapsed = match (updated_ms, skew_ms) {
+        (Some(updated), Some(skew)) if shared.by != me => now_ms() + skew - updated,
+        _ => now_ms() - shared.at,
+    };
+    shared.position_ms + elapsed.max(0)
+}
+
 /// Starts a Jam hosted here; friends can join it.
 pub async fn start_jam(app: &AppHandle) -> AppResult<String> {
     let cloud = cloud(app)?;
     let me = me(&cloud)?;
-    let view = app
+    let player = app
         .try_state::<Arc<Player>>()
-        .map(|p| p.state())
+        .map(|p| p.inner().clone())
         .ok_or_else(|| AppError::new(ErrorCode::NotReady, "player unavailable"))?;
-    let state = serde_json::to_value(state_of(&view, &me))
+    let state = serde_json::to_value(state_of(&player.state(), upcoming(&player), &me))
         .map_err(|e| AppError::internal(e.to_string()))?;
     let id = sonora_library::playlists::new_id();
     cloud
@@ -620,18 +749,40 @@ pub async fn join_jam(app: &AppHandle, jam_id: &str) -> AppResult<()> {
     // and the members' read policy (only those already inside) refused it
     // ("new row violates row-level security policy"). Already inside (a
     // duplicate) is fine.
-    match cloud
+    let sent = now_ms();
+    let fresh = match cloud
         .insert(
             "jam_members",
             &json!([{ "jam_id": jam_id, "user_id": me }]),
         )
         .await
     {
-        Ok(()) => {}
-        Err(sonora_cloud::CloudError::Api { status: 409, .. }) => {}
+        Ok(()) => true,
+        Err(sonora_cloud::CloudError::Api { status: 409, .. }) => false,
         Err(e) => return Err(cloud_err(e)),
-    }
+    };
+    let back = now_ms();
     enter(app, jam_id);
+    if fresh {
+        // `joined_at` is the server's time of that insert: it tells how far
+        // this device's clock is from the server's.
+        let rows: Vec<JamMemberRow> = cloud
+            .select(
+                "jam_members",
+                &format!("select=joined_at&jam_id={}&user_id={}", eq(jam_id), eq(&me)),
+            )
+            .await
+            .unwrap_or_default();
+        if let Some(server) = rows
+            .first()
+            .and_then(|r| r.joined_at.as_deref())
+            .and_then(parse_ts)
+        {
+            let local = jam_local(app);
+            let mut j = local.lock().unwrap_or_else(|p| p.into_inner());
+            j.skew_ms = Some(server - (sent + back) / 2);
+        }
+    }
     Ok(())
 }
 
@@ -641,9 +792,11 @@ pub async fn leave_jam(app: &AppHandle) -> AppResult<()> {
         let mut j = local.lock().unwrap_or_else(|p| p.into_inner());
         let id = j.id.take();
         j.last_seen = None;
+        j.shared = None;
         id
     };
     let Some(id) = id else { return Ok(()) };
+    remember(app, None).await;
     let cloud = cloud(app)?;
     let me = me(&cloud)?;
     // The host ends it for everyone; a guest just leaves.
@@ -675,6 +828,67 @@ pub async fn leave_jam(app: &AppHandle) -> AppResult<()> {
     Ok(())
 }
 
+/// After a restart, goes back into the Jam this device was in (or the one
+/// hosted by this account): closing the app didn't leave it, so without
+/// this the others kept hearing a Jam nobody was updating.
+pub fn resume_jam(app: &AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        // The account signs in a moment after start.
+        for _ in 0..60 {
+            if cloud(&app).ok().and_then(|c| c.user_id()).is_some() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_secs(5)).await;
+        }
+        if let Err(e) = resume(&app).await {
+            tracing::debug!("jam not resumed: {e}");
+        }
+    });
+}
+
+async fn resume(app: &AppHandle) -> AppResult<()> {
+    let cloud = cloud(app)?;
+    let me = me(&cloud)?;
+    let db = app.state::<AppState>().db().await?;
+    let saved = db
+        .read(|c| app_state::get(c, JAM_KEY))?
+        .filter(|s| !s.is_empty());
+    let rows: Vec<JamRow> = cloud
+        .select(
+            "jam_sessions",
+            "select=id,host_id,state,ended&ended=eq.false&order=updated_at.desc",
+        )
+        .await
+        .map_err(cloud_err)?;
+    let pick = rows
+        .iter()
+        .find(|r| saved.as_deref() == Some(r.id.as_str()))
+        .or_else(|| rows.iter().find(|r| r.host_id == me));
+    let Some(row) = pick else {
+        if saved.is_some() {
+            remember(app, None).await;
+        }
+        return Ok(());
+    };
+    if row.host_id != me {
+        // A guest who left from another device isn't inside any more.
+        let inside: Vec<JamMemberRow> = cloud
+            .select(
+                "jam_members",
+                &format!("select=joined_at&jam_id={}&user_id={}", eq(&row.id), eq(&me)),
+            )
+            .await
+            .map_err(cloud_err)?;
+        if inside.is_empty() {
+            remember(app, None).await;
+            return Ok(());
+        }
+    }
+    enter(app, &row.id);
+    Ok(())
+}
+
 fn enter(app: &AppHandle, id: &str) {
     let local = jam_local(app);
     {
@@ -682,12 +896,18 @@ fn enter(app: &AppHandle, id: &str) {
         if j.id.as_deref() == Some(id) {
             return;
         }
-        j.id = Some(id.to_owned());
-        j.last_seen = None;
+        *j = JamLocal {
+            id: Some(id.to_owned()),
+            ..JamLocal::default()
+        };
+        if let Some(p) = app.try_state::<Arc<Player>>() {
+            j.seeks_known = p.seek_count();
+        }
     }
     let app = app.clone();
     let id = id.to_owned();
     tauri::async_runtime::spawn(async move {
+        remember(&app, Some(id.clone())).await;
         while local
             .lock()
             .map(|j| j.id.as_deref() == Some(id.as_str()))
@@ -709,73 +929,153 @@ async fn follow(app: &AppHandle, id: &str, local: &Arc<Mutex<JamLocal>>) -> AppR
         .try_state::<Arc<Player>>()
         .map(|p| p.inner().clone())
         .ok_or_else(|| AppError::new(ErrorCode::NotReady, "player unavailable"))?;
-    let rows: Vec<JamRow> = cloud
+    let lock = || local.lock().unwrap_or_else(|p| p.into_inner());
+    let heads: Vec<JamHead> = cloud
         .select(
             "jam_sessions",
-            &format!("select=id,host_id,state,ended&id={}", eq(id)),
+            &format!("select=ended,updated_at&id={}", eq(id)),
         )
         .await
         .map_err(cloud_err)?;
-    let Some(row) = rows.into_iter().next().filter(|r| !r.ended) else {
+    let Some(head) = heads.into_iter().next().filter(|h| !h.ended) else {
         // Ended (or no longer visible): leave.
-        if let Ok(mut j) = local.lock() {
-            j.id = None;
+        let left = {
+            let mut j = lock();
+            let here = j.id.as_deref() == Some(id);
+            if here {
+                j.id = None;
+            }
+            here
+        };
+        if left {
+            remember(app, None).await;
         }
         return Ok(());
     };
-    let shared: JamState = serde_json::from_value(row.state).unwrap_or_default();
+    let cached = lock()
+        .shared
+        .clone()
+        .filter(|(at, _, _)| *at == head.updated_at);
+    let (updated_ms, shared) = match cached {
+        Some((_, ms, s)) => (ms, s),
+        None => {
+            let rows: Vec<JamStateRow> = cloud
+                .select(
+                    "jam_sessions",
+                    &format!("select=state,updated_at&id={}", eq(id)),
+                )
+                .await
+                .map_err(cloud_err)?;
+            let Some(row) = rows.into_iter().next() else {
+                return Ok(());
+            };
+            let s: JamState = serde_json::from_value(row.state).unwrap_or_default();
+            let ms = row.updated_at.as_deref().and_then(parse_ts);
+            let mut j = lock();
+            if s.by == me
+                && let Some(server) = ms
+            {
+                // Written here at `at` (this clock), stored at `server`.
+                j.skew_ms = Some(server - s.at);
+            }
+            j.shared = Some((row.updated_at, ms, s.clone()));
+            (ms, s)
+        }
+    };
     let view = player.state();
-    let here = state_of(&view, &me);
-    let (seen, applying) = {
-        let j = local.lock().unwrap_or_else(|p| p.into_inner());
-        (j.last_seen.clone(), j.applying_until > now_ms())
+    let here = state_of(&view, upcoming(&player), &me);
+    let loading = view.status == PlaybackState::Loading;
+    let (seen, applying, skew, seeks_known) = {
+        let j = lock();
+        (
+            j.last_seen.clone(),
+            j.applying_until > now_ms(),
+            j.skew_ms,
+            j.seeks_known,
+        )
     };
-    let expected = if shared.playing {
-        shared.position_ms + (now_ms() - shared.at).max(0)
-    } else {
-        shared.position_ms
-    };
+    let seeks = player.seek_count();
+    let user_seeked = seeks != seeks_known;
+    let expected = expected_position(&shared, updated_ms, skew, &me);
     let id_of = |s: &JamState| s.track.as_ref().map(|t| t.video_id.clone());
-    let set_seen = |value: JamState, hold: bool| {
-        let mut j = local.lock().unwrap_or_else(|p| p.into_inner());
-        j.last_seen = Some(value);
+    let ids = |q: &[Track]| q.iter().map(|t| t.video_id.clone()).collect::<Vec<_>>();
+    // Never past the end: a stale state would skip the song.
+    let duration = shared
+        .track
+        .as_ref()
+        .and_then(|t| t.duration_ms)
+        .map_or(view.duration_ms as i64, |d| d as i64);
+    let target = |ms: i64| {
+        let ms = if duration > 1000 { ms.min(duration - 1000) } else { ms };
+        ms.max(0) as u64
+    };
+    let mark = |value: Option<JamState>, hold: bool| {
+        let mut j = lock();
+        if value.is_some() {
+            j.last_seen = value;
+        }
         if hold {
             j.applying_until = now_ms() + 3000;
         }
+        j.seeks_known = player.seek_count();
     };
     if seen.as_ref() != Some(&shared) && shared.by != me {
-        // Someone else changed the Jam: follow it.
+        // Someone else changed the Jam: follow it, from where it goes.
         if id_of(&here) != id_of(&shared) {
-            if let Some(t) = shared.track.clone() {
-                player.play(PlayContext::Tracks, vec![t], 0);
+            match shared.track.clone() {
+                Some(t) => {
+                    let mut list = vec![t];
+                    list.extend(shared.queue.iter().cloned());
+                    player.play_from(
+                        PlayContext::Tracks,
+                        list,
+                        0,
+                        target(expected),
+                        shared.playing,
+                    );
+                    // In the shared order even when shuffle is on here.
+                    let queue = shared.queue.clone();
+                    player.edit_queue(move |q| q.replace_upcoming(queue));
+                }
+                None if here.playing => player.pause(),
+                None => {}
             }
-        } else if (here.position_ms - expected).abs() > JAM_TOLERANCE_MS {
-            player.seek(expected.max(0) as u64);
+        } else {
+            if ids(&here.queue) != ids(&shared.queue) {
+                let queue = shared.queue.clone();
+                player.edit_queue(move |q| q.replace_upcoming(queue));
+            }
+            if (here.position_ms - expected).abs() > JAM_TOLERANCE_MS {
+                player.seek(target(expected));
+            }
+            if shared.playing && !here.playing {
+                player.resume();
+            } else if !shared.playing && here.playing {
+                player.pause();
+            }
         }
-        if shared.playing && !here.playing {
-            player.resume();
-        } else if !shared.playing && here.playing {
-            player.pause();
-        }
-        set_seen(shared, true);
+        mark(Some(shared), true);
         return Ok(());
     }
     if applying {
+        mark(None, false);
         return Ok(());
     }
     let track_changed = id_of(&here) != id_of(&shared);
-    let play_changed = here.playing != shared.playing;
-    let drifted = (here.position_ms - expected).abs() > JAM_TOLERANCE_MS;
-    if shared.by != me && !track_changed && !play_changed {
+    // While a song loads, its play state isn't settled yet.
+    let play_changed = here.playing != shared.playing && !loading;
+    let queue_changed = ids(&here.queue) != ids(&shared.queue);
+    let drifted = !loading && (here.position_ms - expected).abs() > JAM_TOLERANCE_MS;
+    if shared.by != me && !track_changed && !play_changed && !queue_changed && !user_seeked {
         // Someone else's timeline: correct the drift here instead of publishing.
         if drifted {
-            player.seek(expected.max(0) as u64);
-            set_seen(shared, true);
+            player.seek(target(expected));
+            mark(Some(shared), true);
         }
         return Ok(());
     }
-    // Publish a change made here (track, play/pause, or a seek by the last writer).
-    if track_changed || play_changed || drifted {
+    // Publish a change made here: song, play/pause, queue or a seek.
+    if track_changed || play_changed || queue_changed || drifted || user_seeked {
         let value = serde_json::to_value(&here).map_err(|e| AppError::internal(e.to_string()))?;
         cloud
             .update(
@@ -785,7 +1085,10 @@ async fn follow(app: &AppHandle, id: &str, local: &Arc<Mutex<JamLocal>>) -> AppR
             )
             .await
             .map_err(cloud_err)?;
-        set_seen(here, false);
+        let mut j = lock();
+        j.last_seen = Some(here);
+        j.shared = None;
+        j.seeks_known = seeks;
     }
     Ok(())
 }
@@ -823,5 +1126,36 @@ mod tests {
         // c is in both; then a/x, b/c(seen), -/y in turn.
         assert_eq!(ids, ["c", "a", "x", "b", "y"]);
         assert_eq!(blend(&mine, &theirs, 2).len(), 2);
+    }
+
+    #[test]
+    fn reads_postgres_timestamps() {
+        assert_eq!(parse_ts("1970-01-01T00:00:00+00:00"), Some(0));
+        assert_eq!(parse_ts("1970-01-01T00:00:01.5Z"), Some(1500));
+        assert_eq!(
+            parse_ts("2026-10-16T12:34:56.123456+00:00"),
+            Some(1_792_154_096_123)
+        );
+        assert_eq!(
+            parse_ts("2026-10-16T07:34:56.123-05:00"),
+            parse_ts("2026-10-16T12:34:56.123+00")
+        );
+        assert_eq!(parse_ts("ayer"), None);
+    }
+
+    #[test]
+    fn the_shared_song_moves_on_by_the_server_clock() {
+        let state = JamState {
+            position_ms: 10_000,
+            playing: true,
+            at: now_ms() - 60_000, // a writer whose clock is a minute behind
+            by: "them".into(),
+            ..JamState::default()
+        };
+        // Written 2 s ago by the server's clock; this clock agrees with it.
+        let pos = expected_position(&state, Some(now_ms() - 2000), Some(0), "me");
+        assert!((11_900..=12_500).contains(&pos), "{pos}");
+        let paused = JamState { playing: false, ..state };
+        assert_eq!(expected_position(&paused, None, None, "me"), 10_000);
     }
 }

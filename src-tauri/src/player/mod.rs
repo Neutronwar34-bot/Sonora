@@ -3,6 +3,7 @@
 
 pub mod queue;
 
+use std::sync::atomic::{AtomicU64, Ordering as AtomicOrdering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -181,6 +182,8 @@ pub struct Player {
     /// Songs whose video was taken down or can't play, and another upload
     /// of the same song that plays instead (track id → stream id).
     alternatives: Mutex<std::collections::HashMap<String, String>>,
+    /// Seeks so far: a Jam tells the listener's own seeks from its corrections.
+    seeks: AtomicU64,
 }
 
 type StateObserver = Box<dyn Fn(&PlayerStateView) + Send + Sync>;
@@ -232,6 +235,7 @@ impl Player {
             pinned: Mutex::new(None),
             streaming: Mutex::new(None),
             alternatives: Mutex::default(),
+            seeks: AtomicU64::new(0),
             observers: Mutex::default(),
             loudness_memo: Mutex::default(),
         });
@@ -1421,6 +1425,18 @@ impl Player {
         start: usize,
         position_ms: u64,
     ) {
+        self.play_from(context, tracks, start, position_ms, true);
+    }
+
+    /// Like `play_at`; `autoplay` false loads it paused (joining a paused Jam).
+    pub fn play_from(
+        self: &Arc<Self>,
+        context: PlayContext,
+        tracks: Vec<Track>,
+        start: usize,
+        position_ms: u64,
+        autoplay: bool,
+    ) {
         self.finish_current(true);
         let step = lock(&self.inner).queue.play(context, tracks, start);
         match step {
@@ -1429,7 +1445,7 @@ impl Player {
                 i.listened_ms = 0;
                 i.retries = 0;
                 drop(i);
-                self.start(entry, position_ms, true);
+                self.start(entry, position_ms, autoplay);
             }
             other => self.apply(other),
         }
@@ -1476,7 +1492,13 @@ impl Player {
         self.apply(step);
     }
 
+    /// How many seeks there have been (see `seeks`).
+    pub fn seek_count(&self) -> u64 {
+        self.seeks.load(AtomicOrdering::Acquire)
+    }
+
     pub fn seek(&self, ms: u64) {
+        self.seeks.fetch_add(1, AtomicOrdering::AcqRel);
         {
             let mut i = lock(&self.inner);
             i.position_ms = ms;

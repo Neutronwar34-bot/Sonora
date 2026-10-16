@@ -46,6 +46,8 @@ export default defineConfig(() => ({
   // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`
   // 1. prevent Vite from obscuring rust errors
   clearScreen: false,
+  // TAURI_ENV_PLATFORM tells an Android build apart without guessing.
+  envPrefix: ["VITE_", "TAURI_ENV_"],
   // 2. tauri expects a fixed port, fail if that port is not available
   server: {
     port: 1420,
