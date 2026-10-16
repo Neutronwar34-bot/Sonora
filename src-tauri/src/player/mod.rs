@@ -28,7 +28,7 @@ use crate::state::DbState;
 /// A play counts after this much listening (or half the track).
 const COUNT_AS_PLAY_MS: u64 = 30_000;
 /// Consecutive source failures on one track before skipping it.
-const MAX_RETRIES: u32 = 3;
+const MAX_RETRIES: u32 = 5;
 const PREFETCH: usize = 2;
 const PERSIST_KEY: &str = "player";
 const PERSIST_EVERY: Duration = Duration::from_secs(2);
@@ -178,6 +178,9 @@ pub struct Player {
     /// Loudness (LUFS) learned from resolved streams, for cached replays of
     /// tracks that aren't in the library yet.
     loudness_memo: Mutex<std::collections::HashMap<String, f64>>,
+    /// Songs whose video was taken down or can't play, and another upload
+    /// of the same song that plays instead (track id → stream id).
+    alternatives: Mutex<std::collections::HashMap<String, String>>,
 }
 
 type StateObserver = Box<dyn Fn(&PlayerStateView) + Send + Sync>;
@@ -228,6 +231,7 @@ impl Player {
             level_channels: Mutex::new(Vec::new()),
             pinned: Mutex::new(None),
             streaming: Mutex::new(None),
+            alternatives: Mutex::default(),
             observers: Mutex::default(),
             loudness_memo: Mutex::default(),
         });
@@ -490,7 +494,9 @@ impl Player {
     }
 
     fn on_error(self: &Arc<Self>, message: String, recoverable: bool) {
-        let (retry, entry, pos) = {
+        // An empty answer or a network hiccup is worth another try too.
+        let recoverable = recoverable || is_transient(&message);
+        let (retry, entry, pos, attempt) = {
             let mut i = lock(&self.inner);
             i.error = Some(message.clone());
             i.retries += 1;
@@ -498,10 +504,41 @@ impl Player {
                 recoverable && i.retries <= MAX_RETRIES,
                 i.queue.current().cloned(),
                 i.position_ms,
+                i.retries,
             )
         };
         tracing::warn!(retry, "playback error: {message}");
         match entry {
+            // Taken down or not playable: another upload of the same song.
+            Some(e) if !retry && is_unavailable(&message) => {
+                let me = self.clone();
+                tauri::async_runtime::spawn(async move {
+                    let tried = me
+                        .alternatives
+                        .lock()
+                        .is_ok_and(|a| a.contains_key(&e.track.video_id));
+                    let alt = if tried { None } else { me.alternative_of(&e.track).await };
+                    let still = lock(&me.inner).queue.current().map(|c| c.entry_id) == Some(e.entry_id);
+                    if !still {
+                        return;
+                    }
+                    match alt {
+                        Some(id) => {
+                            tracing::info!(track = e.track.video_id, upload = id, "playing another upload");
+                            if let Ok(mut a) = me.alternatives.lock() {
+                                a.insert(e.track.video_id.clone(), id);
+                            }
+                            lock(&me.inner).retries = 0;
+                            me.start(e, 0, true);
+                        }
+                        None => {
+                            lock(&me.inner).retries = 0;
+                            let step = lock(&me.inner).queue.next(false);
+                            me.apply(step);
+                        }
+                    }
+                });
+            }
             Some(e) if retry => {
                 // Expired URL or network hiccup: fetch a fresh URL, continue where we were.
                 if let Some(r) = &self.resolver {
@@ -512,7 +549,7 @@ impl Player {
                         .and_then(|s| s.clone())
                         .filter(|(track, _)| *track == e.track.video_id)
                         .map_or_else(|| e.track.video_id.clone(), |(_, id)| id);
-                    if is_refused(&message) {
+                    if is_refused(&message) || is_empty_answer(&message) {
                         // googlevideo cut this URL mid-song: another client's
                         // URL plays to the end (instead of pause/resume loops).
                         r.report_refused(&stream_id);
@@ -521,7 +558,17 @@ impl Player {
                     }
                     r.invalidate(&e.track.video_id);
                 }
-                self.start(e, pos, true);
+                // A short, growing pause: retrying at once used up every
+                // client within a second when googlevideo refused them.
+                let me = self.clone();
+                tauri::async_runtime::spawn(async move {
+                    tokio::time::sleep(Duration::from_millis(250 * u64::from(attempt))).await;
+                    let still =
+                        lock(&me.inner).queue.current().map(|c| c.entry_id) == Some(e.entry_id);
+                    if still {
+                        me.start(e, pos, true);
+                    }
+                });
             }
             Some(_) => {
                 // Give up on this track and move on.
@@ -662,11 +709,20 @@ impl Player {
             .resolver
             .as_ref()
             .ok_or("stream resolver unavailable")?;
-        // A music video can play as its audio version (the entry keeps its id).
-        let stream_id = self
-            .audio_version_of(track)
-            .await
-            .unwrap_or_else(|| track.video_id.clone());
+        // Another upload when this one was taken down; a music video can
+        // play as its audio version (the entry keeps its id either way).
+        let alternative = self
+            .alternatives
+            .lock()
+            .ok()
+            .and_then(|a| a.get(&track.video_id).cloned());
+        let stream_id = match alternative {
+            Some(id) => id,
+            None => self
+                .audio_version_of(track)
+                .await
+                .unwrap_or_else(|| track.video_id.clone()),
+        };
         if let Ok(mut st) = self.streaming.lock() {
             *st = Some((track.video_id.clone(), stream_id.clone()));
         }
@@ -1103,6 +1159,36 @@ impl Player {
             c.put(&key, bytes, 30 * 24 * 3600);
         }
         found
+    }
+
+    /// Another upload of the same song (a different video id), searched and
+    /// scored with the matcher, for a video that was taken down.
+    async fn alternative_of(&self, track: &Track) -> Option<String> {
+        use sonora_sync::matcher::{AUTO_MATCH, best_match, normalize_title, strip_artist_prefix};
+        if track.kind == sonora_common::TrackKind::Local || self.offline() {
+            return None;
+        }
+        let ytm = self.app.state::<crate::state::AppState>().ytm.clone()?;
+        let artists: Vec<String> = track.artists.iter().map(|a| a.name.clone()).collect();
+        let clean = Track {
+            title: strip_artist_prefix(&track.title, &artists).to_owned(),
+            ..track.clone()
+        };
+        let query = format!(
+            "{} {}",
+            artists.first().map_or("", String::as_str),
+            normalize_title(&clean.title).title
+        );
+        let mut candidates: Vec<Track> = Vec::new();
+        for filter in [sonora_ytm::SearchFilter::Songs, sonora_ytm::SearchFilter::Videos] {
+            if let Ok(page) = ytm.search(&query, Some(filter), None).await {
+                candidates.extend(page.items.into_iter().filter_map(|i| match i {
+                    sonora_common::ShelfItem::Track(t) if t.video_id != track.video_id => Some(t),
+                    _ => None,
+                }));
+            }
+        }
+        best_match(&clean, &candidates, AUTO_MATCH).map(|(t, _)| t.video_id.clone())
     }
 
     /// Crossfade for the transition from the current entry to `next`: none
@@ -1643,4 +1729,54 @@ async fn prefetch_head(
 /// A stream URL googlevideo stopped serving (HTTP 403) during playback.
 fn is_refused(message: &str) -> bool {
     message.contains("403")
+}
+
+/// The stream answered with nothing playable (an empty or cut response).
+fn is_empty_answer(message: &str) -> bool {
+    message.contains("no suitable format reader") || message.contains("reached EOF at 0")
+}
+
+/// Worth another try even though the engine didn't call it recoverable.
+fn is_transient(message: &str) -> bool {
+    is_empty_answer(message)
+        || message.contains("error sending request")
+        || message.contains("timed out")
+        || message.contains("connection")
+}
+
+/// The video itself can't play (taken down, private, no formats).
+fn is_unavailable(message: &str) -> bool {
+    let m = message.to_lowercase();
+    [
+        "not playable",
+        "unavailable",
+        "no disponible",
+        "retirado",
+        "removed",
+        "private video",
+        "requested format is not available",
+        "copyright",
+    ]
+    .iter()
+    .any(|k| m.contains(k))
+}
+
+#[cfg(test)]
+mod error_tests {
+    use super::*;
+
+    /// Messages from the installed app's logs (2026-10-14).
+    #[test]
+    fn real_errors_are_classified() {
+        let empty = "decode error: unsupported or corrupt media: unsupported feature: core (probe): no suitable format reader found";
+        assert!(is_transient(empty) && is_empty_answer(empty));
+        let net = "network error: error sending request for url (https://www.youtube.com/youtubei/v1/player?prettyPrint=false)";
+        assert!(is_transient(net) && !is_unavailable(net));
+        let refused = "source error: decode error: download failed: HTTP status client error (403 Forbidden) for url (https://rr1---x.googlevideo.com/videoplayback)";
+        assert!(is_refused(refused) && !is_unavailable(refused));
+        let removed = "video not playable: ERROR: Se ha retirado debido a una solicitud de retirada por infracción de derechos de autor de Andina Music LLC";
+        assert!(is_unavailable(removed) && !is_transient(removed));
+        let format = "yt-dlp: ERROR: [youtube] 4AdukGKnDGk: Requested format is not available. Use --list-formats";
+        assert!(is_unavailable(format));
+    }
 }

@@ -12,8 +12,17 @@ Estado: ✅ hecho · 🔧 en curso · ⏳ pendiente · 🔍 por revisar.
 - ✅ **«120 no se cruzaron» sin poder revisarlos.** Botón «Revisar ahora» al final de la importación (la revisión se abre en la misma ventana), aviso con «Revisar» también en Me gusta, y cada canción busca sus candidatas sola al llegar a ella (sin pulsar «Buscar» una por una).
 - 🔧 **El buscador a veces no encuentra por letra.** Hecho: la búsqueda local busca en las letras guardadas (3 palabras o más). YouTube Music ya encuentra las letras conocidas. LRCLIB no busca dentro de letras y Genius bloquea; sin una fuente libre de búsqueda por letra, queda así por ahora.
 - 🔧 **Cuentas conectadas:** (hecho: Ajustes → Cuentas reorganizado en «Tu cuenta de Sonora», «Plataformas de música», «Escuchas», «Discord» y «Avanzado»; texto de Spotify corregido. Pendiente: probar cada conexión de punta a punta) revisar una por una (Spotify web, Spotify API, YouTube Music, YouTube API, Sonora/Supabase, Last.fm/ListenBrainz si existen).
-- ⏳ **Seguridad.**
-- ⏳ **Reproducción** (el usuario vio varios bugs sin documentar).
+- 🔧 **Seguridad.** Revisado:
+  - Sin sitios que inyecten HTML (no hay `innerHTML`, `eval` ni `new Function`); Solid escapa todo el texto.
+  - Ningún registro escribe tokens, cookies ni contraseñas; los tokens viven en el llavero del sistema.
+  - Permisos de Tauri mínimos (`core:default`, arrastrar y cerrar ventana, `opener:default`); no hay enlaces externos que naveguen dentro de la ventana.
+  - Las sincronizaciones nunca borran (T5.41) y la versión de desarrollo puede aislarse de las cuentas (`SONORA_ISOLATED`).
+  - Pendiente: la ventana no tiene CSP (`csp: null`). Añadirla es recomendable, pero solo se puede probar en una compilación de lanzamiento, y esa usaría los datos y la instancia de la app instalada; queda para hacerlo con el usuario presente.
+- 🔧 **Reproducción** (el usuario vio varios bugs sin documentar). Leídos los registros de la app instalada (solo lectura, 13–15 oct.): 70 fallos de stream, 55 recuperados y 15 saltos. Arreglado:
+  - Respuesta vacía de YouTube («no suitable format reader») y cortes de red ya cuentan como recuperables (antes saltaban la canción).
+  - Reintentos de 3 a 5, con pausa creciente (antes se agotaban todos los clientes en un segundo).
+  - Vídeo retirado o no disponible: busca otra subida de la misma canción (comparador) y la reproduce; solo salta si no hay.
+  - Pendiente: descargas que fallan con «no se encuentra el archivo» (32), espejo que reintenta playlists que ya no existen en Spotify.
 - ⏳ **Visual en PC y Android:** distribución, orden de botones, estética.
 - ⏳ **Recomendaciones** (Para ti, mixes, recomendaciones de playlist, autoplay): revisar calidad y utilidad.
 - 🔧 **DJ:** (lote 2 hecho; pendiente: voz en Android, que no tiene síntesis de voz en el WebView) revisar y completar para que quede excelente (investigar el DJ de Spotify).
