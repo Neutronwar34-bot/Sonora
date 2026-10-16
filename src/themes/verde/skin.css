@@ -580,3 +580,29 @@
   font-size: 14px;
   font-weight: 400;
 }
+
+/* Now playing: the cover's colors fill the screen and fade to black, the
+   play button is white (Spotify's full-screen player). */
+[data-theme="verde"] [data-region="content"]:has([data-view="now-playing"]) {
+  background: transparent;
+}
+
+[data-theme="verde"] [data-ui="now-playing-backdrop"] {
+  opacity: 0.85;
+}
+
+[data-theme="verde"] [data-ui="now-playing-backdrop"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to bottom, rgb(0 0 0 / 0.15), #121212 75%);
+}
+
+[data-theme="verde"] [data-ui="now-playing-controls"] [data-ui="play-button"] {
+  background: var(--fg);
+  color: #000;
+}
+
+[data-theme="verde"] [data-ui="np-card"] {
+  background: #ffffff14;
+}
