@@ -16,11 +16,11 @@ Estado: ✅ hecho · 🔧 en curso · ⏳ pendiente · 🔍 por revisar.
 - ⏳ **Reproducción** (el usuario vio varios bugs sin documentar).
 - ⏳ **Visual en PC y Android:** distribución, orden de botones, estética.
 - ⏳ **Recomendaciones** (Para ti, mixes, recomendaciones de playlist, autoplay): revisar calidad y utilidad.
-- ⏳ **DJ:** revisar y completar para que quede excelente (investigar el DJ de Spotify).
+- 🔧 **DJ:** (lote 2 hecho; pendiente: voz en Android, que no tiene síntesis de voz en el WebView) revisar y completar para que quede excelente (investigar el DJ de Spotify).
 - ⏳ **Comparación con Spotify y YouTube Music en cada aspecto, por mínimo que sea**, para que la experiencia quede completa. «revisa y revisa y revisa todo, no solo lo que te nombro».
 
-- ⏳ **Conectar en tiempo real en el celular.** «no se comparte en tiempo real lo que estoy escuchando en el celular cuando estoy en el PC escuchando: en la notificación o en el widget me sale lo último que escuché en el celular, así en el PC esté sonando otra cosa». La notificación y el widget del celular deben mostrar (y controlar) lo que suena en el otro dispositivo cuando el celular no está reproduciendo.
-- ⏳ **Tema Spotify 100 %.** «el modo Spotify es literalmente que se vea 100 % como Spotify, un tema completo, no solo color verde, sino toda la estética» (barra de reproducción, barra lateral «Tu biblioteca», cabeceras con degradado, botones, tipografía, tarjetas, móvil…).
+- ✅ **Conectar en tiempo real en el celular.** (Hecho: con el celular en reposo, la notificación y los widgets muestran lo que suena en el otro dispositivo, en tiempo real, y sus botones y el corazón lo controlan allí. Falta probarlo en el teléfono.) «no se comparte en tiempo real lo que estoy escuchando en el celular cuando estoy en el PC escuchando: en la notificación o en el widget me sale lo último que escuché en el celular, así en el PC esté sonando otra cosa». La notificación y el widget del celular deben mostrar (y controlar) lo que suena en el otro dispositivo cuando el celular no está reproduciendo.
+- 🔧 **Tema Spotify 100 %.** (Hecho en PC: fuente Figtree, navegación con iconos, biblioteca con portadas y «Playlist · N canciones», botón verde redondo, acciones en gris, reloj en la duración, grises de Spotify en las barras, buscador en píldora, descripciones en gris, tarjeta del DJ. Pendiente: revisar móvil, pantalla «Reproduciendo ahora», menús.) «el modo Spotify es literalmente que se vea 100 % como Spotify, un tema completo, no solo color verde, sino toda la estética» (barra de reproducción, barra lateral «Tu biblioteca», cabeceras con degradado, botones, tipografía, tarjetas, móvil…).
 - ⏳ **Entrega final.** Cuando todo esté revisado sin que se escape nada (y documentado aquí para no perder nada sin contexto): compilar el APK y el .exe.
 
 ## Hallazgos propios
@@ -31,5 +31,6 @@ Estado: ✅ hecho · 🔧 en curso · ⏳ pendiente · 🔍 por revisar.
 
 ## Registro
 
-- 2026-10-15 · lote 2 (en curso): DJ — frases variadas según la canción (nueva, antigua con su año, mismo artista, de las tuyas), baja la música mientras habla, sesión sin fin (añade la siguiente antes de acabar), «Cambiar el rollo», lista «En esta sesión», la cola dice «DJ · …», tarjeta del DJ en Inicio.
+- 2026-10-16 · lote 3: permisos aprobados por el usuario en `.claude/settings.local.json` (sin `git push`); Conectar en la notificación/widgets del celular; tema Verde fiel a Spotify.
+- 2026-10-15 · lote 2: DJ — frases variadas según la canción (nueva, antigua con su año, mismo artista, de las tuyas), baja la música mientras habla, sesión sin fin (añade la siguiente antes de acabar), «Cambiar el rollo», lista «En esta sesión», la cola dice «DJ · …», tarjeta del DJ en Inicio.
 - 2026-10-15 · lote 1: artista clicable, menús de clic derecho, notificación de lanzamiento, revisión de me gusta sin equivalente, búsqueda en letras guardadas.
