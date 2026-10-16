@@ -472,6 +472,17 @@
   color: var(--fg);
 }
 
+/* On a phone the quiet text actions sit closer, so "…" stays on their row. */
+html[data-mobile][data-theme="verde"] [data-ui="page-actions"] {
+  column-gap: 4px;
+}
+
+html[data-mobile][data-theme="verde"]
+  [data-ui="page-actions"]
+  [data-ui="button"]:not([data-variant="primary"]) {
+  padding-inline: 10px;
+}
+
 /* Track list header: small caps-less grey labels, a clock for the duration. */
 [data-theme="verde"] [data-ui="track-header"] {
   border-bottom: 1px solid #ffffff1a;

@@ -94,7 +94,7 @@ function Searches() {
         />
       }
     >
-      <div data-ui="toolbar">
+      <div data-ui="toolbar" data-align="end">
         <Dynamic component={slot("Button")} variant="ghost" onClick={() => void clearAll()}>
           {t("history.clearSearches")}
         </Dynamic>

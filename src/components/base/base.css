@@ -1890,9 +1890,8 @@ button[data-ui="sidebar-item"] [data-ui="sidebar-name"] {
   color: var(--fg-muted);
 }
 
-/* History */
-[data-ui="toolbar"] {
-  display: flex;
+/* History: its one action on the right (other toolbars start on the left). */
+[data-ui="toolbar"][data-align="end"] {
   justify-content: flex-end;
   margin-bottom: calc(var(--space-unit) * 3);
 }
