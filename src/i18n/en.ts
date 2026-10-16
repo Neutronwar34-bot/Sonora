@@ -52,6 +52,8 @@ const en: Messages = {
   "queue.addedNext": "Playing next: {count}",
   "queue.fromSearch": "search “{query}”",
   "menu.open": "Open",
+  "player.smartShuffle": "Smart shuffle",
+  "queue.recommended": "Recommended by smart shuffle",
   "hidden.hideTrack": "Hide song",
   "hidden.showTrack": "Show song again",
   "hidden.hideArtist": "Not interested in {name}",

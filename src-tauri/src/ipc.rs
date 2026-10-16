@@ -50,6 +50,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             player::player_set_volume,
             player::player_set_muted,
             player::player_set_shuffle,
+            player::player_set_smart_shuffle,
             player::player_set_repeat,
             player::player_state,
             player::player_set_sleep_timer,

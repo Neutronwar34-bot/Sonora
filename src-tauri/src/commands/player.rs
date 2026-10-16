@@ -94,6 +94,13 @@ pub fn player_set_shuffle(player: P<'_>, shuffle: bool) {
     player.set_shuffle(shuffle);
 }
 
+/// Smart shuffle on or off (on also turns shuffle on).
+#[tauri::command]
+#[specta::specta]
+pub fn player_set_smart_shuffle(player: P<'_>, on: bool) {
+    player.set_smart_shuffle(on);
+}
+
 #[tauri::command]
 #[specta::specta]
 pub fn player_set_repeat(player: P<'_>, mode: RepeatMode) {

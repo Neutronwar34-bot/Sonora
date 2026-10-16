@@ -283,6 +283,7 @@ export const ipc = {
   playerSetVolume: (v: number) => commands.playerSetVolume(v),
   playerSetMuted: (m: boolean) => commands.playerSetMuted(m),
   playerSetShuffle: (on: boolean) => commands.playerSetShuffle(on),
+  playerSetSmartShuffle: (on: boolean) => commands.playerSetSmartShuffle(on),
   playerSetRepeat: (...a: Args<typeof commands.playerSetRepeat>) => commands.playerSetRepeat(...a),
   playerState: () => commands.playerState(),
   ytmHome: () => call(commands.ytmHome()),

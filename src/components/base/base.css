@@ -3112,3 +3112,20 @@ a[data-ui="stats-rank-name"]:hover {
   display: inline-flex;
   color: var(--accent);
 }
+
+/* Smart shuffle: a small spark on the button and on the songs it added. */
+[data-ui="icon-button"][data-smart] {
+  position: relative;
+}
+
+[data-ui="smart-mark"] {
+  color: var(--accent);
+  font-size: 11px;
+}
+
+[data-ui="icon-button"] > [data-ui="smart-mark"] {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  line-height: 1;
+}

@@ -54,6 +54,9 @@ pub struct QueueEntry {
     /// Unique within the session; identifies duplicates of the same track.
     pub entry_id: u32,
     pub track: Track,
+    /// Added by smart shuffle (not part of the list the listener played).
+    #[serde(default)]
+    pub recommended: bool,
 }
 
 /// Where the current entry came from.
@@ -131,6 +134,9 @@ pub struct Queue {
     history: Vec<Played>,
     current: Option<Played>,
     pub shuffle: bool,
+    /// Smart shuffle (like Spotify's): recommendations blended into the list.
+    #[serde(default)]
+    pub smart: bool,
     pub repeat: RepeatMode,
     next_id: u32,
     rng: Rng,
@@ -153,6 +159,7 @@ impl Queue {
             history: Vec::new(),
             current: None,
             shuffle: false,
+            smart: false,
             repeat: RepeatMode::Off,
             next_id: 1,
             rng,
@@ -165,7 +172,11 @@ impl Queue {
             .map(|track| {
                 let entry_id = self.next_id;
                 self.next_id = self.next_id.wrapping_add(1).max(1);
-                QueueEntry { entry_id, track }
+                QueueEntry {
+                    entry_id,
+                    track,
+                    recommended: false,
+                }
             })
             .collect()
     }
@@ -337,12 +348,59 @@ impl Queue {
         Step::Play(entry)
     }
 
+    /// Smart shuffle: `recs` go into the upcoming order, one every `every`
+    /// songs of the list.
+    pub fn blend_in(&mut self, recs: Vec<Track>, every: usize) {
+        if recs.is_empty() || self.context_items.is_empty() {
+            return;
+        }
+        let have: std::collections::HashSet<String> = self
+            .context_items
+            .iter()
+            .map(|e| e.track.video_id.clone())
+            .collect();
+        let recs: Vec<Track> = recs
+            .into_iter()
+            .filter(|t| !have.contains(&t.video_id))
+            .collect();
+        let mut entries = self.entries(recs);
+        for e in &mut entries {
+            e.recommended = true;
+        }
+        let first_new = self.context_items.len();
+        self.context_items.extend(entries);
+        let start = self.cursor.map_or(0, |c| c + 1);
+        let every = every.max(1);
+        for (k, idx) in (first_new..self.context_items.len()).enumerate() {
+            let at = (start + every * (k + 1) + k).min(self.context_order.len());
+            self.context_order.insert(at, idx);
+        }
+    }
+
+    /// Takes the smart shuffle's songs out of what comes next.
+    pub fn remove_upcoming_recommended(&mut self) {
+        let keep_until = self.cursor.map_or(0, |c| c + 1);
+        let items = &self.context_items;
+        let mut order: Vec<usize> = self.context_order[..keep_until.min(self.context_order.len())].to_vec();
+        order.extend(
+            self.context_order
+                .iter()
+                .skip(keep_until)
+                .copied()
+                .filter(|i| !items.get(*i).is_some_and(|e| e.recommended)),
+        );
+        self.context_order = order;
+    }
+
     /// Turns shuffle on (keeping the current track first) or off (natural order).
     pub fn set_shuffle(&mut self, on: bool) {
         if on == self.shuffle {
             return;
         }
         self.shuffle = on;
+        if !on {
+            self.smart = false;
+        }
         if self.context_items.is_empty() {
             return;
         }
@@ -355,8 +413,13 @@ impl Queue {
             self.context_order = self.shuffled_order(first);
             self.cursor = current_idx.map(|_| 0);
         } else {
-            self.context_order = (0..self.context_items.len()).collect();
-            self.cursor = current_idx;
+            // The list's own order, without smart shuffle's songs (the one
+            // playing stays where it is).
+            let items = &self.context_items;
+            self.context_order = (0..items.len())
+                .filter(|i| !items[*i].recommended || Some(*i) == current_idx)
+                .collect();
+            self.cursor = current_idx.and_then(|c| self.context_order.iter().position(|i| *i == c));
         }
         if let Some(Played {
             origin: Origin::Context(pos),
@@ -504,6 +567,30 @@ mod tests {
             tracks(&["1", "2", "3", "4"]),
             start,
         )
+    }
+
+    #[test]
+    fn smart_shuffle_blends_recommendations_and_takes_them_out() {
+        let mut q = Queue::new(Rng::seeded(7));
+        let list: Vec<Track> = (0..8).map(|i| t(&format!("s{i}"))).collect();
+        q.play(PlayContext::Tracks, list, 0);
+        q.set_shuffle(true);
+        q.smart = true;
+        q.blend_in(vec![t("r1"), t("r2"), t("s3")], 3);
+        let upcoming: Vec<(String, bool)> = q
+            .upcoming_context()
+            .map(|e| (e.track.video_id.clone(), e.recommended))
+            .collect();
+        // The list's own song "s3" is not added twice.
+        assert_eq!(upcoming.iter().filter(|(_, r)| *r).count(), 2);
+        // One recommendation after every three songs of the list.
+        assert!(upcoming[3].1 && upcoming[7].1, "{upcoming:?}");
+        q.remove_upcoming_recommended();
+        assert!(q.upcoming_context().all(|e| !e.recommended));
+        q.blend_in(vec![t("r3")], 2);
+        q.set_shuffle(false);
+        assert!(!q.smart);
+        assert!(q.upcoming_context().all(|e| !e.recommended));
     }
 
     #[test]

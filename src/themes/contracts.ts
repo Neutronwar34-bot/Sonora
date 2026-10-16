@@ -65,7 +65,7 @@ export interface SlotProps {
     onMute: () => void;
   };
   LikeButton: { liked: boolean; onToggle: () => void };
-  ShuffleButton: { active: boolean; onToggle: () => void };
+  ShuffleButton: { active: boolean; onToggle: () => void; smart?: boolean };
   RepeatButton: { mode: RepeatMode; onCycle: () => void };
   TrackRow: {
     track: TrackView;

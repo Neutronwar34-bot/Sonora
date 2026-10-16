@@ -116,10 +116,17 @@ function ShuffleButton(p: SlotProps["ShuffleButton"]) {
       type="button"
       data-ui="icon-button"
       aria-pressed={p.active}
-      aria-label={t("player.shuffle")}
+      aria-label={t(p.smart ? "player.smartShuffle" : "player.shuffle")}
+      title={t(p.smart ? "player.smartShuffle" : "player.shuffle")}
+      data-smart={p.smart || undefined}
       onClick={p.onToggle}
     >
       <Icon name="shuffle" />
+      <Show when={p.smart}>
+        <span data-ui="smart-mark" aria-hidden="true">
+          ✦
+        </span>
+      </Show>
     </button>
   );
 }

@@ -56,7 +56,13 @@ export const playerActions = {
   },
   setVolume: (v: number) => ipc.playerSetVolume(v),
   toggleMute: () => ipc.playerSetMuted(!(player.value?.muted ?? false)),
-  toggleShuffle: () => ipc.playerSetShuffle(!(player.value?.shuffle ?? false)),
+  /** Off → shuffle → smart shuffle (with recommendations) → off. */
+  toggleShuffle: () => {
+    const p = player.value;
+    if (!p?.shuffle) return ipc.playerSetShuffle(true);
+    if (!p.smart_shuffle) return ipc.playerSetSmartShuffle(true);
+    return ipc.playerSetShuffle(false);
+  },
   cycleRepeat: () => {
     const next = { off: "all", all: "one", one: "off" } as const;
     return ipc.playerSetRepeat(next[player.value?.repeat ?? "off"]);

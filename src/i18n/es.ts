@@ -51,6 +51,8 @@ const es = {
   "queue.addedNext": "Sonarán a continuación: {count}",
   "queue.fromSearch": "búsqueda «{query}»",
   "menu.open": "Abrir",
+  "player.smartShuffle": "Aleatorio inteligente",
+  "queue.recommended": "Recomendada por el aleatorio inteligente",
   "hidden.hideTrack": "Ocultar canción",
   "hidden.showTrack": "Volver a mostrar la canción",
   "hidden.hideArtist": "No me interesa {name}",

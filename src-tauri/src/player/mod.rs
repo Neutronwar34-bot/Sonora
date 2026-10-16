@@ -42,6 +42,8 @@ pub struct PlayerStateView {
     pub position_ms: u64,
     pub duration_ms: u64,
     pub shuffle: bool,
+    /// Smart shuffle (recommendations blended into the list).
+    pub smart_shuffle: bool,
     pub repeat: RepeatMode,
     pub volume: f32,
     pub muted: bool,
@@ -259,6 +261,7 @@ impl Player {
             position_ms: inner.position_ms,
             duration_ms: inner.duration_ms,
             shuffle: inner.queue.shuffle,
+            smart_shuffle: inner.queue.smart,
             repeat: inner.queue.repeat,
             volume: inner.volume,
             muted: inner.muted,
@@ -1318,6 +1321,10 @@ impl Player {
         };
         let step = lock(&self.inner).queue.play(context, tracks, start);
         self.apply(step);
+        // A new list in smart shuffle gets its own recommendations.
+        if lock(&self.inner).queue.smart {
+            self.blend_recommendations();
+        }
     }
 
     /// Like `play`, but starts the first track at `position_ms` (Connect transfer).
@@ -1430,6 +1437,79 @@ impl Player {
         self.emit_state();
         self.emit_queue();
         self.prefetch_next();
+    }
+
+    /// Smart shuffle, like Spotify's: shuffle plus songs recommended from the
+    /// list (one every four), marked in the queue; off takes them out.
+    pub fn set_smart_shuffle(self: &Arc<Self>, on: bool) {
+        {
+            let mut i = lock(&self.inner);
+            if on {
+                i.queue.set_shuffle(true);
+            } else {
+                i.queue.remove_upcoming_recommended();
+            }
+            i.queue.smart = on;
+            i.dirty = true;
+        }
+        self.emit_state();
+        self.emit_queue();
+        if on {
+            self.blend_recommendations();
+        }
+    }
+
+    /// Fetches recommendations for the playing list and blends them in.
+    fn blend_recommendations(self: &Arc<Self>) {
+        let (seeds, token) = {
+            let i = lock(&self.inner);
+            let mut seeds: Vec<String> = i
+                .queue
+                .upcoming_context()
+                .filter(|e| !e.recommended && e.track.kind != sonora_common::TrackKind::Local)
+                .map(|e| e.track.video_id.clone())
+                .take(12)
+                .collect();
+            seeds.truncate(2);
+            (seeds, i.token)
+        };
+        let Some(ytm) = self.app.state::<crate::state::AppState>().ytm.clone() else {
+            return;
+        };
+        let me = self.clone();
+        tauri::async_runtime::spawn(async move {
+            let mut recs: Vec<Track> = Vec::new();
+            for id in &seeds {
+                let watch = sonora_common::WatchSeed {
+                    video_id: Some(id.clone()),
+                    playlist_id: None,
+                    params: None,
+                };
+                if let Ok(r) = ytm.get_watch_playlist(&watch, true, None).await {
+                    recs.extend(r.tracks.into_iter().skip(1).take(8));
+                }
+            }
+            if let Some(h) = me
+                .database()
+                .and_then(|db| db.read(sonora_library::hidden::get).ok())
+            {
+                recs = h.filter(recs);
+            }
+            let mut seen = std::collections::HashSet::new();
+            recs.retain(|t| seen.insert(t.video_id.clone()));
+            recs.truncate(12);
+            {
+                let mut i = lock(&me.inner);
+                if i.token != token || !i.queue.smart {
+                    return;
+                }
+                i.queue.blend_in(recs, 4);
+                i.dirty = true;
+            }
+            me.emit_queue();
+            me.emit_state();
+            me.prefetch_next();
+        });
     }
 
     pub fn set_repeat(&self, mode: RepeatMode) {

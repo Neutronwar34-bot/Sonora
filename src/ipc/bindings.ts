@@ -69,6 +69,8 @@ export const commands = {
 	playerSetVolume: (volume: number | null) => __TAURI_INVOKE<void>("player_set_volume", { volume }),
 	playerSetMuted: (muted: boolean) => __TAURI_INVOKE<void>("player_set_muted", { muted }),
 	playerSetShuffle: (shuffle: boolean) => __TAURI_INVOKE<void>("player_set_shuffle", { shuffle }),
+	/**  Smart shuffle on or off (on also turns shuffle on). */
+	playerSetSmartShuffle: (on: boolean) => __TAURI_INVOKE<void>("player_set_smart_shuffle", { on }),
 	playerSetRepeat: (mode: RepeatMode) => __TAURI_INVOKE<void>("player_set_repeat", { mode }),
 	playerState: () => __TAURI_INVOKE<PlayerStateView>("player_state"),
 	/**
@@ -1227,6 +1229,8 @@ export type PlayerStateView = {
 	position_ms: number,
 	duration_ms: number,
 	shuffle: boolean,
+	/**  Smart shuffle (recommendations blended into the list). */
+	smart_shuffle: boolean,
 	repeat: RepeatMode,
 	volume: number | null,
 	muted: boolean,
@@ -1331,6 +1335,8 @@ export type QueueEntry = {
 	/**  Unique within the session; identifies duplicates of the same track. */
 	entry_id: number,
 	track: Track,
+	/**  Added by smart shuffle (not part of the list the listener played). */
+	recommended?: boolean,
 };
 
 export type QueueView = {

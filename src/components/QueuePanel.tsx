@@ -66,7 +66,15 @@ function Entry(p: {
         alt=""
       />
       <span data-ui="title-stack">
-        <span data-ui="track-title">{p.entry.track.title}</span>
+        <span data-ui="track-title">
+          {p.entry.track.title}
+          <Show when={p.entry.recommended}>
+            <span data-ui="smart-mark" title={t("queue.recommended")}>
+              {" "}
+              ✦
+            </span>
+          </Show>
+        </span>
         <span data-ui="track-artists">{artistNames(p.entry.track)}</span>
       </span>
       <Show when={p.draggable}>

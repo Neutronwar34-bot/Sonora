@@ -239,6 +239,7 @@ export default function PlayerBar() {
           <Dynamic
             component={slot("ShuffleButton")}
             active={state()?.shuffle ?? false}
+            smart={state()?.smart_shuffle ?? false}
             onToggle={playerActions.toggleShuffle}
           />
           <Dynamic
