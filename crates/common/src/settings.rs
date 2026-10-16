@@ -198,6 +198,10 @@ pub struct PlaybackSettings {
     /// Tallest video in video mode (360–1080 px).
     #[serde(default = "video_height")]
     pub video_max_height: u32,
+    /// Private session: what plays doesn't count (history, stats, mixes,
+    /// Last.fm/ListenBrainz, Discord, friends).
+    #[serde(default)]
+    pub private_session: bool,
 }
 
 fn video_height() -> u32 {
@@ -272,6 +276,7 @@ impl Default for PlaybackSettings {
             stream_format: StreamFormat::Aac,
             speed: 1.0,
             video_max_height: 720,
+            private_session: false,
         }
     }
 }

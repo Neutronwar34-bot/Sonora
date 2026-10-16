@@ -107,6 +107,18 @@ function openPlayerMenu(e: MouseEvent) {
       disabled: !timer,
       run: () => void ipc.playerSetSleepTimer(null, false),
     },
+    {
+      id: "private",
+      label: `${settings.value?.playback.private_session ? "✓ " : ""}${t("private.session")}`,
+      run: () => {
+        const playback = settings.value?.playback;
+        if (playback) {
+          void updateSettings({
+            playback: { ...playback, private_session: !playback.private_session },
+          });
+        }
+      },
+    },
     { id: "mini", label: t("mini.open"), run: () => void ipc.miniPlayerToggle() },
   ]);
 }
@@ -266,6 +278,11 @@ export default function PlayerBar() {
           when={activeTheme()?.manifest.wantsLevels && activeTheme()?.manifest.shell !== "console"}
         >
           <Levels />
+        </Show>
+        <Show when={settings.value?.playback.private_session}>
+          <span data-ui="private-indicator" title={t("private.active")}>
+            <Icon name="lock" size={16} title={t("private.active")} />
+          </span>
         </Show>
         <Show when={state()?.sleep_timer}>
           {(timer) => (

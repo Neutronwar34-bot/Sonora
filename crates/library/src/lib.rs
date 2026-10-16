@@ -8,6 +8,7 @@ pub mod cloud_store;
 pub mod collection;
 mod db;
 pub mod downloads;
+pub mod hidden;
 pub mod likes;
 pub mod local;
 pub mod lyrics;

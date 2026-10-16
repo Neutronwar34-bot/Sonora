@@ -15,6 +15,7 @@ const PATHS = {
   search: "M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13zM20 20l-4.8-4.8",
   queue: "M4 6h12M4 11h12M4 16h7M16 14v6l4-3z",
   home: "M4 11l8-7 8 7v9h-5v-6H9v6H4z",
+  lock: "M7 11V8a5 5 0 0 1 10 0v3M5 11h14v9H5z",
   library: "M5 4v16M10 4v16M15 5l4 15",
   download: "M12 4v11M7 10l5 5 5-5M5 20h14",
   history: "M4 12a8 8 0 1 0 2.3-5.7M4 4v4h4M12 8v4l3 2",

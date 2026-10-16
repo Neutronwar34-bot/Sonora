@@ -639,7 +639,7 @@ pub async fn request(app: &AppHandle, text: &str, local: LocalNow) -> AppResult<
     let req = parse(text);
     let size = req.count.unwrap_or(SET_SIZE);
     let mut dice = Dice::new();
-    let (artists, tags, heard, recent) = db.read(move |c| {
+    let (artists, tags, heard, recent, hidden) = db.read(move |c| {
         let recent: Vec<String> = app_state::get(c, RECENT_KEY)?
             .and_then(|s| serde_json::from_str(&s).ok())
             .unwrap_or_default();
@@ -648,6 +648,7 @@ pub async fn request(app: &AppHandle, text: &str, local: LocalNow) -> AppResult<
             taste::all_tags(c)?,
             mixes::heard_track_ids(c)?,
             recent,
+            sonora_library::hidden::get(c)?,
         ))
     })?;
     let recent_set: HashSet<String> = recent.iter().cloned().collect();
@@ -877,7 +878,8 @@ pub async fn request(app: &AppHandle, text: &str, local: LocalNow) -> AppResult<
     // last sessions already played (unless that leaves too little).
     let excluded_artists: Vec<String> = req.exclude_artists.clone();
     let left_out = |t: &Track| {
-        t.artists.iter().any(|a| {
+        !hidden.keeps(t)
+            || t.artists.iter().any(|a| {
             let name = a.name.to_lowercase();
             excluded_artists.iter().any(|x| name.contains(x.as_str()))
                 || a.id.as_ref().is_some_and(|id| {

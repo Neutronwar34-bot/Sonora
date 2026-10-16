@@ -22,7 +22,7 @@ Estado: ✅ hecho · 🔧 en curso · ⏳ pendiente · 🔍 por revisar.
 - ✅ **Conectar en tiempo real en el celular.** (Hecho: con el celular en reposo, la notificación y los widgets muestran lo que suena en el otro dispositivo, en tiempo real, y sus botones y el corazón lo controlan allí. Falta probarlo en el teléfono.) «no se comparte en tiempo real lo que estoy escuchando en el celular cuando estoy en el PC escuchando: en la notificación o en el widget me sale lo último que escuché en el celular, así en el PC esté sonando otra cosa». La notificación y el widget del celular deben mostrar (y controlar) lo que suena en el otro dispositivo cuando el celular no está reproduciendo.
 - 🔧 **Tema Spotify 100 %.** (Hecho en PC: fuente Figtree, navegación con iconos, biblioteca con portadas y «Playlist · N canciones», botón verde redondo, acciones en gris, reloj en la duración, grises de Spotify en las barras, buscador en píldora, descripciones en gris, tarjeta del DJ. Pendiente: revisar móvil, pantalla «Reproduciendo ahora», menús.) «el modo Spotify es literalmente que se vea 100 % como Spotify, un tema completo, no solo color verde, sino toda la estética» (barra de reproducción, barra lateral «Tu biblioteca», cabeceras con degradado, botones, tipografía, tarjetas, móvil…).
 - ⏳ **Reproductor completo como Spotify.** «un estudio y mejora automática de las funcionalidades básicas de un reproductor, que tenga todas las funcionalidades que tiene Spotify… que quede 100 % completo». Lista de funciones de Spotify contra Sonora, y completar lo que falte.
-- ⏳ **DJ con pedidos detallados y listas únicas.** «no puedo pedirle cosas más detalladas, o que le genere playlists únicas siempre, sino que siempre genera las mismas». Entender pedidos compuestos (género + ánimo + época + artista + «sin X»…), variar cada sesión (no repetir lo de la vez anterior) y poder guardar la sesión como playlist.
+- ✅ **DJ con pedidos detallados y listas únicas.** (varios artistas, exclusiones, años, cantidad, solo nuevas, «más como esta», idioma; evita las últimas 400 canciones; azar ponderado; guardar como playlist) «no puedo pedirle cosas más detalladas, o que le genere playlists únicas siempre, sino que siempre genera las mismas». Entender pedidos compuestos (género + ánimo + época + artista + «sin X»…), variar cada sesión (no repetir lo de la vez anterior) y poder guardar la sesión como playlist.
 - ⏳ **Entrega final.** Cuando todo esté revisado sin que se escape nada (y documentado aquí para no perder nada sin contexto): compilar el APK y el .exe.
 
 ## Reproductor contra Spotify (estudio)
@@ -30,12 +30,12 @@ Estado: ✅ hecho · 🔧 en curso · ⏳ pendiente · 🔍 por revisar.
 Ya tiene: aleatorio (separa canciones del mismo artista), repetir, transición entre canciones, sin cortes, normalización, ecualizador, velocidad, temporizador de apagado, miniplayer, letras sincronizadas, cola editable y con «borrar cola», radio de canción, Conectar, descargas sin conexión, Jam, compartir, atajos y teclas multimedia, historial, DJ, Wrapped.
 
 Falta (orden de trabajo):
-1. ⏳ Sesión privada (no cuenta para historial, estadísticas, recomendaciones, Last.fm ni amigos).
-2. ⏳ «Ocultar canción» y «No me interesa este artista» (fuera de radio, DJ, mixes y recomendaciones).
-3. ⏳ Filtro de contenido explícito.
+1. ✅ Sesión privada (no cuenta para historial, estadísticas, recomendaciones, Last.fm ni amigos).
+2. ✅ «Ocultar canción» y «No me interesa este artista» (fuera de radio, DJ, mixes y recomendaciones).
+3. ✅ Filtro de contenido explícito.
 4. ⏳ Créditos de la canción.
 5. ⏳ Aleatorio inteligente como el de Spotify (mezcla recomendaciones).
-6. 🔧 Recientes de Inicio solo con lo escuchado (playlists, álbumes, artistas, sesiones de DJ), sin rellenos.
+6. ✅ Recientes de Inicio solo con lo escuchado (playlists, álbumes, artistas, sesiones de DJ), sin rellenos.
 
 ## Hallazgos propios
 

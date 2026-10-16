@@ -25,6 +25,7 @@ import type { ShellProps } from "./shells/classic/ClassicShell";
 import { loadConnect } from "./stores/connect";
 import { loadDownloads } from "./stores/downloads";
 import { loadEnrich } from "./stores/enrich";
+import { loadHidden } from "./stores/hidden";
 import { loadLibrary } from "./stores/library";
 import { loadPlayer } from "./stores/player";
 import { loadSettings, settings } from "./stores/settings";
@@ -114,6 +115,7 @@ function App() {
         void loadLibrary();
         void loadDownloads();
         void loadEnrich();
+        void loadHidden();
         void loadConnect();
       }),
     );

@@ -5,6 +5,7 @@ import { t } from "../i18n";
 import { ipc, type PlayContext, type Track, type WatchSeed } from "../ipc";
 import { downloadTracks, isDownloaded, removeDownloads } from "../stores/downloads";
 import { canEnrich, enrichTracks } from "../stores/enrich";
+import { hideArtist, hideTrack, isArtistHidden, isTrackHidden } from "../stores/hidden";
 import { addToPlaylist, createPlaylist, isLiked, library, setLikedMany } from "../stores/library";
 import { type MenuItem, openContextMenu, showToast } from "../stores/ui";
 
@@ -224,6 +225,28 @@ export function openTrackMenu(e: MouseEvent, tracks: Track[], ctx: MenuContext) 
         showToast(t("menu.linkCopied"), "success");
       },
     },
+    // Like Spotify's "Hide song" and "Don't play this artist".
+    {
+      id: "hide-track",
+      label: t(single && isTrackHidden(first.video_id) ? "hidden.showTrack" : "hidden.hideTrack"),
+      disabled: !single,
+      run: () => void hideTrack(first, !isTrackHidden(first.video_id)),
+    },
+    ...(single && first.artists[0]
+      ? [
+          {
+            id: "hide-artist",
+            label: t(
+              isArtistHidden(first.artists[0].name) ? "hidden.allowArtist" : "hidden.hideArtist",
+              { name: first.artists[0].name },
+            ),
+            run: () => {
+              const name = first.artists[0]?.name ?? "";
+              void hideArtist(name, !isArtistHidden(name));
+            },
+          },
+        ]
+      : []),
     ...(ctx.extra ?? []),
   ];
   openContextMenu(e, items);

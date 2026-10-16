@@ -226,11 +226,14 @@ pub fn start_presence(app: &AppHandle) {
             }
             l.clone_from(&key);
         }
+        let private = handle
+            .try_state::<Arc<Player>>()
+            .is_some_and(|p| p.private_session());
         let track = view
             .current
             .as_ref()
             .map(|e| e.track.clone())
-            .filter(|_| playing);
+            .filter(|_| playing && !private);
         let app = handle.clone();
         tauri::async_runtime::spawn(async move {
             let Ok(cloud) = cloud(&app) else { return };

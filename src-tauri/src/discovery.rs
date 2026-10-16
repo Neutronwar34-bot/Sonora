@@ -696,7 +696,11 @@ pub async fn playlist_recommendations(
     for seed in seeds {
         radios.push(radio(&ytm, &seed).await);
     }
-    Ok(rank_recommendations(&have, radios, RECOMMEND_SIZE))
+    let hidden = read(&db, sonora_library::hidden::get).await?;
+    Ok(hidden.filter(rank_recommendations(&have, radios, RECOMMEND_SIZE * 2))
+        .into_iter()
+        .take(RECOMMEND_SIZE)
+        .collect())
 }
 
 /// Seeds spread over the playlist, shifted by `round`.

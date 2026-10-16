@@ -419,6 +419,9 @@ pub fn upsert_system(
     description: Option<&str>,
     tracks: &[Track],
 ) -> Result<String> {
+    // What the listener hid never comes back in a generated playlist.
+    let kept = crate::hidden::get(conn)?.filter(tracks.to_vec());
+    let tracks = kept.as_slice();
     upsert_tracks(conn, tracks)?;
     let tx = conn.transaction()?;
     let now = unix_now();

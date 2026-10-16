@@ -3088,3 +3088,27 @@ a[data-ui="stats-rank-name"]:hover {
 [data-ui="sidebar-text"] {
   display: contents;
 }
+
+/* Hidden songs and artists (Settings → Playback). */
+[data-ui="hidden-list"] {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 240px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+[data-ui="hidden-list"] li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13px;
+}
+
+[data-ui="private-indicator"] {
+  display: inline-flex;
+  color: var(--accent);
+}

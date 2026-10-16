@@ -423,7 +423,8 @@ impl Player {
                     .filter(|t| t.video_id == id);
                 drop(i);
                 self.emit_state();
-                if let (Some(t), Some(s)) = (track, self.scrobbler()) {
+                if let (Some(t), Some(s), false) = (track, self.scrobbler(), self.private_session())
+                {
                     s.now_playing(&t);
                 }
             }
@@ -921,6 +922,15 @@ impl Player {
         (!skips.is_empty()).then_some(skips)
     }
 
+    /// Private session on (Settings or the player's menu).
+    pub fn private_session(&self) -> bool {
+        self.app
+            .state::<crate::state::AppState>()
+            .settings
+            .lock()
+            .is_ok_and(|s| s.playback.private_session)
+    }
+
     fn autoplay_enabled(&self) -> bool {
         self.app
             .state::<crate::state::AppState>()
@@ -999,6 +1009,14 @@ impl Player {
             })
             .unwrap_or_default();
         let tracks = mixes::autoplay_queue(radios, familiar, &exclude, &banned, 5, 25);
+        // Nothing the listener hid ("Hide song", "Don't play this artist").
+        let tracks = match db
+            .as_ref()
+            .and_then(|db| db.read(sonora_library::hidden::get).ok())
+        {
+            Some(h) => h.filter(tracks),
+            None => tracks,
+        };
         let mut i = lock(&self.inner);
         if i.token != token || i.queue.peek_auto_next().is_some() {
             return i.queue.peek_auto_next().is_some();
@@ -1249,6 +1267,10 @@ impl Player {
             )
         };
         let Some(entry) = entry else { return };
+        // A private session leaves no trace (history, stats, scrobbles).
+        if self.private_session() {
+            return;
+        }
         if let Some(s) = self.scrobbler() {
             s.listened(&entry.track, listened, duration);
         }
@@ -1272,6 +1294,28 @@ impl Player {
 
     pub fn play(self: &Arc<Self>, context: PlayContext, tracks: Vec<Track>, start: usize) {
         self.finish_current(true);
+        // Hidden and (when filtered) explicit songs are skipped, except the
+        // one the listener chose to start.
+        let (tracks, start) = match self
+            .database()
+            .and_then(|db| db.read(sonora_library::hidden::get).ok())
+            .filter(|h| !h.is_empty())
+        {
+            Some(h) => {
+                let mut kept = Vec::with_capacity(tracks.len());
+                let mut new_start = 0;
+                for (i, t) in tracks.into_iter().enumerate() {
+                    if i == start {
+                        new_start = kept.len();
+                        kept.push(t);
+                    } else if h.keeps(&t) {
+                        kept.push(t);
+                    }
+                }
+                (kept, new_start)
+            }
+            None => (tracks, start),
+        };
         let step = lock(&self.inner).queue.play(context, tracks, start);
         self.apply(step);
     }

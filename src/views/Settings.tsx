@@ -21,6 +21,7 @@ import {
 } from "../ipc";
 import { isAndroid } from "../lib/platform";
 import { deviceName, renameDevice } from "../stores/connect";
+import { hidden, hideArtist, loadHidden, setHideExplicit } from "../stores/hidden";
 import { onLibraryChanged } from "../stores/library";
 import { settings, updateSettings } from "../stores/settings";
 import { showToast } from "../stores/ui";
@@ -283,6 +284,76 @@ function Playback(p: { s: Settings }) {
           onChange={(e) => patch("playback", { crossfade_secs: Number(e.currentTarget.value) })}
         />
         <span data-ui="unit">{t("settings.seconds", { n: p.s.playback.crossfade_secs })}</span>
+      </Row>
+      <Row label={t("private.session")} hint={t("private.hint")}>
+        <Check
+          label={t("private.session")}
+          checked={p.s.playback.private_session ?? false}
+          onChange={(private_session) => patch("playback", { private_session })}
+        />
+      </Row>
+      <Row label={t("hidden.explicit")} hint={t("hidden.explicitHint")}>
+        <Check
+          label={t("hidden.explicit")}
+          checked={hidden().explicit}
+          onChange={(on) => void setHideExplicit(on)}
+        />
+      </Row>
+      <Row label={t("hidden.title")} hint={t("hidden.hint")}>
+        <Show
+          when={hidden().tracks.length + hidden().artists.length > 0}
+          fallback={<span data-ui="setting-hint">{t("hidden.none")}</span>}
+        >
+          <ul data-ui="hidden-list">
+            <For each={hidden().artists}>
+              {(name) => (
+                <li>
+                  <span>{t("hidden.artistItem", { name })}</span>
+                  <button
+                    type="button"
+                    data-ui="link-button"
+                    onClick={() => void hideArtist(name, false)}
+                  >
+                    {t("hidden.remove")}
+                  </button>
+                </li>
+              )}
+            </For>
+            <For each={hidden().tracks}>
+              {(tr) => (
+                <li>
+                  <span>
+                    {tr.title} · {tr.artist}
+                  </span>
+                  <button
+                    type="button"
+                    data-ui="link-button"
+                    onClick={() =>
+                      void ipc
+                        .libHideTrack(
+                          {
+                            video_id: tr.id,
+                            title: tr.title,
+                            artists: [],
+                            album: null,
+                            duration_ms: null,
+                            thumbnail: null,
+                            explicit: false,
+                            kind: "song",
+                            year: null,
+                          },
+                          false,
+                        )
+                        .then(() => loadHidden())
+                    }
+                  >
+                    {t("hidden.remove")}
+                  </button>
+                </li>
+              )}
+            </For>
+          </ul>
+        </Show>
       </Row>
       <Row label={t("settings.autoplay")} hint={t("settings.autoplayHint")}>
         <Check

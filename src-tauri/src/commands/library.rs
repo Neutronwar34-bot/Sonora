@@ -206,6 +206,45 @@ pub async fn lib_recent_plays(
     read(&state, move |c| likes::recent_plays(c, offset, limit)).await
 }
 
+/// What the listener hid (songs, artists) and the explicit filter.
+#[tauri::command]
+#[specta::specta]
+pub async fn lib_hidden(state: State<'_, AppState>) -> AppResult<sonora_library::hidden::Hidden> {
+    read(&state, sonora_library::hidden::get).await
+}
+
+/// Hides a song ("Ocultar canción") or shows it again.
+#[tauri::command]
+#[specta::specta]
+pub async fn lib_hide_track(
+    state: State<'_, AppState>,
+    track: Track,
+    hide: bool,
+) -> AppResult<sonora_library::hidden::Hidden> {
+    write(&state, move |c| sonora_library::hidden::set_track(c, &track, hide)).await
+}
+
+/// "No me interesa este artista" (or allows it again).
+#[tauri::command]
+#[specta::specta]
+pub async fn lib_hide_artist(
+    state: State<'_, AppState>,
+    name: String,
+    hide: bool,
+) -> AppResult<sonora_library::hidden::Hidden> {
+    write(&state, move |c| sonora_library::hidden::set_artist(c, &name, hide)).await
+}
+
+/// Leaves explicit songs out (or lets them play again).
+#[tauri::command]
+#[specta::specta]
+pub async fn lib_set_hide_explicit(
+    state: State<'_, AppState>,
+    on: bool,
+) -> AppResult<sonora_library::hidden::Hidden> {
+    write(&state, move |c| sonora_library::hidden::set_explicit(c, on)).await
+}
+
 /// What the listener played from most recently (playlists, albums,
 /// artists, DJ sessions), newest first.
 #[tauri::command]

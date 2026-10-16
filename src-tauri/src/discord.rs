@@ -87,7 +87,11 @@ impl Discord {
             last.key = None;
             return;
         }
-        let presence = presence_of(view);
+        // A private session shows nothing.
+        let private = app
+            .try_state::<std::sync::Arc<crate::player::Player>>()
+            .is_some_and(|p| p.private_session());
+        let presence = presence_of(view).filter(|_| !private);
         let key = view
             .current
             .as_ref()

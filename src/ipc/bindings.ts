@@ -110,6 +110,14 @@ export const commands = {
 	 *  artists, DJ sessions), newest first.
 	 */
 	libRecentContexts: (limit: number) => typedError<RecentContext[], AppError>(__TAURI_INVOKE("lib_recent_contexts", { limit })),
+	/**  What the listener hid (songs, artists) and the explicit filter. */
+	libHidden: () => typedError<Hidden, AppError>(__TAURI_INVOKE("lib_hidden")),
+	/**  Hides a song ("Ocultar canción") or shows it again. */
+	libHideTrack: (track: Track, hide: boolean) => typedError<Hidden, AppError>(__TAURI_INVOKE("lib_hide_track", { track, hide })),
+	/**  "No me interesa este artista" (or allows it again). */
+	libHideArtist: (name: string, hide: boolean) => typedError<Hidden, AppError>(__TAURI_INVOKE("lib_hide_artist", { name, hide })),
+	/**  Leaves explicit songs out (or lets them play again). */
+	libSetHideExplicit: (on: boolean) => typedError<Hidden, AppError>(__TAURI_INVOKE("lib_set_hide_explicit", { on })),
 	/**
 	 *  Listening statistics for `[from, to)` (Unix seconds); `offset_min` is the
 	 *  local time zone in minutes east of UTC, for hours and days.
@@ -902,6 +910,21 @@ export type Habits = {
 	current_streak: number,
 };
 
+export type Hidden = {
+	tracks?: HiddenTrack[],
+	/**  Artist names, lowercase. */
+	artists?: string[],
+	/**  Leave explicit songs out. */
+	explicit?: boolean,
+};
+
+/**  A hidden song, with enough to list it in Settings. */
+export type HiddenTrack = {
+	id: string,
+	title: string,
+	artist: string,
+};
+
 /**
  *  Parses an artist page. Carousels are classified by the type of their items,
  *  never by their localized titles: the first album carousel holds albums and a
@@ -1186,6 +1209,11 @@ export type PlaybackSettings = {
 	speed?: number,
 	/**  Tallest video in video mode (360–1080 px). */
 	video_max_height?: number,
+	/**
+	 *  Private session: what plays doesn't count (history, stats, mixes,
+	 *  Last.fm/ListenBrainz, Discord, friends).
+	 */
+	private_session?: boolean,
 };
 
 export type PlaybackState = "stopped" | "loading" | "playing" | "paused" | "buffering";
