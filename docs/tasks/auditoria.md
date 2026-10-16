@@ -42,7 +42,7 @@ Estado: ✅ hecho · 🔧 en curso · ⏳ pendiente · 🔍 por revisar.
 - ✅ **Estadísticas de Spotify para el DJ.** «¿se puede traer el tiempo de reproducción o estadísticas de Spotify y YouTube para que el DJ estudie mis patrones?». Spotify: con la sesión del reproductor web (sin Premium) se traen cada 24 h los artistas y canciones más escuchados del mes, 6 meses y siempre (`userTopContent`, el mismo dato del perfil de Spotify) y pesan en el gusto (DJ, mixes, «Para ti»); los artistas que no están en la biblioteca entran por nombre y el DJ los busca. Spotify no expone minutos escuchados. YouTube Music: la cuenta no está conectada; su historial requiere conectarla (pendiente si la conecta). En el celular el gusto de Spotify aún no viaja (solo el PC lo trae).
 - ✅ **Voz del DJ más humana.** PC: Piper (TTS neuronal libre, MIT) con la voz `es_MX-claude-high` (Apache-2.0), descargadas la primera vez (≈85 MB, fijadas por SHA-256) y sin internet después; las frases se preparan al llegar la sesión (≈2 s cada una, la primera vez ≈15 s); si no está lista, habla la voz del sistema (eligiendo la de la región). Android: la voz instalada de mayor calidad para el idioma y la región del teléfono.
 - ✅ **Buscar y ordenar dentro de una playlist** (como Spotify: «Buscar en la playlist», «Orden personalizado / Título / Artista / Álbum / Añadidas / Duración»).
-- ⏳ **Versión 0.3.0** con todo lo pendiente; el APK con la intro vertical de Mamut (la detección del celular ahora es fija al compilar: `TAURI_ENV_PLATFORM`).
+- ✅ **Versión 0.3.0** (2026-10-16) con lo hecho hasta hoy; el APK con la intro vertical de Mamut (la detección del celular ahora es fija al compilar: `TAURI_ENV_PLATFORM`).
 
 ## Reproductor contra Spotify (estudio)
 
@@ -63,6 +63,8 @@ Falta (orden de trabajo):
 - ✅ La versión de desarrollo compartía cuenta con la del usuario (Conectar la veía como otro dispositivo y podía pausar su música). Modo aislado `SONORA_ISOLATED=1` (solo compilaciones de desarrollo): sin Conectar, nube, espejo ni sincronizaciones de cuentas.
 
 ## Registro
+
+- 2026-10-16 · lote 4 (0.3.0): Jam en tiempo real, DJ con gustos de Spotify y voz natural, buscar/ordenar en playlists, barras de herramientas alineadas, intro vertical fija en el APK.
 
 - 2026-10-16 · lote 3: permisos aprobados por el usuario en `.claude/settings.local.json` (sin `git push`); Conectar en la notificación/widgets del celular; tema Verde fiel a Spotify.
 - 2026-10-15 · lote 2: DJ — frases variadas según la canción (nueva, antigua con su año, mismo artista, de las tuyas), baja la música mientras habla, sesión sin fin (añade la siguiente antes de acabar), «Cambiar el rollo», lista «En esta sesión», la cola dice «DJ · …», tarjeta del DJ en Inicio.
