@@ -134,6 +134,7 @@ const es = {
   "weekly.source": "Descubrimiento semanal desde",
   "weekly.source.auto": "Tu plataforma principal",
   "mixes.discoverGenre": "Descubrimiento semanal · {genre}",
+  "mixes.discoverGenreBlurb": "Canciones de {genre} que aún no conoces",
   "settings.notifyReleases": "Avisar de lanzamientos nuevos",
   "settings.notifyReleasesHint":
     "Una notificación cuando un artista que sigues (en Sonora, Spotify o YouTube Music) o que escuchas mucho saca algo nuevo. Se revisa cada 12 horas.",

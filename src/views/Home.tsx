@@ -65,6 +65,16 @@ export default function HomeView() {
     ipc.libRecentContexts(12).catch(() => [] as RecentContext[]),
   );
   const ytmPersonal = () => !!settings.value?.accounts.ytm_user;
+  /** Discover Weekly (and its genre editions) and the Release Radar. */
+  const isDiscovery = (system: string | null) =>
+    system === "discover_weekly" || system === "release_radar" || !!system?.startsWith("discover_");
+  const discovery = () =>
+    (mixes() ?? [])
+      .filter((m) => isDiscovery(m.system))
+      .sort(
+        (a, b) => Number(b.system === "discover_weekly") - Number(a.system === "discover_weekly"),
+      );
+  const otherMixes = () => (mixes() ?? []).filter((m) => !isDiscovery(m.system));
   onCleanup(
     onLibraryChanged((e) => {
       if (e.scope === "mixes") {
@@ -135,8 +145,10 @@ export default function HomeView() {
         </Dynamic>
       </Show>
 
-      {/* The DJ opens the mixes, like on Spotify's home. */}
+      {/* Discovery first (the listener's request): Discover Weekly and the
+          Release Radar, then the DJ, then the daily and artist mixes. */}
       <Dynamic component={slot("ShelfRow")} title={t("home.mixes")} layout="row">
+        <For each={discovery()}>{(m) => <LocalPlaylistCard playlist={m} />}</For>
         <div data-ui="card" data-dj>
           <button type="button" data-ui="card-open" onClick={() => navigate("/dj")}>
             <span data-ui="dj-cover" aria-hidden="true">
@@ -158,8 +170,11 @@ export default function HomeView() {
             <Icon name="play" />
           </button>
         </div>
-        <For each={mixes()}>{(m) => <LocalPlaylistCard playlist={m} />}</For>
+        <For each={otherMixes()}>{(m) => <LocalPlaylistCard playlist={m} />}</For>
       </Dynamic>
+
+      {/* Recommendations right after the mixes, before what already played. */}
+      <ForYouShelves skip={["mixes"]} />
 
       <Show when={(recent()?.length ?? 0) > 0}>
         <Dynamic
@@ -175,9 +190,6 @@ export default function HomeView() {
           </For>
         </Dynamic>
       </Show>
-
-      {/* What the listener plays first; the catalog's generic shelves after. */}
-      <ForYouShelves skip={["mixes"]} />
 
       {/* Without a YouTube Music session these are the country's generic
           shelves (not the listener's taste): they stay in Explore → Charts. */}

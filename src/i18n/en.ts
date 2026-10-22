@@ -135,6 +135,7 @@ const en: Messages = {
   "weekly.source": "Discover Weekly from",
   "weekly.source.auto": "Your main platform",
   "mixes.discoverGenre": "Discover Weekly · {genre}",
+  "mixes.discoverGenreBlurb": "{genre} songs you don't know yet",
   "settings.notifyReleases": "Notify me of new releases",
   "settings.notifyReleasesHint":
     "A notification when an artist you follow (in Sonora, Spotify or YouTube Music) or play a lot releases something new. Checked every 12 hours.",

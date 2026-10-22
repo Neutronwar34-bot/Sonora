@@ -34,8 +34,10 @@ Estado: ⏳ pendiente · 🔧 en curso · ✅ hecho · ❓ hay que decidir algo.
 6. ✅ **Biblioteca:** botón de búsqueda para encontrar playlists por nombre.
    *(0.3.1) Buscador y orden (personalizado, modificadas recientemente,
    alfabético) en la pestaña Playlists.*
-7. ⏳ **Pantalla principal:** mostrar primero en las opciones deslizables el Descubrimiento semanal y las
-   recomendaciones.
+7. ✅ **Pantalla principal:** mostrar primero en las opciones deslizables el Descubrimiento semanal y las
+   recomendaciones. *(0.3.1) «Tus mixes» empieza con Descubrimiento semanal
+   (y el de tu género), Radar de novedades y el DJ; las recomendaciones
+   («Porque escuchas…») van justo después, antes de lo escuchado.*
 8. ⏳ **Amigos:** mejorar la estructura y la estética.
 9. ⏳ **Secciones de Spotify:** ver si se pueden traer las secciones de
    descubrimiento de Spotify tal como Spotify las divide.
@@ -48,6 +50,15 @@ Estado: ⏳ pendiente · 🔧 en curso · ✅ hecho · ❓ hay que decidir algo.
 12. ⏳ **Letra:** poder ajustar la sincronización entre la letra y la música.
 
 ## Hallazgos nuevos
+
+- ⏳ **Actualizador automático desde GitHub:** la app busca la versión nueva
+  en las releases de GitHub, la descarga sola y solo pide permiso para
+  instalar (PC y Android).
+- ⏳ **Proyecto en GitHub:** pasar el proyecto a `D:\Repositorios\sonora`
+  (repositorio `Neutronwar34-bot/Sonora`, público) para poder subirlo.
+- ❓ **YouTube Music en la TV desde Sonora:** posible con «Vincular con código
+  de TV» de la app de YouTube del televisor (Sonora haría de control
+  remoto). Por decidir si se hace.
 
 - ❓ **Playlists duplicadas:** 542 de las 552 playlists son copias (167
   nombres repetidos, unas 3 veces cada uno; 131 vacías). Todas se crearon el

@@ -24,9 +24,14 @@ export function playlistTitle(p: Pick<PlaylistInfo, "name" | "system">): string 
 }
 
 /** Subtitle for a generated playlist card. */
-export function playlistBlurb(p: Pick<PlaylistInfo, "description" | "system">): string {
+export function playlistBlurb(
+  p: Pick<PlaylistInfo, "description" | "system"> & Partial<Pick<PlaylistInfo, "name">>,
+): string {
   const kind = p.system ?? "";
   if (kind === "discover_weekly") return t("mixes.discoverBlurb");
+  // Its description is the genre's id ("electronic"): said in words.
+  if (kind === "discover_genre")
+    return t("mixes.discoverGenreBlurb", { genre: genreName(p.name ?? p.description ?? "") });
   if (kind === "release_radar") return t("mixes.radarBlurb");
   return p.description ?? "";
 }
