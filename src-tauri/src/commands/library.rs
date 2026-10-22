@@ -262,6 +262,16 @@ pub async fn lib_recent_contexts(
     read(&state, move |c| playlists::recent_contexts(c, limit)).await
 }
 
+/// Playlists that already have all of these songs (marked in the picker).
+#[tauri::command]
+#[specta::specta]
+pub async fn lib_playlists_containing(
+    state: State<'_, AppState>,
+    track_ids: Vec<String>,
+) -> AppResult<Vec<String>> {
+    read(&state, move |c| playlists::containing(c, &track_ids)).await
+}
+
 /// Ids of the playlists played most recently, newest first.
 #[tauri::command]
 #[specta::specta]

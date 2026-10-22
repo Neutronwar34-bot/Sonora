@@ -112,6 +112,8 @@ export const commands = {
 	 *  artists, DJ sessions), newest first.
 	 */
 	libRecentContexts: (limit: number) => typedError<RecentContext[], AppError>(__TAURI_INVOKE("lib_recent_contexts", { limit })),
+	/**  Playlists that already have all of these songs (marked in the picker). */
+	libPlaylistsContaining: (trackIds: string[]) => typedError<string[], AppError>(__TAURI_INVOKE("lib_playlists_containing", { trackIds })),
 	/**  What the listener hid (songs, artists) and the explicit filter. */
 	libHidden: () => typedError<Hidden, AppError>(__TAURI_INVOKE("lib_hidden")),
 	/**  Hides a song ("Ocultar canción") or shows it again. */

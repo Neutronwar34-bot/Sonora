@@ -5,6 +5,7 @@ import { createStore, reconcile } from "solid-js/store";
 import { t } from "../i18n";
 import { events, ipc, type PlayerStateView, type QueueView } from "../ipc";
 import { blurUrl, imgUrl } from "../lib/images";
+import { settings } from "./settings";
 import { showToast } from "./ui";
 
 const [player, setPlayer] = createStore<{ value: PlayerStateView | null }>({ value: null });
@@ -65,7 +66,10 @@ export async function loadPlayer(): Promise<void> {
 export function interpolatedPosition(now = performance.now()): number {
   const p = position();
   const playing = player.value?.status === "playing";
-  const ms = playing ? p.ms + (now - p.at) : p.ms;
+  // Between engine updates the song moves at the playback speed (at 2× the
+  // bar used to lag and then jump ahead; at 0.5× run ahead and jump back).
+  const speed = settings.value?.playback.speed ?? 1;
+  const ms = playing ? p.ms + (now - p.at) * speed : p.ms;
   return p.durMs > 0 ? Math.min(ms, p.durMs) : ms;
 }
 

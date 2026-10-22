@@ -10,7 +10,7 @@ import { Dynamic } from "solid-js/web";
 import ArtistLinks from "../components/ArtistLinks";
 import { Icon } from "../components/Icon";
 import LyricsPanel from "../components/LyricsPanel";
-import { ConnectWhere, useSmoothPosition } from "../components/PlayerBar";
+import { ConnectWhere, SpeedBadge, useSmoothPosition } from "../components/PlayerBar";
 import { contextName } from "../components/QueuePanel";
 import VideoPane from "../components/VideoPane";
 import { openPlaylistPicker, openTrackMenu } from "../hooks/trackActions";
@@ -190,6 +190,7 @@ export default function NowPlayingView() {
                 bufferedMs={0}
                 onSeek={act.seek}
               />
+              <SpeedBadge />
               <div data-ui="now-playing-controls">
                 <Dynamic
                   component={slot("ShuffleButton")}

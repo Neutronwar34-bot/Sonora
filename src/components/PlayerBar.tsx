@@ -77,6 +77,27 @@ function remaining(endsAt: number | null): string {
   return `${min} min`;
 }
 
+/** The speed when it isn't normal ("1.25×"), next to the progress bar; a
+ *  click goes back to normal. */
+export function SpeedBadge() {
+  const speed = () => settings.value?.playback.speed ?? 1;
+  return (
+    <Show when={Math.abs(speed() - 1) > 1e-6}>
+      <button
+        type="button"
+        data-ui="speed-badge"
+        title={t("player.speedReset")}
+        onClick={() => {
+          const playback = settings.value?.playback;
+          if (playback) void updateSettings({ playback: { ...playback, speed: 1 } });
+        }}
+      >
+        {`${speed().toLocaleString(document.documentElement.lang || "es")}×`}
+      </button>
+    </Show>
+  );
+}
+
 /** Speed and sleep timer, in one menu. */
 function openPlayerMenu(e: MouseEvent) {
   const speed = settings.value?.playback.speed ?? 1;
@@ -268,6 +289,7 @@ export default function PlayerBar() {
           bufferedMs={0}
           onSeek={act.seek}
         />
+        <SpeedBadge />
       </div>
 
       <div data-ui="player-right">

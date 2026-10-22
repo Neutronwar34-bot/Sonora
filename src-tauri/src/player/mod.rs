@@ -184,6 +184,9 @@ pub struct Player {
     alternatives: Mutex<std::collections::HashMap<String, String>>,
     /// Seeks so far: a Jam tells the listener's own seeks from its corrections.
     seeks: AtomicU64,
+    /// Songs started since Sonora opened (by id and by title and artist):
+    /// shuffle's recommendations and autoplay don't bring them back.
+    heard: Mutex<std::collections::HashSet<String>>,
 }
 
 type StateObserver = Box<dyn Fn(&PlayerStateView) + Send + Sync>;
@@ -236,6 +239,7 @@ impl Player {
             streaming: Mutex::new(None),
             alternatives: Mutex::default(),
             seeks: AtomicU64::new(0),
+            heard: Mutex::default(),
             observers: Mutex::default(),
             loudness_memo: Mutex::default(),
         });
@@ -596,8 +600,35 @@ impl Player {
     // ---------------------------------------------------------------- playback
 
     /// Loads `entry` (local file if downloaded, otherwise a resolved stream).
+    /// The keys a song is known by this session: its id, and its title and
+    /// main artist (another upload of the same song is the same song).
+    fn song_keys(t: &Track) -> [String; 2] {
+        let artist = t.artists.first().map_or("", |a| a.name.as_str());
+        [
+            format!("id:{}", t.video_id),
+            crate::dj::song_key(&t.title, artist),
+        ]
+    }
+
+    fn remember_heard(&self, t: &Track) {
+        if let Ok(mut h) = self.heard.lock() {
+            if h.len() > 5000 {
+                h.clear();
+            }
+            h.extend(Self::song_keys(t));
+        }
+    }
+
+    /// Whether this song (or another upload of it) already played this session.
+    pub fn heard_before(&self, t: &Track) -> bool {
+        self.heard
+            .lock()
+            .is_ok_and(|h| Self::song_keys(t).iter().any(|k| h.contains(k)))
+    }
+
     fn start(self: &Arc<Self>, entry: QueueEntry, start_ms: u64, autoplay: bool) {
         self.pin(&entry.track.video_id);
+        self.remember_heard(&entry.track);
         let token = {
             let mut i = lock(&self.inner);
             i.token += 1;
@@ -1089,6 +1120,23 @@ impl Player {
             Some(h) => h.filter(tracks),
             None => tracks,
         };
+        // Only what fits the listener (no far-off languages or genres).
+        let tracks = match db.as_ref().and_then(|db| {
+            let now = sonora_common::cache::unix_now();
+            db.read(move |c| sonora_library::fit::TasteFit::load(c, now))
+                .ok()
+        }) {
+            Some(fit) => fit.keep(tracks, 5),
+            None => tracks,
+        };
+        // Nothing that already played this session (another upload of it
+        // either), unless that leaves nothing to play.
+        let fresh: Vec<Track> = tracks
+            .iter()
+            .filter(|t| !self.heard_before(t))
+            .cloned()
+            .collect();
+        let tracks = if fresh.len() >= 5 { fresh } else { tracks };
         let mut i = lock(&self.inner);
         if i.token != token || i.queue.peek_auto_next().is_some() {
             return i.queue.peek_auto_next().is_some();
@@ -1426,6 +1474,13 @@ impl Player {
             }
             None => (tracks, start),
         };
+        // In shuffle, a list with the same song twice (mixes, merged
+        // playlists) plays it once.
+        let (tracks, start) = if lock(&self.inner).queue.shuffle {
+            dedupe_songs(tracks, start)
+        } else {
+            (tracks, start)
+        };
         let step = lock(&self.inner).queue.play(context, tracks, start);
         self.apply(step);
         // A new list in smart shuffle gets its own recommendations.
@@ -1620,8 +1675,30 @@ impl Player {
             {
                 recs = h.filter(recs);
             }
+            // Only what fits the listener (no far-off languages or genres).
+            if let Some(fit) = me.database().and_then(|db| {
+                let now = sonora_common::cache::unix_now();
+                db.read(move |c| sonora_library::fit::TasteFit::load(c, now))
+                    .ok()
+            }) {
+                recs.retain(|t| fit.fits(t));
+            }
+            // Not what already played this session, nor what the list has.
+            let listed: std::collections::HashSet<String> = {
+                let i = lock(&me.inner);
+                i.queue
+                    .upcoming_context()
+                    .chain(i.queue.current())
+                    .flat_map(|e| Self::song_keys(&e.track))
+                    .collect()
+            };
             let mut seen = std::collections::HashSet::new();
-            recs.retain(|t| seen.insert(t.video_id.clone()));
+            recs.retain(|t| {
+                let keys = Self::song_keys(t);
+                !me.heard_before(t)
+                    && !keys.iter().any(|k| listed.contains(k))
+                    && seen.insert(keys[1].clone())
+            });
             recs.truncate(12);
             {
                 let mut i = lock(&me.inner);
@@ -1765,6 +1842,31 @@ async fn prefetch_head(
         .store_head(id, ext, &bytes, s.content_length)
         .map_err(|e| e.to_string())
 }
+/// The list without repeated songs (same id, or same title and main
+/// artist), keeping the chosen one; returns the chosen one's new index.
+fn dedupe_songs(tracks: Vec<Track>, start: usize) -> (Vec<Track>, usize) {
+    let mut seen = std::collections::HashSet::new();
+    if let Some(t) = tracks.get(start) {
+        seen.extend(Player::song_keys(t));
+    }
+    let mut kept = Vec::with_capacity(tracks.len());
+    let mut new_start = 0;
+    for (i, t) in tracks.into_iter().enumerate() {
+        if i == start {
+            new_start = kept.len();
+            kept.push(t);
+            continue;
+        }
+        let keys = Player::song_keys(&t);
+        if keys.iter().any(|k| seen.contains(k)) {
+            continue;
+        }
+        seen.extend(keys);
+        kept.push(t);
+    }
+    (kept, new_start)
+}
+
 /// A stream URL googlevideo stopped serving (HTTP 403) during playback.
 fn is_refused(message: &str) -> bool {
     message.contains("403")
@@ -1803,6 +1905,35 @@ fn is_unavailable(message: &str) -> bool {
 #[cfg(test)]
 mod error_tests {
     use super::*;
+
+    #[test]
+    fn shuffle_plays_each_song_once() {
+        let t = |id: &str, title: &str| Track {
+            video_id: id.into(),
+            title: title.into(),
+            artists: vec![sonora_common::ArtistRef {
+                id: None,
+                name: "Morat".into(),
+            }],
+            album: None,
+            duration_ms: None,
+            thumbnail: None,
+            explicit: false,
+            kind: sonora_common::TrackKind::Song,
+            year: None,
+        };
+        let list = vec![
+            t("a", "Cómo te atreves"),
+            t("b", "Besos en guerra"),
+            t("a", "Cómo te atreves"),
+            t("c", "Cómo Te Atreves (Official Video)"),
+            t("d", "Yo contigo"),
+        ];
+        let (kept, start) = dedupe_songs(list, 1);
+        let ids: Vec<&str> = kept.iter().map(|x| x.video_id.as_str()).collect();
+        assert_eq!(ids, ["a", "b", "d"]);
+        assert_eq!(start, 1);
+    }
 
     /// Messages from the installed app's logs (2026-10-14).
     #[test]

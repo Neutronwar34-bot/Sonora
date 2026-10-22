@@ -10,6 +10,7 @@ import LyricsPanel from "./components/LyricsPanel";
 import MainNav from "./components/MainNav";
 import { ContextMenuHost, Toasts } from "./components/Overlays";
 import PlayerBar from "./components/PlayerBar";
+import PlaylistPickerHost from "./components/PlaylistPicker";
 import PlaylistTools from "./components/PlaylistTools";
 import QueuePanel from "./components/QueuePanel";
 import ReleaseLink from "./components/ReleaseLink";
@@ -79,6 +80,7 @@ function Layout(props: RouteSectionProps) {
       <ContextMenuHost />
       <ReleaseLink />
       <CreditsDialogHost />
+      <PlaylistPickerHost />
       <ShareDialogHost />
       <Shortcuts />
       <CommandPalette />

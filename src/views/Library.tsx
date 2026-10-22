@@ -11,6 +11,7 @@ import { createRangeList } from "../hooks/rangeList";
 import { defaultPlaylistName, playFromSlice, playPlaylist } from "../hooks/trackActions";
 import { type MessageKey, t } from "../i18n";
 import { ipc, type TrackFilter, type TrackSortKey } from "../ipc";
+import { filterByQuery } from "../lib/fuzzy";
 import { coverUrl } from "../lib/images";
 import { createPlaylist, library, onLibraryChanged } from "../stores/library";
 import { slot } from "../themes/registry";
@@ -27,8 +28,22 @@ const SORTS: { key: TrackSortKey; label: MessageKey; descending: boolean }[] = [
   { key: "plays", label: "library.sort.plays", descending: true },
 ];
 
+/** How the playlists are listed (Spotify's library sorts). */
+const PLAYLIST_SORTS = ["custom", "recent", "alpha"] as const;
+type PlaylistSort = (typeof PLAYLIST_SORTS)[number];
+
 function Playlists() {
   const navigate = useNavigate();
+  const [query, setQuery] = createSignal("");
+  const [sort, setSort] = createSignal<PlaylistSort>("custom");
+  const shown = () => {
+    const q = query().trim();
+    if (q) return filterByQuery(library.playlists, (p) => p.name, q);
+    const list = [...library.playlists];
+    if (sort() === "recent") list.sort((a, b) => b.updated_at - a.updated_at);
+    if (sort() === "alpha") list.sort((a, b) => a.name.localeCompare(b.name));
+    return list;
+  };
   const create = async () => {
     const info = await createPlaylist(defaultPlaylistName());
     navigate(`/playlist/${info.id}?edit=1`);
@@ -50,33 +65,69 @@ function Playlists() {
           {t("export.all")}
         </Dynamic>
       </div>
-      <div data-ui="shelf-items">
-        <Dynamic
-          component={slot("PlaylistCard")}
-          id="liked"
-          title={t("nav.liked")}
-          subtitle={t("library.likedCard")}
-          thumbUrl={null}
-          onOpen={() => navigate("/liked")}
-          onPlay={() => navigate("/liked")}
+      <div data-ui="toolbar">
+        <input
+          data-ui="input"
+          type="search"
+          placeholder={t("library.searchPlaylists")}
+          aria-label={t("library.searchPlaylists")}
+          value={query()}
+          onInput={(e) => setQuery(e.currentTarget.value)}
         />
-        <For each={library.playlists}>
-          {(p) => (
+        <label data-ui="select-field">
+          <span class="visually-hidden">{t("library.sortBy")}</span>
+          <select
+            data-ui="select"
+            value={sort()}
+            disabled={query().trim() !== ""}
+            onChange={(e) => setSort(e.currentTarget.value as PlaylistSort)}
+          >
+            <For each={PLAYLIST_SORTS}>
+              {(s) => <option value={s}>{t(`library.plSort.${s}` as MessageKey)}</option>}
+            </For>
+          </select>
+        </label>
+      </div>
+      <Show
+        when={shown().length > 0 || !query().trim()}
+        fallback={
+          <Dynamic
+            component={slot("EmptyState")}
+            title={t("playlist.noMatchTitle")}
+            message={t("library.noPlaylistMatch", { query: query().trim() })}
+          />
+        }
+      >
+        <div data-ui="shelf-items">
+          <Show when={!query().trim()}>
             <Dynamic
               component={slot("PlaylistCard")}
-              id={p.id}
-              title={p.name}
-              subtitle={[
-                t("page.songs", { count: p.track_count }),
-                ...p.origins.filter((o) => o !== "sonora").map(originLabel),
-              ].join(" · ")}
-              thumbUrl={coverUrl(p.cover_path) ?? p.thumb_url}
-              onOpen={() => navigate(`/playlist/${p.id}`)}
-              onPlay={() => void playPlaylist(p.id)}
+              id="liked"
+              title={t("nav.liked")}
+              subtitle={t("library.likedCard")}
+              thumbUrl={null}
+              onOpen={() => navigate("/liked")}
+              onPlay={() => navigate("/liked")}
             />
-          )}
-        </For>
-      </div>
+          </Show>
+          <For each={shown()}>
+            {(p) => (
+              <Dynamic
+                component={slot("PlaylistCard")}
+                id={p.id}
+                title={p.name}
+                subtitle={[
+                  t("page.songs", { count: p.track_count }),
+                  ...p.origins.filter((o) => o !== "sonora").map(originLabel),
+                ].join(" · ")}
+                thumbUrl={coverUrl(p.cover_path) ?? p.thumb_url}
+                onOpen={() => navigate(`/playlist/${p.id}`)}
+                onPlay={() => void playPlaylist(p.id)}
+              />
+            )}
+          </For>
+        </div>
+      </Show>
     </>
   );
 }

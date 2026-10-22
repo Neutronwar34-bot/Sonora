@@ -508,7 +508,7 @@ struct Familiar {
     keys: HashSet<String>,
 }
 
-fn song_key(title: &str, artist: &str) -> String {
+pub(crate) fn song_key(title: &str, artist: &str) -> String {
     use sonora_sync::matcher;
     let artist = artist.split(',').next().unwrap_or("").trim();
     let title = matcher::strip_artist_prefix(title, &[artist.to_owned()]);
@@ -965,6 +965,16 @@ pub async fn request(app: &AppHandle, text: &str, local: LocalNow) -> AppResult<
         .into_iter()
         .filter(|t| !left_out(t) && seen.insert(t.video_id.clone()))
         .collect();
+    // Unless the listener asked for a genre, an artist or a language, new
+    // songs stay near their taste (radios drift: a Hindi ballad after metal).
+    if req.genre.is_none()
+        && req.artist.is_none()
+        && req.artists.is_empty()
+        && req.english.is_none()
+    {
+        let fit = db.read(move |c| sonora_library::fit::TasteFit::load(c, now))?;
+        fresh = fit.keep(fresh, size / 2);
+    }
     // "Something new" brings songs, not uploads of them (covers, live
     // battles, fan videos), when there are enough.
     if req.discover && fresh.iter().filter(|t| t.kind == TrackKind::Song).count() >= size.min(15) {

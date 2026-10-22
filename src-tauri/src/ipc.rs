@@ -72,6 +72,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             library::lib_recent_plays,
             library::lib_recent_playlists,
             library::lib_recent_contexts,
+            library::lib_playlists_containing,
             library::lib_hidden,
             library::lib_hide_track,
             library::lib_hide_artist,

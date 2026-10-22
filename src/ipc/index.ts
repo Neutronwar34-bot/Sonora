@@ -164,6 +164,7 @@ export const ipc = {
   libRecentPlays: (offset: number, limit: number) => call(commands.libRecentPlays(offset, limit)),
   libRecentPlaylists: (limit: number) => call(commands.libRecentPlaylists(limit)),
   libRecentContexts: (limit: number) => call(commands.libRecentContexts(limit)),
+  libPlaylistsContaining: (trackIds: string[]) => call(commands.libPlaylistsContaining(trackIds)),
   djSpeak: (text: string, spanish: boolean) => call(commands.djSpeak(text, spanish)),
   djVoicePrepare: (texts: string[]) => call(commands.djVoicePrepare(texts)),
   djVoiceClip: (text: string) => call(commands.djVoiceClip(text)),

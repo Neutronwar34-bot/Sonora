@@ -323,9 +323,18 @@ html[data-mobile],
 html[data-mobile] body,
 html[data-mobile] [data-scroll],
 html[data-mobile] [data-ui="sheet"],
-html[data-mobile] [data-ui="context-menu"],
-html[data-mobile] [data-shell="mobile"] [data-ui="shelf-items"] {
+html[data-mobile] [data-ui="context-menu"] {
   overscroll-behavior: none;
+}
+
+/* Shelves scroll sideways: only their sideways scroll stops at the edge.
+   With "none" on both axes, a vertical swipe that started on a cover never
+   reached the page, so Home didn't move (overflow-x makes them vertical
+   scroll containers too). */
+html[data-mobile] [data-shell="mobile"] [data-ui="shelf-items"] {
+  overscroll-behavior-x: none;
+  overscroll-behavior-y: auto;
+  touch-action: pan-x pan-y;
 }
 
 /* Taps without the grey flash of the WebView. */

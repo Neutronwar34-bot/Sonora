@@ -186,6 +186,23 @@ pub struct RecentContext {
     pub played_at: i64,
 }
 
+/// Playlists that already have every one of `track_ids` (the add-to-playlist
+/// picker marks them, like Spotify).
+pub fn containing(conn: &Connection, track_ids: &[String]) -> Result<Vec<String>> {
+    if track_ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let marks = vec!["?"; track_ids.len()].join(",");
+    let sql = format!(
+        "SELECT playlist_id FROM playlist_items WHERE track_id IN ({marks})
+          GROUP BY playlist_id HAVING COUNT(DISTINCT track_id) = {}",
+        track_ids.len()
+    );
+    let mut stmt = conn.prepare(&sql)?;
+    let rows = stmt.query_map(rusqlite::params_from_iter(track_ids), |r| r.get(0))?;
+    Ok(rows.collect::<rusqlite::Result<Vec<String>>>()?)
+}
+
 /// What the listener played from most recently, newest first: only what
 /// they really played (the plays' context), never what a sync loaded.
 pub fn recent_contexts(conn: &Connection, limit: u32) -> Result<Vec<RecentContext>> {
@@ -1080,6 +1097,26 @@ mod tests {
         assert_eq!(a.len(), 36);
         assert_eq!(&a[14..15], "4");
         assert_ne!(a, new_id());
+    }
+
+    #[test]
+    fn the_picker_knows_which_playlists_already_have_the_songs() {
+        let (_d, db) = open();
+        db.write_blocking(|c| {
+            let both = create(c, "Both", None)?;
+            let one = create(c, "One", None)?;
+            add_items(c, &both, &[track("a"), track("b")], None)?;
+            add_items(c, &one, &[track("a")], None)?;
+            let mut got = containing(c, &["a".into()])?;
+            got.sort();
+            let mut want = vec![both.clone(), one];
+            want.sort();
+            assert_eq!(got, want);
+            assert_eq!(containing(c, &["a".into(), "b".into()])?, vec![both]);
+            assert!(containing(c, &[])?.is_empty());
+            Ok(())
+        })
+        .unwrap();
     }
 
     #[test]

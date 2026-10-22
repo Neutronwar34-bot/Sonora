@@ -1,13 +1,14 @@
 // Headless track actions shared by every view and theme (play, queue, menus).
 
 import { openCredits } from "../components/CreditsDialog";
+import { pickPlaylistFor } from "../components/PlaylistPicker";
 import { openShare } from "../components/ShareDialog";
 import { t } from "../i18n";
 import { ipc, type PlayContext, type Track, type WatchSeed } from "../ipc";
 import { downloadTracks, isDownloaded, removeDownloads } from "../stores/downloads";
 import { canEnrich, enrichTracks } from "../stores/enrich";
 import { hideArtist, hideTrack, isArtistHidden, isTrackHidden } from "../stores/hidden";
-import { addToPlaylist, createPlaylist, isLiked, library, setLikedMany } from "../stores/library";
+import { isLiked, library, setLikedMany } from "../stores/library";
 import { type MenuItem, openContextMenu, showToast } from "../stores/ui";
 
 /** Tracks per IPC call (the backend rejects more than 500). */
@@ -126,23 +127,10 @@ export interface MenuContext {
 }
 
 /** Second-level menu: pick a playlist (or create one) for `tracks`. */
-export function openPlaylistPicker(at: { clientX: number; clientY: number }, tracks: Track[]) {
-  const items: MenuItem[] = [
-    {
-      id: "new-playlist",
-      label: t("playlist.new"),
-      run: async () => {
-        const info = await createPlaylist(defaultPlaylistName(), tracks);
-        showToast(t("playlist.added", { count: tracks.length, name: info.name }), "success");
-      },
-    },
-    ...library.playlists.map((p) => ({
-      id: `pl-${p.id}`,
-      label: p.name,
-      run: () => void addToPlaylist(p, tracks),
-    })),
-  ];
-  openContextMenu(new MouseEvent("contextmenu", at), items);
+/** "Añadir a playlist": the searchable, scrollable picker (where the menu
+ *  was opened doesn't matter any more; kept for the callers). */
+export function openPlaylistPicker(_at: { clientX: number; clientY: number }, tracks: Track[]) {
+  pickPlaylistFor(tracks);
 }
 
 /** "Mi playlist n.º 3": the first number not taken yet. */

@@ -115,8 +115,8 @@ pub fn artist_affinity(conn: &Connection, now: i64) -> Result<Vec<ArtistTaste>> 
                     Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
                 })
                 .optional()?;
-            let (id, shown) = found
-                .unwrap_or_else(|| (format!("name:{}", name.to_lowercase()), name.clone()));
+            let (id, shown) =
+                found.unwrap_or_else(|| (format!("name:{}", name.to_lowercase()), name.clone()));
             *score.entry(id.clone()).or_default() += weight;
             names.entry(id).or_insert(shown);
         }

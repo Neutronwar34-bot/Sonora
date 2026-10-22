@@ -212,14 +212,22 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let db = Database::open(&dir.path().join("sonora.db")).unwrap();
         db.write_blocking(|c| {
-            upsert_tracks(c, &[track("a", "Despacito", "Luis Fonsi"), track("b", "Otra", "X")])?;
+            upsert_tracks(
+                c,
+                &[
+                    track("a", "Despacito", "Luis Fonsi"),
+                    track("b", "Otra", "X"),
+                ],
+            )?;
             crate::lyrics::put(
                 c,
                 "a",
                 "lrclib",
                 None,
-                Some("Pasito a pasito, suave suavecito
-Nos vamos pegando"),
+                Some(
+                    "Pasito a pasito, suave suavecito
+Nos vamos pegando",
+                ),
                 None,
             )
         })

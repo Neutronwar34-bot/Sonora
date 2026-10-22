@@ -135,7 +135,11 @@ mod tests {
             set_track(c, &all[0], true)?;
             set_artist(c, "BAD BUNNY", true)?;
             let h = get(c)?;
-            let kept: Vec<String> = h.filter(all.clone()).into_iter().map(|t| t.video_id).collect();
+            let kept: Vec<String> = h
+                .filter(all.clone())
+                .into_iter()
+                .map(|t| t.video_id)
+                .collect();
             assert_eq!(kept, ["c"]);
             let h = set_explicit(c, true)?;
             assert!(h.filter(all.clone()).is_empty());
