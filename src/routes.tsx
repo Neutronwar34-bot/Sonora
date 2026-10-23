@@ -29,6 +29,17 @@ export const routes: RouteDefinition[] = [
   { path: "*404", component: lazy(() => import("./views/NotFound")) },
 ];
 
+/** Loads the code of the main screens ahead (the start screen waits for
+ *  it), so the first visit to Library or Search opens at once. */
+export function preloadMainViews(): Promise<unknown> {
+  const main = ["/", "/search", "/library", "/liked", "/playlist/:id", "/now-playing"];
+  return Promise.all(
+    routes
+      .filter((r) => main.includes(String(r.path)))
+      .map((r) => (r.component as { preload?: () => Promise<unknown> } | undefined)?.preload?.()),
+  );
+}
+
 /** Main navigation entries, in display order. */
 export const NAV_ITEMS = [
   { href: "/", key: "nav.home", icon: "home" },

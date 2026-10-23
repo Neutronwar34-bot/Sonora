@@ -165,6 +165,142 @@ fn with_smart_summary(conn: &Connection, mut info: PlaylistInfo) -> PlaylistInfo
 
 /// Playlists Spotify makes for the listener (Daily Mix, Discover Weekly,
 /// Release Radar...: ids starting with `37i9`), as brought by the mirror.
+/// Playlists with the same name, made more than once (crossed syncs made
+/// several copies of hundreds of them on 2026-10-13): the one kept (most
+/// songs, linked first, oldest) and its copies. Copies linked to another
+/// Spotify or YouTube Music playlist than the kept one are real, different
+/// playlists and never count as copies.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, specta::Type)]
+pub struct DuplicateGroup {
+    pub name: String,
+    pub keep_id: String,
+    pub keep_count: u32,
+    /// (id, songs) of each copy.
+    pub copies: Vec<(String, u32)>,
+}
+
+struct Candidate {
+    id: String,
+    name: String,
+    spotify: Option<String>,
+    ytm: Option<String>,
+    created: i64,
+    count: u32,
+}
+
+pub fn duplicate_groups(conn: &Connection) -> Result<Vec<DuplicateGroup>> {
+    let mut stmt = conn.prepare(
+        "SELECT p.id, p.name, p.remote_spotify_id, p.remote_ytm_id, p.created_at,
+                (SELECT COUNT(*) FROM playlist_items i WHERE i.playlist_id = p.id)
+           FROM playlists p
+          WHERE p.system_kind IS NULL AND p.smart_rules IS NULL AND p.cloud_owner IS NULL",
+    )?;
+    let rows = stmt.query_map([], |r| {
+        Ok(Candidate {
+            id: r.get(0)?,
+            name: r.get(1)?,
+            spotify: r.get(2)?,
+            ytm: r.get(3)?,
+            created: r.get(4)?,
+            count: r.get(5)?,
+        })
+    })?;
+    let mut by_name: std::collections::BTreeMap<String, Vec<Candidate>> = Default::default();
+    for c in rows {
+        let c = c?;
+        by_name
+            .entry(c.name.trim().to_lowercase())
+            .or_default()
+            .push(c);
+    }
+    let mut out = Vec::new();
+    for (_, mut group) in by_name {
+        if group.len() < 2 {
+            continue;
+        }
+        let linked = |c: &Candidate| u8::from(c.spotify.is_some() || c.ytm.is_some());
+        group.sort_by(|a, b| {
+            b.count
+                .cmp(&a.count)
+                .then(linked(b).cmp(&linked(a)))
+                .then(a.created.cmp(&b.created))
+        });
+        let keep = group.remove(0);
+        let differs = |mine: &Option<String>, theirs: &Option<String>| matches!((mine, theirs), (Some(a), Some(b)) if a != b);
+        let copies: Vec<(String, u32)> = group
+            .into_iter()
+            .filter(|c| !differs(&keep.spotify, &c.spotify) && !differs(&keep.ytm, &c.ytm))
+            .map(|c| (c.id, c.count))
+            .collect();
+        if !copies.is_empty() {
+            out.push(DuplicateGroup {
+                name: keep.name,
+                keep_id: keep.id,
+                keep_count: keep.count,
+                copies,
+            });
+        }
+    }
+    Ok(out)
+}
+
+/// Joins the copies into `keep`: their songs it lacks go to its end, a
+/// Spotify or YouTube Music link it lacks moves to it, and the copies are
+/// removed from the library. Returns the cloud ids of the removed copies.
+pub fn merge_duplicates(
+    conn: &mut Connection,
+    keep: &str,
+    copies: &[String],
+) -> Result<Vec<String>> {
+    let mut cloud_ids = Vec::new();
+    for copy in copies {
+        if copy == keep {
+            continue;
+        }
+        let have: std::collections::HashSet<String> = all_tracks(conn, keep)?
+            .into_iter()
+            .map(|t| t.video_id)
+            .collect();
+        let missing: Vec<Track> = all_tracks(conn, copy)?
+            .into_iter()
+            .filter(|t| !have.contains(&t.video_id))
+            .collect();
+        if !missing.is_empty() {
+            add_items(conn, keep, &missing, None)?;
+        }
+        let (spotify, ytm, cloud): (Option<String>, Option<String>, Option<String>) = conn
+            .query_row(
+                "SELECT remote_spotify_id, remote_ytm_id, cloud_id FROM playlists WHERE id = ?1",
+                [copy],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()?
+            .unwrap_or_default();
+        delete(conn, copy)?;
+        conn.execute(
+            "UPDATE playlists SET remote_spotify_id = COALESCE(remote_spotify_id, ?2),
+                                  remote_ytm_id = COALESCE(remote_ytm_id, ?3)
+              WHERE id = ?1",
+            (keep, spotify, ytm),
+        )?;
+        cloud_ids.extend(cloud);
+    }
+    Ok(cloud_ids)
+}
+
+/// Local playlists linked to Spotify, by Spotify id (one per id: the one
+/// with the most songs when copies exist).
+pub fn by_spotify_id(conn: &Connection) -> Result<std::collections::HashMap<String, String>> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT p.remote_spotify_id, p.id FROM playlists p
+          WHERE p.remote_spotify_id IS NOT NULL AND p.system_kind IS NULL
+          ORDER BY (SELECT COUNT(*) FROM playlist_items i WHERE i.playlist_id = p.id) ASC",
+    )?;
+    let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+    // Later rows (more songs) replace earlier ones.
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
 pub fn spotify_made(conn: &Connection) -> Result<Vec<PlaylistInfo>> {
     let sql = format!(
         "{INFO_SQL} WHERE p.system_kind IS NULL AND p.remote_spotify_id LIKE '37i9%' ORDER BY p.name"
@@ -1097,6 +1233,48 @@ mod tests {
         assert_eq!(a.len(), 36);
         assert_eq!(&a[14..15], "4");
         assert_ne!(a, new_id());
+    }
+
+    #[test]
+    fn duplicates_are_found_and_joined_without_losing_songs() {
+        let (_d, db) = open();
+        db.write_blocking(|c| {
+            let full = create(c, "Phonk", None)?;
+            add_items(c, &full, &[track("a"), track("b")], None)?;
+            let partial = create(c, "phonk ", None)?;
+            add_items(c, &partial, &[track("b"), track("c")], None)?;
+            let empty = create(c, "PHONK", None)?;
+            let other = create(c, "Rock", None)?;
+            // Linked to two different Spotify playlists: not copies.
+            let s1 = create(c, "Mix", None)?;
+            let s2 = create(c, "Mix", None)?;
+            c.execute(
+                "UPDATE playlists SET remote_spotify_id = 's1' WHERE id = ?1",
+                [&s1],
+            )?;
+            c.execute(
+                "UPDATE playlists SET remote_spotify_id = 's2' WHERE id = ?1",
+                [&s2],
+            )?;
+            c.execute(
+                "UPDATE playlists SET cloud_id = 'cloud-p' WHERE id = ?1",
+                [&partial],
+            )?;
+            let groups = duplicate_groups(c)?;
+            assert_eq!(groups.len(), 1);
+            let g = &groups[0];
+            assert_eq!(g.keep_id, full);
+            assert_eq!(g.copies.len(), 2);
+            let copies: Vec<String> = g.copies.iter().map(|(id, _)| id.clone()).collect();
+            let cloud = merge_duplicates(c, &full, &copies)?;
+            assert_eq!(cloud, vec!["cloud-p".to_owned()]);
+            assert_eq!(order(c, &full), ["a", "b", "c"]);
+            assert!(get(c, &partial)?.is_none() && get(c, &empty)?.is_none());
+            assert!(get(c, &other)?.is_some());
+            assert!(duplicate_groups(c)?.is_empty());
+            Ok(())
+        })
+        .unwrap();
     }
 
     #[test]

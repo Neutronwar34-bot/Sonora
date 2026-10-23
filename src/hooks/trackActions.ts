@@ -4,11 +4,12 @@ import { openCredits } from "../components/CreditsDialog";
 import { pickPlaylistFor } from "../components/PlaylistPicker";
 import { openShare } from "../components/ShareDialog";
 import { t } from "../i18n";
-import { ipc, type PlayContext, type Track, type WatchSeed } from "../ipc";
+import { type Candidate, ipc, type PlayContext, type Track, type WatchSeed } from "../ipc";
 import { downloadTracks, isDownloaded, removeDownloads } from "../stores/downloads";
 import { canEnrich, enrichTracks } from "../stores/enrich";
 import { hideArtist, hideTrack, isArtistHidden, isTrackHidden } from "../stores/hidden";
 import { isLiked, library, setLikedMany } from "../stores/library";
+import { player } from "../stores/player";
 import { type MenuItem, openContextMenu, showToast } from "../stores/ui";
 
 /** Tracks per IPC call (the backend rejects more than 500). */
@@ -131,6 +132,50 @@ export interface MenuContext {
  *  was opened doesn't matter any more; kept for the callers). */
 export function openPlaylistPicker(_at: { clientX: number; clientY: number }, tracks: Track[]) {
   pickPlaylistFor(tracks);
+}
+
+/** How long a preview plays (from a third into the song, past the intro). */
+const PREVIEW_MS = 20_000;
+let previewTimer: ReturnType<typeof setTimeout> | undefined;
+
+/** Plays a fragment of a song to decide on it (reviews of songs without a
+ *  match): from about a third in, for 20 seconds, then pauses. */
+export async function previewTrack(track: Track) {
+  clearTimeout(previewTimer);
+  await playTracks({ kind: "tracks" }, [track], 0);
+  const at = Math.min(60_000, Math.round((track.duration_ms ?? 120_000) / 3));
+  const started = Date.now();
+  const wait = setInterval(() => {
+    const st = player.value;
+    const here = st?.current?.track.video_id === track.video_id;
+    if (here && st?.status === "playing") {
+      clearInterval(wait);
+      void ipc.playerSeek(at);
+      previewTimer = setTimeout(() => {
+        if (player.value?.current?.track.video_id === track.video_id) void ipc.playerPause();
+      }, PREVIEW_MS);
+    } else if (Date.now() - started > 15_000) {
+      clearInterval(wait);
+    }
+  }, 250);
+}
+
+/** A playable song for a review candidate: its full track, or one built from
+ *  a YouTube video id (Spotify candidates can't be played here). */
+export function candidateTrack(c: Candidate): Track | null {
+  if (c.track) return c.track;
+  if (!/^[\w-]{11}$/.test(c.id)) return null;
+  return {
+    video_id: c.id,
+    title: c.title,
+    artists: c.artists.map((name) => ({ id: null, name })),
+    album: c.album ? { id: null, title: c.album } : null,
+    duration_ms: c.duration_ms,
+    thumbnail: c.thumbnail ? { url: c.thumbnail, width: 0, height: 0 } : null,
+    explicit: false,
+    kind: c.video ? "video" : "song",
+    year: null,
+  };
 }
 
 /** "Mi playlist n.º 3": the first number not taken yet. */

@@ -262,6 +262,64 @@ pub async fn lib_recent_contexts(
     read(&state, move |c| playlists::recent_contexts(c, limit)).await
 }
 
+/// Playlists made more than once (same name): the one kept and its copies.
+#[tauri::command]
+#[specta::specta]
+pub async fn lib_duplicate_playlists(
+    state: State<'_, AppState>,
+) -> AppResult<Vec<playlists::DuplicateGroup>> {
+    read(&state, playlists::duplicate_groups).await
+}
+
+/// One group to join: the playlist kept and the copies joined into it.
+#[derive(Debug, Clone, serde::Deserialize, specta::Type)]
+pub struct MergeRequest {
+    pub keep_id: String,
+    pub copy_ids: Vec<String>,
+}
+
+/// Joins duplicate playlists (asked by the listener, who reviews the groups
+/// first): the copies' songs go to the kept one and the copies leave the
+/// library and the account's cloud, so the cloud sync doesn't bring them
+/// back. Spotify and YouTube Music are never touched. Returns how many
+/// copies were removed.
+#[tauri::command]
+#[specta::specta]
+pub async fn lib_merge_duplicates(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    groups: Vec<MergeRequest>,
+) -> AppResult<u32> {
+    let removed: u32 = groups.iter().map(|g| g.copy_ids.len() as u32).sum();
+    let cloud_ids = write(&state, move |c| {
+        let mut all = Vec::new();
+        for g in &groups {
+            all.extend(playlists::merge_duplicates(c, &g.keep_id, &g.copy_ids)?);
+        }
+        Ok(all)
+    })
+    .await?;
+    if let Ok(cloud) = crate::cloud_account::cloud(&app)
+        && cloud.user_id().is_some()
+    {
+        for id in &cloud_ids {
+            let filter = format!("id={}", sonora_cloud::eq(id));
+            if let Err(e) = cloud
+                .update(
+                    "playlists",
+                    &filter,
+                    &serde_json::json!({ "deleted": true }),
+                )
+                .await
+            {
+                tracing::warn!("joined copy left in the cloud: {e}");
+            }
+        }
+    }
+    changed(&app, LibraryScope::Playlists, None);
+    Ok(removed)
+}
+
 /// Playlists that already have all of these songs (marked in the picker).
 #[tauri::command]
 #[specta::specta]

@@ -27,10 +27,15 @@ Estado: ⏳ pendiente · 🔧 en curso · ✅ hecho · ❓ hay que decidir algo.
    con la misma canción repetida la pone una vez. Filtro «encaja contigo»
    en reproducción automática, aleatorio inteligente y DJ: fuera idiomas y
    escrituras que casi no escuchas y artistas de géneros que no escuchas.*
-4. ⏳ **Pantalla principal:** poder cambiar entre Sonora, YouTube Music,
+4. ✅ **Pantalla principal:** poder cambiar entre Sonora, YouTube Music,
    Spotify o varias a la vez. Cada opción solo aparece si esa cuenta está
-   conectada.
-5. ⏳ **Discord:** volver a explicar cómo se añade Sonora como app en Discord.
+   conectada. *(0.3.1) Selector arriba del inicio (Todo · Sonora · YouTube
+   Music · Spotify); solo salen las plataformas conectadas y la elección se
+   recuerda.*
+5. ✅ **Discord:** volver a explicar cómo se añade Sonora como app en Discord.
+   *Explicado: discord.com/developers/applications → nueva aplicación
+   «Sonora» → copiar el «Application ID» → Sonora: Ajustes → Cuentas →
+   Discord, pegarlo, activar y guardar (Discord abierto en el PC).*
 6. ✅ **Biblioteca:** botón de búsqueda para encontrar playlists por nombre.
    *(0.3.1) Buscador y orden (personalizado, modificadas recientemente,
    alfabético) en la pestaña Playlists.*
@@ -38,38 +43,71 @@ Estado: ⏳ pendiente · 🔧 en curso · ✅ hecho · ❓ hay que decidir algo.
    recomendaciones. *(0.3.1) «Tus mixes» empieza con Descubrimiento semanal
    (y el de tu género), Radar de novedades y el DJ; las recomendaciones
    («Porque escuchas…») van justo después, antes de lo escuchado.*
-8. ⏳ **Amigos:** mejorar la estructura y la estética.
-9. ⏳ **Secciones de Spotify:** ver si se pueden traer las secciones de
-   descubrimiento de Spotify tal como Spotify las divide.
-10. ⏳ **Canciones que no cruzaron:** poder escuchar un fragmento de cada una
-    para decidir.
+8. ✅ **Amigos:** mejorar la estructura y la estética. *(0.3.1) Solicitudes
+   arriba; tarjeta grande del Jam; amigos en tarjetas con inicial de color y
+   la portada de lo que escuchan (tocarla la pone aquí; barras animadas si
+   suena ahora), «Unirme a su Jam», Blend y más opciones en «…»; tarjeta con
+   tu código y copiar; playlists compartidas en tarjetas.*
+9. ✅ **Secciones de Spotify:** ver si se pueden traer las secciones de
+   descubrimiento de Spotify tal como Spotify las divide. *(0.3.1) Sí: en el
+   inicio, opción «Spotify», con las secciones del inicio de Spotify («Hecho
+   para ti», «Tus mixes más escuchados»…). Una playlist que ya está en Sonora
+   se abre; otra se importa; álbumes y artistas abren la búsqueda. Necesita
+   Spotify conectado en ese equipo (PC).*
+10. ✅ **Canciones que no cruzaron:** poder escuchar un fragmento de cada una
+    para decidir. *(0.3.1) Botón ▶ junto a cada opción: suena 20 s desde un
+    tercio de la canción y se pausa (también en la revisión de las
+    sincronizaciones).*
 11. 🔧 **Android, pantalla principal:** no se puede deslizar libremente; si el
     dedo empieza sobre la portada de una playlist, no se mueve. *(0.3.1)
     Causa: las filas deslizables bloqueaban también el gesto vertical. Falta
     probarlo en el celular.*
-12. ⏳ **Letra:** poder ajustar la sincronización entre la letra y la música.
+12. ✅ **Letra:** poder ajustar la sincronización entre la letra y la música.
+    *(0.3.1) Muchas letras llegaban sin tiempos: LRCLIB exigía coincidencia
+    exacta y, si solo tenía el texto, no se buscaba una versión con tiempos.
+    Ahora busca la sincronizada antes de conformarse, y las letras sin tiempos
+    se vuelven a buscar cada semana. El ajuste «Sincronizar letra − / +»
+    (0,25 s) ahora se ve con su nombre.*
+
+## Pedidos del 22-10 (tarde)
+
+- ✅ **Quitar la intro de Mamut** en PC y celular. *(0.3.1)*
+- ✅ **Pantalla de carga con porcentaje** y que espere a que todo cargue (al
+  abrir Biblioteca salía negro). *(0.3.1) Muestra el % real (ajustes,
+  biblioteca, pantallas principales, fuentes y portadas); ya no se rinde a
+  los 8 s (tope 25 s); Biblioteca dice «Cargando…» si se abre antes.*
+- 🔧 **Actualizador automático desde GitHub.** *(0.3.1) Hecho en la app: busca
+  sola la versión nueva y la instala (PC con firma; celular abre el
+  instalador de Android). Falta: subir el proyecto a GitHub y publicar la
+  primera release (el PC necesita sesión de GitHub CLI).*
 
 ## Hallazgos nuevos
 
-- ⏳ **Actualizador automático desde GitHub:** la app busca la versión nueva
-  en las releases de GitHub, la descarga sola y solo pide permiso para
-  instalar (PC y Android).
-- ⏳ **Proyecto en GitHub:** pasar el proyecto a `D:\Repositorios\sonora`
-  (repositorio `Neutronwar34-bot/Sonora`, público) para poder subirlo.
-- ❓ **YouTube Music en la TV desde Sonora:** posible con «Vincular con código
-  de TV» de la app de YouTube del televisor (Sonora haría de control
-  remoto). Por decidir si se hace.
+- 🔧 **Proyecto en GitHub:** pasado a `D:\Repositorios\sonora` (repositorio
+  `Neutronwar34-bot/Sonora`, público), con el historial de GitHub unido.
+  Falta el `git push` (lo confirma el usuario). La carpeta vieja
+  `D:\Repositorios\Reproductor musica\sonora` se puede borrar al cerrar VS
+  Code; la copia anterior de GitHub quedó en `sonora-github-anterior`.
+- ✅ **YouTube Music en la TV desde Sonora** *(0.3.1)*: «Dispositivos» →
+  «Vincular una TV…» con el código de «Vincular con código de TV» de la app de
+  YouTube del televisor; luego elegir la TV manda lo que suena (y lo que
+  sigue, hasta 50 canciones) y aparece una barra con anterior, pausa,
+  siguiente y «Dejar de usar la TV». En el celular, el botón de dispositivos
+  está en «Ahora suena». *Sin TV para probarlo aquí: hay que probarlo en
+  casa.*
 
-- ❓ **Playlists duplicadas:** 542 de las 552 playlists son copias (167
-  nombres repetidos, unas 3 veces cada uno; 131 vacías). Todas se crearon el
-  13-10 en unos 20 minutos (las sincronizaciones se cruzaron) y no han vuelto
-  a crearse. Propuesta: herramienta «Unir duplicadas» que junte las
-  canciones en una sola y quite las copias vacías, solo en Sonora y con
-  confirmación (nunca toca Spotify ni YouTube Music). Necesita el visto bueno
-  del usuario porque quita playlists de la biblioteca.
-- ⏳ **Estadísticas globales para recomendar mejor:** sumar Last.fm (gratis,
-  artistas y canciones similares según lo que escucha todo el mundo) para
-  ordenar las radios.
+- ✅ **Playlists duplicadas** *(0.3.1)*: 542 de las 552 playlists eran copias
+  (crearse el 13-10 al cruzarse las sincronizaciones). En Biblioteca sale un
+  aviso «Tienes N playlists repetidas» → «Revisar y unir»: de cada grupo se
+  queda la de más canciones, recibe las canciones que le falten de las
+  copias y las copias se quitan de Sonora (y de tu nube, para que no
+  vuelvan). Copias ligadas a otra playlist distinta de Spotify o YouTube
+  Music no se tocan. Nunca toca Spotify ni YouTube Music. Lo decide el
+  usuario grupo a grupo.
+- ✅ **Estadísticas globales para recomendar mejor** *(0.3.1)*: con la clave
+  de Last.fm, cada semana se traen los artistas similares a tus 15 más
+  escuchados (según lo que escucha todo el mundo); el filtro «encaja
+  contigo» los deja pasar aunque no se conozca su género.
 
 ## Pendientes de la auditoría (de antes)
 
@@ -93,6 +131,6 @@ Estado: ⏳ pendiente · 🔧 en curso · ✅ hecho · ❓ hay que decidir algo.
 - ✅ 0.3.0: DJ sin «nuevos» que ya tenías; aprende de tus más escuchados de
   Spotify; voz natural en PC; frases variadas.
 - ✅ 0.3.0: buscar y ordenar dentro de una playlist.
-- ✅ 0.3.0: intro vertical de Mamut fija en el APK.
+- ✅ 0.3.0: intro vertical de Mamut fija en el APK. (22-10: el usuario pidió quitar la intro de Mamut en PC y celular; quitada en 0.3.1.)
 - ✅ 0.3.1 (sin compilar aún): duración guardada en el Historial; aviso de la
   descarga de la voz natural.

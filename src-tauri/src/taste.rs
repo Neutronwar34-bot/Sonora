@@ -71,6 +71,11 @@ pub fn start(app: &AppHandle) {
                 Ok(_) => {}
                 Err(e) => tracing::debug!("Spotify's most played: {e}"),
             }
+            match fetch_similar(&app).await {
+                Ok(n) if n > 0 => tracing::info!(artists = n, "similar artists fetched (Last.fm)"),
+                Ok(_) => {}
+                Err(e) => tracing::debug!("similar artists: {e}"),
+            }
             match pull_external(&app).await {
                 Ok(true) => tracing::info!("Spotify taste taken from the account"),
                 Ok(false) => {}
@@ -218,6 +223,96 @@ async fn pull_external(app: &AppHandle) -> Result<bool, String> {
         *c = None;
     }
     Ok(true)
+}
+
+/// Last.fm's similar artists (what everyone listens to) are refetched after
+/// this long, for this many of the listener's top artists.
+const SIMILAR_MAX_AGE_S: i64 = 7 * 24 * 3600;
+const SIMILAR_SEEDS: usize = 15;
+const SIMILAR_PER_ARTIST: usize = 30;
+
+/// Artists similar to the listener's top ones, from Last.fm (free, with the
+/// API key set for scrobbling): recommendations keep to that neighbourhood.
+async fn fetch_similar(app: &AppHandle) -> Result<usize, String> {
+    #[derive(serde::Deserialize)]
+    struct Answer {
+        similarartists: Option<List>,
+    }
+    #[derive(serde::Deserialize)]
+    struct List {
+        #[serde(default)]
+        artist: Vec<Named>,
+    }
+    #[derive(serde::Deserialize)]
+    struct Named {
+        name: String,
+    }
+    let state = app.state::<AppState>();
+    let key = state
+        .settings
+        .lock()
+        .map(|s| s.accounts.lastfm_api_key.trim().to_owned())
+        .unwrap_or_default();
+    if key.is_empty() || state.settings.lock().is_ok_and(|s| s.storage.offline_mode) {
+        return Ok(0);
+    }
+    let db = state.db().await.map_err(|e| e.message)?;
+    let now = unix_now();
+    let old = db
+        .read(sonora_library::fit::similar)
+        .map_err(|e| e.to_string())?;
+    if now - old.fetched_at < SIMILAR_MAX_AGE_S {
+        return Ok(0);
+    }
+    let top: Vec<String> = db
+        .read(move |c| taste::artist_affinity(c, now))
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .take(SIMILAR_SEEDS)
+        .map(|a| a.name)
+        .collect();
+    let http = sonora_common::http::client();
+    let mut found: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+    for name in &top {
+        let url = reqwest::Url::parse_with_params(
+            "https://ws.audioscrobbler.com/2.0/",
+            &[
+                ("method", "artist.getsimilar"),
+                ("artist", name.as_str()),
+                ("api_key", key.as_str()),
+                ("format", "json"),
+                ("limit", &SIMILAR_PER_ARTIST.to_string()),
+            ],
+        )
+        .map_err(|e| e.to_string())?;
+        let Ok(res) = http.get(url).send().await else {
+            continue;
+        };
+        if let Ok(answer) = res.json::<Answer>().await {
+            found.extend(
+                answer
+                    .similarartists
+                    .map(|l| l.artist)
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|a| a.name.to_lowercase()),
+            );
+        }
+        // Gentle with the free API.
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+    let count = found.len();
+    if count == 0 {
+        return Ok(0);
+    }
+    let similar = sonora_library::fit::Similar {
+        fetched_at: now,
+        artists: found.into_iter().collect(),
+    };
+    db.write(move |c| sonora_library::fit::save_similar(c, &similar))
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(count)
 }
 
 async fn fetch_tags(app: &AppHandle) -> Result<usize, String> {

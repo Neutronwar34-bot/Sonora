@@ -114,6 +114,16 @@ export const commands = {
 	libRecentContexts: (limit: number) => typedError<RecentContext[], AppError>(__TAURI_INVOKE("lib_recent_contexts", { limit })),
 	/**  Playlists that already have all of these songs (marked in the picker). */
 	libPlaylistsContaining: (trackIds: string[]) => typedError<string[], AppError>(__TAURI_INVOKE("lib_playlists_containing", { trackIds })),
+	/**  Playlists made more than once (same name): the one kept and its copies. */
+	libDuplicatePlaylists: () => typedError<DuplicateGroup[], AppError>(__TAURI_INVOKE("lib_duplicate_playlists")),
+	/**
+	 *  Joins duplicate playlists (asked by the listener, who reviews the groups
+	 *  first): the copies' songs go to the kept one and the copies leave the
+	 *  library and the account's cloud, so the cloud sync doesn't bring them
+	 *  back. Spotify and YouTube Music are never touched. Returns how many
+	 *  copies were removed.
+	 */
+	libMergeDuplicates: (groups: MergeRequest[]) => typedError<number, AppError>(__TAURI_INVOKE("lib_merge_duplicates", { groups })),
 	/**  What the listener hid (songs, artists) and the explicit filter. */
 	libHidden: () => typedError<Hidden, AppError>(__TAURI_INVOKE("lib_hidden")),
 	/**  Hides a song ("Ocultar canción") or shows it again. */
@@ -195,13 +205,29 @@ export const commands = {
 	connectSetName: (name: string) => typedError<null, AppError>(__TAURI_INVOKE("connect_set_name", { name })),
 	/**  The note of the last crash, removed once read. */
 	lastCrash: () => __TAURI_INVOKE<string | null>("last_crash"),
-	/**  Looks for a newer version at `url` (a `latest.json`). */
+	/**  Looks for a newer version (empty `url`: the GitHub releases). */
 	updateCheck: (url: string) => typedError<{
 	version: string,
 	notes: string | null,
 } | null, AppError>(__TAURI_INVOKE("update_check", { url })),
-	/**  Downloads, verifies and installs the update at `url`, then restarts. */
-	updateInstall: (url: string) => typedError<null, AppError>(__TAURI_INVOKE("update_install", { url })),
+	/**  The address Sonora checks by default. */
+	updateDefaultUrl: () => __TAURI_INVOKE<string>("update_default_url"),
+	/**
+	 *  Downloads, checks and installs the update. PC: restarts into the new
+	 *  version. Android: opens the installer; `false` means Android first asked
+	 *  to allow installing apps from Sonora (try again after allowing it).
+	 */
+	updateInstall: (url: string) => typedError<boolean, AppError>(__TAURI_INVOKE("update_install", { url })),
+	/**  Paired TVs. */
+	tvScreens: () => typedError<TvScreen[], AppError>(__TAURI_INVOKE("tv_screens")),
+	/**  Pairs with the code shown by the TV's YouTube app ("Link with TV code"). */
+	tvPair: (code: string) => typedError<TvScreen, AppError>(__TAURI_INVOKE("tv_pair", { code })),
+	/**  Forgets a paired TV. */
+	tvForget: (id: string) => typedError<null, AppError>(__TAURI_INVOKE("tv_forget", { id })),
+	/**  Plays these songs on the TV, from `index` at `at_ms`. */
+	tvPlay: (id: string, videoIds: string[], index: number, atMs: number) => typedError<null, AppError>(__TAURI_INVOKE("tv_play", { id, videoIds, index, atMs })),
+	/**  `play`, `pause`, `next`, `previous` or `stop` on the TV. */
+	tvControl: (id: string, action: string) => typedError<null, AppError>(__TAURI_INVOKE("tv_control", { id, action })),
 	/**  Saves or un-saves an album in the library. */
 	libAlbumSetSaved: (album: AlbumSummary, playlistId: string | null, saved: boolean) => typedError<null, AppError>(__TAURI_INVOKE("lib_album_set_saved", { album, playlistId, saved })),
 	libAlbumIsSaved: (id: string) => typedError<boolean, AppError>(__TAURI_INVOKE("lib_album_is_saved", { id })),
@@ -430,6 +456,12 @@ export const commands = {
 	 *  that voice isn't available (the system voice speaks).
 	 */
 	djVoiceClip: (text: string) => typedError<string | null, AppError>(__TAURI_INVOKE("dj_voice_clip", { text })),
+	/**
+	 *  The sections of the listener's Spotify home ("Hecho para ti", "Tus mixes
+	 *  más escuchados"...), as Spotify divides them (PC with the web player
+	 *  session connected).
+	 */
+	spotifyHome: (timeZone: string, refresh: boolean) => typedError<SpotifyHomeSection[], AppError>(__TAURI_INVOKE("spotify_home", { timeZone, refresh })),
 	/**  Lyrics of `track` (cached, or fetched now). `None`: nobody has them. */
 	lyricsGet: (track: Track) => typedError<{
 	/**  `lrclib`, `ytm` or `file`. */
@@ -830,6 +862,23 @@ export type DownloadsProgress = {
 	items: DownloadProgress[],
 };
 
+/**
+ *  Playlists Spotify makes for the listener (Daily Mix, Discover Weekly,
+ *  Release Radar...: ids starting with `37i9`), as brought by the mirror.
+ *  Playlists with the same name, made more than once (crossed syncs made
+ *  several copies of hundreds of them on 2026-10-13): the one kept (most
+ *  songs, linked first, oldest) and its copies. Copies linked to another
+ *  Spotify or YouTube Music playlist than the kept one are real, different
+ *  playlists and never count as copies.
+ */
+export type DuplicateGroup = {
+	name: string,
+	keep_id: string,
+	keep_count: number,
+	/**  (id, songs) of each copy. */
+	copies: ([string, number])[],
+};
+
 export type DuplicateReport = {
 	exact: ExactDuplicate[],
 	/**  Groups of items that are probably the same song (review one by one). */
@@ -939,6 +988,16 @@ export type HiddenTrack = {
 	id: string,
 	title: string,
 	artist: string,
+};
+
+/**  One thing a home section shows. */
+export type HomeItem = {
+	/**  `playlist`, `album` or `artist`. */
+	kind: string,
+	id: string,
+	name: string,
+	subtitle: string,
+	image: string | null,
 };
 
 /**
@@ -1132,6 +1191,12 @@ export type Manifest = {
 };
 
 export type MatchMode = "all" | "any";
+
+/**  One group to join: the playlist kept and the copies joined into it. */
+export type MergeRequest = {
+	keep_id: string,
+	copy_ids: string[],
+};
 
 /**  Progress and result of the mirror, for Settings. */
 export type MirrorChanged = {
@@ -1592,6 +1657,17 @@ export type SmartSort = {
 
 export type SortDir = "asc" | "desc";
 
+export type SpotifyHomeItem = {
+	/**  The local playlist linked to it, when the mirror already brought it. */
+	local_id: string | null,
+} & HomeItem;
+
+/**  One section of the listener's Spotify home, with what's already in Sonora. */
+export type SpotifyHomeSection = {
+	title: string,
+	items: SpotifyHomeItem[],
+};
+
 export type StorageSettings = {
 	audio_cache_limit_mb: number,
 	image_cache_limit_mb: number,
@@ -1716,6 +1792,12 @@ export type TrackSort = {
 export type TrackSortKey = 
 /**  Date added (for the liked filter: date liked). */
 "added" | "title" | "artist" | "album" | "duration" | "plays";
+
+/**  A paired TV. */
+export type TvScreen = {
+	id: string,
+	name: string,
+};
 
 /**  A liked Spotify song with no equivalent found here (manual review). */
 export type UnmatchedLike = {

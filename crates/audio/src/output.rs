@@ -448,7 +448,10 @@ mod device {
     /// notice: reopening for those looped forever and Bluetooth stayed
     /// silent while the song went on.
     pub(super) fn loses_device(kind: cpal::ErrorKind) -> bool {
-        !matches!(kind, cpal::ErrorKind::Xrun | cpal::ErrorKind::RealtimeDenied)
+        !matches!(
+            kind,
+            cpal::ErrorKind::Xrun | cpal::ErrorKind::RealtimeDenied
+        )
     }
 
     pub fn build(
@@ -475,9 +478,8 @@ mod device {
         // thread may then be late by that much (a busy PC, a slow disk)
         // without an audible glitch. Falls back to the default if refused.
         // Android sizes its own buffers (Bluetooth needs bigger ones).
-        let fixed = (!cfg!(target_os = "android")).then(|| {
-            cpal::BufferSize::Fixed(device_buffer_frames(base.sample_rate, &range))
-        });
+        let fixed = (!cfg!(target_os = "android"))
+            .then(|| cpal::BufferSize::Fixed(device_buffer_frames(base.sample_rate, &range)));
         let attempts = [fixed, Some(cpal::BufferSize::Default)];
         let mut last = None;
         for buffer in attempts.into_iter().flatten() {

@@ -851,6 +851,18 @@ impl SpotifyProvider {
         Ok(())
     }
 
+    /// The sections of the listener's Spotify home ("Made for you", "Your
+    /// top mixes"...), as Spotify divides them. Web player session only.
+    pub async fn home(&self, time_zone: &str) -> ProviderResult<Vec<pf::HomeSection>> {
+        if !self.web() {
+            return Err(ProviderError::Other(
+                "Spotify's home needs the web player session".into(),
+            ));
+        }
+        let data = self.gql(pf::HOME, pf::home_vars(time_zone, 12)).await?;
+        Ok(pf::home_sections(&data))
+    }
+
     /// The listener's most played artists and songs over `range`
     /// (`SHORT_TERM`: about a month, `MID_TERM`: 6 months, `LONG_TERM`:
     /// years). Only through the web player session (the developer app has

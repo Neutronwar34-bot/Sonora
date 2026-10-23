@@ -401,6 +401,42 @@ pub fn speak(text: &str, spanish: bool) -> jni::errors::Result<()> {
     Ok(())
 }
 
+/// Opens Android's installer for a downloaded update. False when Android
+/// first needs the listener to allow installing apps from Sonora (its
+/// settings page opens; the update is tried again after).
+pub fn install_apk(path: &str) -> jni::errors::Result<bool> {
+    if !CONTEXT_READY.load(Ordering::Acquire) {
+        return Ok(false);
+    }
+    let ctx = ndk_context::android_context();
+    // SAFETY: as in `push`: process-wide JavaVM and a global context reference.
+    let vm = unsafe { jni::JavaVM::from_raw(ctx.vm().cast())? };
+    let mut env = vm.attach_current_thread()?;
+    // SAFETY: see above.
+    let context = unsafe { JObject::from_raw(ctx.context().cast()) };
+    let loader = env
+        .call_method(&context, "getClassLoader", "()Ljava/lang/ClassLoader;", &[])?
+        .l()?;
+    let name = env.new_string("app.sonora.player.PlaybackService")?;
+    let class = env
+        .call_method(
+            &loader,
+            "loadClass",
+            "(Ljava/lang/String;)Ljava/lang/Class;",
+            &[JValue::Object(&name)],
+        )?
+        .l()?;
+    let class = JClass::from(class);
+    let path = env.new_string(path)?;
+    env.call_static_method(
+        class,
+        "installApk",
+        "(Landroid/content/Context;Ljava/lang/String;)Z",
+        &[JValue::Object(&context), JValue::Object(&path)],
+    )?
+    .z()
+}
+
 /// The heart on the notification while it shows another device's song.
 async fn toggle_remote_like(app: AppHandle, device: &str) {
     let devices = crate::connect::devices(&app);

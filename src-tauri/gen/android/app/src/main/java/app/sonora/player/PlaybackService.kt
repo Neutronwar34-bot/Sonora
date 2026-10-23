@@ -370,6 +370,34 @@ class PlaybackService : Service() {
     @Volatile var instance: PlaybackService? = null
     @Volatile var current: State? = null
 
+    /**
+     * Called from Rust (JNI) with a downloaded update: opens Android's
+     * installer. Without permission to install apps from Sonora, opens that
+     * setting instead and returns false (the update is tried again after).
+     */
+    @JvmStatic
+    fun installApk(context: Context, path: String): Boolean {
+      val app = context.applicationContext
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+        !app.packageManager.canRequestPackageInstalls()
+      ) {
+        val settings = Intent(
+          android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+          android.net.Uri.parse("package:" + app.packageName)
+        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        app.startActivity(settings)
+        return false
+      }
+      val uri = androidx.core.content.FileProvider.getUriForFile(
+        app, app.packageName + ".fileprovider", java.io.File(path)
+      )
+      val install = Intent(Intent.ACTION_VIEW)
+        .setDataAndType(uri, "application/vnd.android.package-archive")
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+      app.startActivity(install)
+      return true
+    }
+
     /** The DJ's voice: the WebView has no speech synthesis on Android. */
     @Volatile private var tts: TextToSpeech? = null
 

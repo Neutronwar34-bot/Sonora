@@ -13,4 +13,5 @@ pub mod settings;
 pub mod sync;
 pub mod system;
 pub mod tools;
+pub mod tv;
 pub mod update;

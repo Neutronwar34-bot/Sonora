@@ -4,7 +4,6 @@ import { Dynamic } from "solid-js/web";
 import CommandPalette from "./components/CommandPalette";
 import CreditsDialogHost from "./components/CreditsDialog";
 import EqualizerPanel from "./components/EqualizerPanel";
-import IntroVideo from "./components/IntroVideo";
 import LegalNotice from "./components/LegalNotice";
 import LyricsPanel from "./components/LyricsPanel";
 import MainNav from "./components/MainNav";
@@ -18,6 +17,8 @@ import { ShareDialogHost } from "./components/ShareDialog";
 import Shortcuts from "./components/Shortcuts";
 import SmartPlaylistEditor from "./components/SmartPlaylistEditor";
 import Splash from "./components/Splash";
+import TvPanel from "./components/TvPanel";
+import UpdateBanner from "./components/UpdateBanner";
 import { useDynamicAccent } from "./hooks/dynamicAccent";
 import { type LanguagePref, locale, setLanguage, setVoice, storeLanguagePref, t } from "./i18n";
 import { ipc } from "./ipc";
@@ -31,6 +32,7 @@ import { loadHidden } from "./stores/hidden";
 import { loadLibrary } from "./stores/library";
 import { loadPlayer } from "./stores/player";
 import { loadSettings, settings } from "./stores/settings";
+import { loadTv } from "./stores/tv";
 import { closeSmartEditor, rightPanel, showToast, smartEditor } from "./stores/ui";
 import { activeTheme, applyTheme } from "./themes/registry";
 import type { ShellId } from "./themes/types";
@@ -81,6 +83,8 @@ function Layout(props: RouteSectionProps) {
       <ReleaseLink />
       <CreditsDialogHost />
       <PlaylistPickerHost />
+      <UpdateBanner />
+      <TvPanel />
       <ShareDialogHost />
       <Shortcuts />
       <CommandPalette />
@@ -121,6 +125,7 @@ function App() {
         void loadEnrich();
         void loadHidden();
         void loadConnect();
+        void loadTv();
       }),
     );
   });
@@ -184,17 +189,12 @@ function App() {
     ),
   );
 
-  const [introDone, setIntroDone] = createSignal(false);
   return (
     <>
       <Router root={Layout}>{routes}</Router>
-      {/* Mamut's intro on top, Sonora's loading screen right under it from the
-          start (the app loads behind both): when the intro fades out the
-          loading screen is already there, and it stays until all is loaded. */}
-      <Splash hold={!introDone()} />
-      <Show when={!introDone()}>
-        <IntroVideo onDone={() => setIntroDone(true)} />
-      </Show>
+      {/* Sonora's loading screen until everything is loaded (the studio
+          intro that played before it was removed on request, 2026-10-22). */}
+      <Splash />
     </>
   );
 }

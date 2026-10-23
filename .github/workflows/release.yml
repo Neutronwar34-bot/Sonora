@@ -6,9 +6,10 @@ name: Release
 # Secrets: TAURI_SIGNING_PRIVATE_KEY (+ _PASSWORD, may be empty), made with
 # `pnpm tauri signer generate`; the public key is in src-tauri/tauri.conf.json.
 
+# Manual only: releases are built on the PC and published with
+# scripts/release-github.mjs (Windows installer, APK and latest.json); a tag
+# pushed by that script must not start this one too.
 on:
-  push:
-    tags: ["v*"]
   workflow_dispatch:
 
 permissions:

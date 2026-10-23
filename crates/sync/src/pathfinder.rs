@@ -64,6 +64,12 @@ pub const MOVE_IN_PLAYLIST: Op = op(
     "moveItemsInPlaylist",
     "47b2a1234b17748d332dd0431534f22450e9ecbb3d5ddcdacbd83368636a0990",
 );
+/// The web player's home page: its sections ("Made for you", "Your top
+/// mixes"...) with what each one shows.
+pub const HOME: Op = op(
+    "home",
+    "5fb7da7a03ee2776c0670856609cb85a189a3cecc36cc160b91cde79063b9cf1",
+);
 /// The listener's most played artists and songs (the profile page's "Top
 /// artists this month"), by `SHORT_TERM`, `MID_TERM` or `LONG_TERM`.
 pub const USER_TOP: Op = op(
@@ -103,6 +109,17 @@ pub fn library_vars(filter: &str, offset: usize, limit: usize) -> Value {
         "flatten": true,
         "folderUri": null,
         "includeFoldersWhenFlattening": false,
+    })
+}
+
+pub fn home_vars(time_zone: &str, items: usize) -> Value {
+    json!({
+        "homeEndUserIntegration": "INTEGRATION_WEB_PLAYER",
+        "timeZone": time_zone,
+        "sp_t": "",
+        "facet": "",
+        "sectionItemsLimit": items,
+        "includeEpisodeContentRatingsV2": false,
     })
 }
 
@@ -423,6 +440,94 @@ pub fn search_artists(data: &Value) -> Vec<RemoteItem> {
         .collect()
 }
 
+/// One thing a home section shows.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, specta::Type)]
+pub struct HomeItem {
+    /// `playlist`, `album` or `artist`.
+    pub kind: String,
+    pub id: String,
+    pub name: String,
+    pub subtitle: String,
+    pub image: Option<String>,
+}
+
+/// A section of the web player's home page.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, specta::Type)]
+pub struct HomeSection {
+    pub title: String,
+    pub items: Vec<HomeItem>,
+}
+
+fn home_item(d: &Value) -> Option<HomeItem> {
+    let kind = match d.get("__typename").and_then(Value::as_str)? {
+        "Playlist" => "playlist",
+        "Album" => "album",
+        "Artist" => "artist",
+        _ => return None,
+    };
+    let uri = text(d, "/uri")?;
+    let name = text(d, "/name").or_else(|| text(d, "/profile/name"))?;
+    let subtitle = match kind {
+        "playlist" => text(d, "/description")
+            .map(|s| strip_tags(&s))
+            .or_else(|| text(d, "/ownerV2/data/name"))
+            .unwrap_or_default(),
+        "album" => artist_names(d).join(", "),
+        _ => String::new(),
+    };
+    let image = first_image(d, "/images/items/0/sources")
+        .or_else(|| first_image(d, "/coverArt/sources"))
+        .or_else(|| first_image(d, "/visuals/avatarImage/sources"));
+    Some(HomeItem {
+        kind: kind.to_owned(),
+        id: id_of(&uri).to_owned(),
+        name,
+        subtitle,
+        image,
+    })
+}
+
+/// Descriptions come with links (`<a href=…>Artist</a>`): only their text.
+fn strip_tags(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut inside = false;
+    for c in s.chars() {
+        match c {
+            '<' => inside = true,
+            '>' => inside = false,
+            _ if !inside => out.push(c),
+            _ => {}
+        }
+    }
+    out.replace("&amp;", "&")
+        .replace("&#x27;", "'")
+        .replace("&quot;", "\"")
+}
+
+/// `home`: the sections with a title and something playable in them.
+pub fn home_sections(data: &Value) -> Vec<HomeSection> {
+    data.pointer("/home/sectionContainer/sections/items")
+        .and_then(Value::as_array)
+        .map(|sections| {
+            sections
+                .iter()
+                .filter_map(|s| {
+                    let title = text(s, "/data/title/text")
+                        .or_else(|| text(s, "/data/title/translatedBaseText"))?;
+                    let items: Vec<HomeItem> = s
+                        .pointer("/sectionItems/items")?
+                        .as_array()?
+                        .iter()
+                        .filter_map(|i| i.pointer("/content/data"))
+                        .filter_map(home_item)
+                        .collect();
+                    (!items.is_empty()).then_some(HomeSection { title, items })
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 /// `userTopContent`: most played artists and songs, most played first.
 pub fn top_content(data: &Value) -> (Vec<RemoteItem>, Vec<RemoteTrack>) {
     let items = |list: &str| -> Vec<Value> {
@@ -566,6 +671,28 @@ mod tests {
     }
 
     #[test]
+    fn home_sections_keep_titles_and_playable_items() {
+        let d = json!({ "home": { "sectionContainer": { "sections": { "items": [
+            { "data": { "__typename": "HomeGenericSectionData", "title": { "text": "Hecho para ti" } },
+              "sectionItems": { "items": [
+                { "content": { "data": { "__typename": "Playlist", "uri": "spotify:playlist:37i9a",
+                    "name": "Daily Mix 1", "description": "Con <a href=\"x\">Morat</a> &amp; más",
+                    "images": { "items": [{ "sources": [{ "url": "https://i/1" }] }] } } } },
+                { "content": { "data": { "__typename": "Episode", "uri": "spotify:episode:e" } } },
+              ] } },
+            { "data": { "__typename": "HomeShortsSectionData" }, "sectionItems": { "items": [] } },
+        ] } } } });
+        let s = home_sections(&d);
+        assert_eq!(s.len(), 1);
+        assert_eq!(s[0].title, "Hecho para ti");
+        assert_eq!(s[0].items.len(), 1);
+        let i = &s[0].items[0];
+        assert_eq!((i.kind.as_str(), i.id.as_str()), ("playlist", "37i9a"));
+        assert_eq!(i.subtitle, "Con Morat & más");
+        assert_eq!(i.image.as_deref(), Some("https://i/1"));
+    }
+
+    #[test]
     fn top_artists_and_songs() {
         let d = json!({ "me": { "profile": {
             "topArtists": { "totalCount": 2, "items": [
@@ -577,9 +704,15 @@ mod tests {
         } } });
         let (artists, tracks) = top_content(&d);
         assert_eq!(artists.len(), 1);
-        assert_eq!((artists[0].id.as_str(), artists[0].name.as_str()), ("a1", "Uno"));
+        assert_eq!(
+            (artists[0].id.as_str(), artists[0].name.as_str()),
+            ("a1", "Uno")
+        );
         assert_eq!(tracks[0].title, "Song");
-        assert_eq!(top_vars("SHORT_TERM", 50)["topArtistsInput"]["timeRange"], "SHORT_TERM");
+        assert_eq!(
+            top_vars("SHORT_TERM", 50)["topArtistsInput"]["timeRange"],
+            "SHORT_TERM"
+        );
     }
 
     #[test]

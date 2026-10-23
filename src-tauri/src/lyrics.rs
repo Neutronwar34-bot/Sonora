@@ -19,6 +19,9 @@ use crate::state::AppState;
 /// Found lyrics are refreshed after this long; misses are retried sooner.
 const FOUND_TTL: i64 = 180 * 24 * 3600;
 const MISS_TTL: i64 = 3 * 24 * 3600;
+/// Lyrics without times are looked up again after this long: a timed
+/// version often appears on LRCLIB later.
+const UNSYNCED_TTL: i64 = 7 * 24 * 3600;
 
 #[derive(Debug, Clone, Serialize, Type)]
 pub struct LyricLineView {
@@ -250,6 +253,8 @@ pub async fn get(state: &AppState, track: &Track) -> AppResult<Option<LyricsView
     if let Some(s) = &stored {
         let ttl = if s.source == "none" {
             MISS_TTL
+        } else if s.synced.is_none() {
+            UNSYNCED_TTL
         } else {
             FOUND_TTL
         };

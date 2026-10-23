@@ -791,7 +791,12 @@ function Updates() {
   const [url, setUrl] = createSignal("");
   const [busy, setBusy] = createSignal(false);
   const [found, setFound] = createSignal<UpdateInfo | null>(null);
+  const [defaultUrl, setDefaultUrl] = createSignal("");
   onMount(() => {
+    void ipc
+      .updateDefaultUrl()
+      .then(setDefaultUrl)
+      .catch(() => undefined);
     void ipc
       .appFlagGet("update_url")
       .then((v) => setUrl(v ?? ""))
@@ -832,13 +837,13 @@ function Updates() {
           spellcheck={false}
           autocomplete="off"
           aria-label={t("update.url")}
-          placeholder="https://github.com/<usuario>/sonora/releases/latest/download/latest.json"
+          placeholder={defaultUrl()}
           value={url()}
           onInput={(e) => setUrl(e.currentTarget.value)}
         />
         <Dynamic
           component={slot("Button")}
-          disabled={busy() || !url().trim().startsWith("https://")}
+          disabled={busy() || (url().trim() !== "" && !url().trim().startsWith("https://"))}
           onClick={() => void check()}
         >
           {t("update.check")}

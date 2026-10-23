@@ -174,6 +174,7 @@ pub async fn lrclib(
     user_agent: &str,
     q: &LyricsQuery<'_>,
 ) -> Result<Option<LrcLibRecord>> {
+    let mut plain_only: Option<LrcLibRecord> = None;
     let mut params: Vec<(&str, String)> = vec![
         ("artist_name", q.artist.to_owned()),
         ("track_name", q.title.to_owned()),
@@ -199,8 +200,21 @@ pub async fn lrclib(
             .json()
             .await
             .map_err(http_err)?;
-        if rec.has_content() {
+        // Lyrics with times win at once; words only are kept in case the
+        // search below has no timed version either.
+        let timed = rec
+            .synced_lyrics
+            .as_deref()
+            .is_some_and(|s| !s.trim().is_empty());
+        if rec.instrumental || timed {
             return Ok(Some(rec));
+        }
+        if rec
+            .plain_lyrics
+            .as_deref()
+            .is_some_and(|s| !s.trim().is_empty())
+        {
+            plain_only = Some(rec);
         }
     }
     let query = format!("{} {}", q.artist, q.title);
@@ -217,7 +231,7 @@ pub async fn lrclib(
         .json()
         .await
         .map_err(http_err)?;
-    Ok(pick_best(found, q))
+    Ok(pick_best(found, q).or(plain_only))
 }
 
 #[cfg(test)]

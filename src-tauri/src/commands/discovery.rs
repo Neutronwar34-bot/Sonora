@@ -81,6 +81,88 @@ pub async fn dj_speak(text: String, spanish: bool) -> AppResult<()> {
     Ok(())
 }
 
+/// One section of the listener's Spotify home, with what's already in Sonora.
+#[derive(Debug, Clone, serde::Serialize, specta::Type)]
+pub struct SpotifyHomeSection {
+    pub title: String,
+    pub items: Vec<SpotifyHomeItem>,
+}
+
+#[derive(Debug, Clone, serde::Serialize, specta::Type)]
+pub struct SpotifyHomeItem {
+    #[serde(flatten)]
+    pub item: sonora_sync::pathfinder::HomeItem,
+    /// The local playlist linked to it, when the mirror already brought it.
+    pub local_id: Option<String>,
+}
+
+/// Spotify's home, kept this long (it changes a few times a day).
+const SPOTIFY_HOME_TTL: std::time::Duration = std::time::Duration::from_secs(3 * 3600);
+
+type HomeCache = std::sync::Mutex<
+    Option<(
+        std::time::Instant,
+        Vec<sonora_sync::pathfinder::HomeSection>,
+    )>,
+>;
+
+/// The sections of the listener's Spotify home ("Hecho para ti", "Tus mixes
+/// más escuchados"...), as Spotify divides them (PC with the web player
+/// session connected).
+#[tauri::command]
+#[specta::specta]
+pub async fn spotify_home(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    time_zone: String,
+    refresh: bool,
+) -> AppResult<Vec<SpotifyHomeSection>> {
+    static CACHE: std::sync::OnceLock<HomeCache> = std::sync::OnceLock::new();
+    let cache = CACHE.get_or_init(Default::default);
+    let cached = cache
+        .lock()
+        .ok()
+        .and_then(|c| c.clone())
+        .filter(|(at, _)| !refresh && at.elapsed() < SPOTIFY_HOME_TTL)
+        .map(|(_, s)| s);
+    let sections = match cached {
+        Some(s) => s,
+        None => {
+            if !state.settings.lock().is_ok_and(|s| s.accounts.spotify_web) {
+                return Ok(Vec::new());
+            }
+            let provider = crate::spotify_account::provider(&app)
+                .map_err(|e| AppError::new(crate::error::ErrorCode::NotReady, e))?;
+            let s = provider
+                .home(&time_zone)
+                .await
+                .map_err(|e| AppError::new(crate::error::ErrorCode::Network, e.to_string()))?;
+            if let Ok(mut c) = cache.lock() {
+                *c = Some((std::time::Instant::now(), s.clone()));
+            }
+            s
+        }
+    };
+    let db = state.db().await?;
+    let linked = db.read(sonora_library::playlists::by_spotify_id)?;
+    Ok(sections
+        .into_iter()
+        .map(|s| SpotifyHomeSection {
+            title: s.title,
+            items: s
+                .items
+                .into_iter()
+                .map(|item| SpotifyHomeItem {
+                    local_id: (item.kind == "playlist")
+                        .then(|| linked.get(&item.id).cloned())
+                        .flatten(),
+                    item,
+                })
+                .collect(),
+        })
+        .collect())
+}
+
 /// Gets the DJ's lines ready in its natural voice (PC; downloads the voice
 /// the first time). Errors only mean the system voice speaks instead.
 #[tauri::command]

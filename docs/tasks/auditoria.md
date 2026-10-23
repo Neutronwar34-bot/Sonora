@@ -66,6 +66,8 @@ Falta (orden de trabajo):
 
 ## Registro
 
+- 2026-10-23 · lote 5 (0.3.1): ventana «Añadir a playlist» como Spotify, buscador de playlists, filtro «encaja contigo» (escrituras/géneros + Last.fm), memoria de sesión, velocidad en la barra, deslizar en Android, inicio por plataforma (Sonora/YTM/Spotify), secciones del inicio de Spotify, YouTube en la TV (código de TV), unir playlists repetidas, Amigos rediseñado, letras sincronizadas primero, fragmento de 20 s en revisiones, pantalla de carga con %, sin intro de Mamut, actualizador desde GitHub (PC con firma, Android con instalador). Proyecto movido a D:\Repositorios\sonora (GitHub).
+
 - 2026-10-16 · lote 4 (0.3.0): Jam en tiempo real, DJ con gustos de Spotify y voz natural, buscar/ordenar en playlists, barras de herramientas alineadas, intro vertical fija en el APK.
 
 - 2026-10-16 · lote 3: permisos aprobados por el usuario en `.claude/settings.local.json` (sin `git push`); Conectar en la notificación/widgets del celular; tema Verde fiel a Spotify.

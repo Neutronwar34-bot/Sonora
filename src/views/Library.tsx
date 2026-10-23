@@ -4,6 +4,7 @@ import { useNavigate, useSearchParams } from "@solidjs/router";
 import { createEffect, createSignal, For, on, onCleanup, Show } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { AlbumCard, ArtistCard } from "../components/Cards";
+import DuplicatePlaylists from "../components/DuplicatePlaylists";
 import LibrarySourceSwitch, { originLabel } from "../components/LibrarySourceSwitch";
 import { exportAllPlaylists, importPlaylistFile } from "../components/PlaylistTools";
 import TrackList from "../components/TrackList";
@@ -13,7 +14,7 @@ import { type MessageKey, t } from "../i18n";
 import { ipc, type TrackFilter, type TrackSortKey } from "../ipc";
 import { filterByQuery } from "../lib/fuzzy";
 import { coverUrl } from "../lib/images";
-import { createPlaylist, library, onLibraryChanged } from "../stores/library";
+import { createPlaylist, library, libraryReady, onLibraryChanged } from "../stores/library";
 import { slot } from "../themes/registry";
 
 const TABS = ["playlists", "albums", "artists", "songs"] as const;
@@ -50,6 +51,7 @@ function Playlists() {
   };
   return (
     <>
+      <DuplicatePlaylists />
       <div data-ui="toolbar">
         <Dynamic component={slot("Button")} variant="primary" onClick={() => void create()}>
           {t("playlist.new")}
@@ -253,10 +255,14 @@ export default function LibraryView() {
         onChange={(id: string) => setParams({ tab: id === "playlists" ? undefined : id })}
       />
       <div data-ui="tab-panel">
-        <Show when={tab() === "playlists"}>
+        {/* Opened before the library finished loading: say so, not black. */}
+        <Show when={!libraryReady() && tab() !== "songs"}>
+          <Dynamic component={slot("Loading")} label={t("common.loading")} />
+        </Show>
+        <Show when={tab() === "playlists" && libraryReady()}>
           <Playlists />
         </Show>
-        <Show when={tab() === "albums"}>
+        <Show when={tab() === "albums" && libraryReady()}>
           <Show
             when={library.albums.length > 0}
             fallback={
@@ -272,7 +278,7 @@ export default function LibraryView() {
             </div>
           </Show>
         </Show>
-        <Show when={tab() === "artists"}>
+        <Show when={tab() === "artists" && libraryReady()}>
           <Show
             when={library.artists.length > 0}
             fallback={

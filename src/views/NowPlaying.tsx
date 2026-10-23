@@ -8,6 +8,7 @@ import { A, useNavigate } from "@solidjs/router";
 import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import ArtistLinks from "../components/ArtistLinks";
+import ConnectButton from "../components/ConnectButton";
 import { Icon } from "../components/Icon";
 import LyricsPanel from "../components/LyricsPanel";
 import { ConnectWhere, SpeedBadge, useSmoothPosition } from "../components/PlayerBar";
@@ -120,6 +121,8 @@ export default function NowPlayingView() {
                 </Show>
                 <ConnectWhere />
               </div>
+              {/* Devices: other devices of the account and the TV. */}
+              <ConnectButton />
               <button
                 type="button"
                 data-ui="icon-button"

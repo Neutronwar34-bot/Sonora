@@ -6,9 +6,11 @@ import { A } from "@solidjs/router";
 import { createMemo, createResource, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import { Dynamic } from "solid-js/web";
+import { Icon } from "../components/Icon";
 import RestoreLikesButton from "../components/RestoreLikesButton";
 import SyncLikesButton from "../components/SyncLikesButton";
 import UnmatchedLikes from "../components/UnmatchedLikes";
+import { candidateTrack, previewTrack } from "../hooks/trackActions";
 import { type MessageKey, t } from "../i18n";
 import { type Candidate, events, type ItemView, ipc, type JobView } from "../ipc";
 import { formatDuration } from "../lib/format";
@@ -229,25 +231,41 @@ function NewSync(p: { onStarted: (id: number) => void }) {
 }
 
 export function CandidateButton(p: { c: Candidate; chosen: boolean; onPick: () => void }) {
+  const playable = () => candidateTrack(p.c);
   return (
-    <button
-      type="button"
-      data-ui="sync-candidate"
-      aria-pressed={p.chosen}
-      onClick={p.onPick}
-      title={p.c.title}
-    >
-      <Dynamic component={slot("CoverArt")} url={p.c.thumbnail} size={40} alt="" />
-      <span data-ui="sync-candidate-text">
-        <span data-ui="track-title">{p.c.title}</span>
-        <span data-ui="track-artists">
-          {p.c.artists.join(", ")}
-          {p.c.duration_ms ? ` · ${formatDuration(p.c.duration_ms)}` : ""}
-          {p.c.video ? ` · ${t("sync.video")}` : ""}
+    <div data-ui="candidate-row">
+      <button
+        type="button"
+        data-ui="sync-candidate"
+        aria-pressed={p.chosen}
+        onClick={p.onPick}
+        title={p.c.title}
+      >
+        <Dynamic component={slot("CoverArt")} url={p.c.thumbnail} size={40} alt="" />
+        <span data-ui="sync-candidate-text">
+          <span data-ui="track-title">{p.c.title}</span>
+          <span data-ui="track-artists">
+            {p.c.artists.join(", ")}
+            {p.c.duration_ms ? ` · ${formatDuration(p.c.duration_ms)}` : ""}
+            {p.c.video ? ` · ${t("sync.video")}` : ""}
+          </span>
         </span>
-      </span>
-      <span data-ui="sync-score">{Math.round((p.c.score ?? 0) * 100)} %</span>
-    </button>
+        <span data-ui="sync-score">{Math.round((p.c.score ?? 0) * 100)} %</span>
+      </button>
+      <Show when={playable()}>
+        {(tr) => (
+          <button
+            type="button"
+            data-ui="icon-button"
+            aria-label={t("sync.preview")}
+            title={t("sync.preview")}
+            onClick={() => void previewTrack(tr())}
+          >
+            <Icon name="play" />
+          </button>
+        )}
+      </Show>
+    </div>
   );
 }
 

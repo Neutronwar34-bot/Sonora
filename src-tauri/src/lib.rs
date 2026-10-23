@@ -37,6 +37,7 @@ mod sync_jobs;
 mod taste;
 #[cfg(desktop)]
 mod tray;
+mod tv;
 mod video;
 mod youtube_account;
 mod ytm_account;
@@ -242,6 +243,7 @@ pub fn run() {
             let local = local_files::LocalLibrary::new(app.handle().clone());
             local.start();
             app.manage(local);
+            app.manage(tv::Tv::default());
             let scrobbler = scrobble::Scrobbler::new(app.handle().clone());
             scrobbler.start();
             app.manage(scrobbler);

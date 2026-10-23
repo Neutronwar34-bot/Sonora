@@ -7,7 +7,7 @@ use tauri_specta::{Builder, collect_commands, collect_events};
 
 use crate::commands::{
     app, catalog, cloud, discovery, downloads, library, lyrics, player, scrobble, settings, sync,
-    system, tools, update,
+    system, tools, tv, update,
 };
 use crate::connect::ConnectDevicesChanged;
 use crate::crash;
@@ -73,6 +73,8 @@ pub fn builder() -> Builder<tauri::Wry> {
             library::lib_recent_playlists,
             library::lib_recent_contexts,
             library::lib_playlists_containing,
+            library::lib_duplicate_playlists,
+            library::lib_merge_duplicates,
             library::lib_hidden,
             library::lib_hide_track,
             library::lib_hide_artist,
@@ -107,7 +109,13 @@ pub fn builder() -> Builder<tauri::Wry> {
             cloud::connect_set_name,
             crash::last_crash,
             update::update_check,
+            update::update_default_url,
             update::update_install,
+            tv::tv_screens,
+            tv::tv_pair,
+            tv::tv_forget,
+            tv::tv_play,
+            tv::tv_control,
             library::lib_album_set_saved,
             library::lib_album_is_saved,
             library::lib_saved_albums,
@@ -196,6 +204,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             discovery::dj_speak,
             discovery::dj_voice_prepare,
             discovery::dj_voice_clip,
+            discovery::spotify_home,
             lyrics::lyrics_get,
             lyrics::lyrics_set_offset,
             scrobble::scrobble_status,

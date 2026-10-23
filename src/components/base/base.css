@@ -3348,3 +3348,332 @@ html[data-mobile] [data-ui="playlist-picker"] {
   border-radius: 16px 16px 0 0;
   padding-bottom: var(--inset-bottom, env(safe-area-inset-bottom, 0px));
 }
+
+/* "A new version of Sonora is ready": a strip above the player. */
+[data-ui="update-banner"] {
+  position: fixed;
+  left: 50%;
+  bottom: calc(var(--update-offset, 104px) + var(--inset-bottom, env(safe-area-inset-bottom, 0px)));
+  z-index: 90;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: calc(var(--space-unit) * 3);
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  padding: calc(var(--space-unit) * 2) calc(var(--space-unit) * 4);
+  translate: -50% 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md, 8px);
+  background: var(--bg-elevated);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 40%);
+  color: var(--fg);
+}
+
+html[data-mobile] [data-ui="update-banner"] {
+  --update-offset: 140px;
+}
+
+/* "Sync lyrics  −  +0.25 s  +": the label says what the buttons do. */
+[data-ui="lyrics-offset-label"] {
+  color: var(--fg-muted);
+  font-size: 12px;
+}
+
+/* A review candidate and its "play a fragment" button. */
+[data-ui="candidate-row"] {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--space-unit) * 1);
+}
+
+[data-ui="candidate-row"] > [data-ui="sync-candidate"] {
+  flex: 1;
+  min-width: 0;
+}
+
+/* YouTube on the TV: the strip with its controls while it plays there. */
+[data-ui="tv-bar"] {
+  position: fixed;
+  right: 16px;
+  bottom: calc(var(--update-offset, 104px) + var(--inset-bottom, env(safe-area-inset-bottom, 0px)));
+  z-index: 89;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(var(--space-unit) * 2);
+  max-width: calc(100vw - 32px);
+  padding: calc(var(--space-unit) * 2) calc(var(--space-unit) * 3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md, 8px);
+  background: var(--bg-elevated);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 40%);
+}
+
+html[data-mobile] [data-ui="tv-bar"] {
+  left: 16px;
+  bottom: calc(140px + var(--inset-bottom, env(safe-area-inset-bottom, 0px)));
+}
+
+[data-ui="tv-name"] {
+  font-weight: 600;
+}
+
+[data-ui="tv-steps"] {
+  margin: 0 0 calc(var(--space-unit) * 3);
+  padding-left: 1.2em;
+  color: var(--fg-muted);
+  line-height: 1.5;
+}
+
+/* "You have repeated playlists": a notice on Library, and the review list. */
+[data-ui="dupes-banner"] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(var(--space-unit) * 3);
+  margin: calc(var(--space-unit) * 3) 0;
+  padding: calc(var(--space-unit) * 3) calc(var(--space-unit) * 4);
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  border-radius: var(--radius-md, 8px);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+[data-ui="dupes-list"] {
+  max-height: 50dvh;
+  margin: calc(var(--space-unit) * 3) 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+[data-ui="dupes-list"] li {
+  padding: calc(var(--space-unit) * 2) 0;
+  border-bottom: 1px solid var(--border);
+}
+
+[data-ui="dupes-list"] label span {
+  display: flex;
+  flex-direction: column;
+}
+
+[data-ui="dupes-list"] small {
+  color: var(--fg-muted);
+}
+
+/* Friends: blocks, the Jam card and friend cards with what they play. */
+[data-ui="friends-block"] {
+  margin-block: calc(var(--space-unit) * 6);
+}
+
+[data-ui="friend-grid"] {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: calc(var(--space-unit) * 3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+[data-ui="friend-card"] {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--space-unit) * 3);
+  padding: calc(var(--space-unit) * 4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md, 8px);
+  background: var(--bg-elevated);
+}
+
+[data-ui="friend-card"][data-status="incoming"] {
+  border-color: color-mix(in srgb, var(--accent) 50%, transparent);
+}
+
+[data-ui="friend-card"][data-status="outgoing"] {
+  opacity: 0.75;
+}
+
+[data-ui="friend-head"] {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--space-unit) * 3);
+}
+
+[data-ui="friend-avatar"] {
+  flex: 0 0 44px;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: hsl(var(--avatar-hue, 200) 55% 42%);
+  color: #fff;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+[data-ui="friend-card"] [data-ui="friend-main"] {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+[data-ui="friend-card"] [data-ui="friend-name"] {
+  overflow: hidden;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+[data-ui="friend-card"] [data-ui="friend-sub"] {
+  color: var(--fg-muted);
+  font-size: 13px;
+}
+
+[data-ui="friend-card"][data-live] [data-ui="friend-sub"] {
+  color: var(--accent);
+}
+
+[data-ui="friend-track"] {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--space-unit) * 3);
+  width: 100%;
+  padding: calc(var(--space-unit) * 2);
+  border: 0;
+  border-radius: var(--radius-md, 8px);
+  background: color-mix(in srgb, var(--fg) 6%, transparent);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+[data-ui="friend-track"]:hover {
+  background: color-mix(in srgb, var(--fg) 11%, transparent);
+}
+
+[data-ui="friend-track"] [data-ui="cover"] {
+  flex: 0 0 56px;
+  width: 56px;
+  height: 56px;
+  border-radius: 4px;
+}
+
+[data-ui="friend-track-text"] {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+[data-ui="friend-track-text"] > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+[data-ui="friend-track-text"] [data-ui="track-artists"] {
+  color: var(--fg-muted);
+  font-size: 13px;
+}
+
+/* Three little bars that move: it's playing right now. */
+[data-ui="friend-eq"] {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 14px;
+}
+
+[data-ui="friend-eq"] i {
+  width: 3px;
+  height: 100%;
+  border-radius: 1px;
+  background: var(--accent);
+  animation: friend-eq 900ms ease-in-out infinite;
+}
+
+[data-ui="friend-eq"] i:nth-child(2) {
+  animation-delay: -300ms;
+}
+
+[data-ui="friend-eq"] i:nth-child(3) {
+  animation-delay: -600ms;
+}
+
+@keyframes friend-eq {
+  0%,
+  100% {
+    transform: scaleY(0.3);
+    transform-origin: bottom;
+  }
+  50% {
+    transform: scaleY(1);
+    transform-origin: bottom;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-ui="friend-eq"] i {
+    animation: none;
+  }
+}
+
+[data-ui="friend-actions"] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--space-unit) * 2);
+}
+
+[data-ui="friend-actions"]:empty {
+  display: none;
+}
+
+[data-ui="jam-hero"] {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--space-unit) * 2);
+  margin-block: calc(var(--space-unit) * 4);
+  padding: calc(var(--space-unit) * 5);
+  border-radius: var(--radius-md, 8px);
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--accent) 28%, var(--bg-elevated)),
+    var(--bg-elevated)
+  );
+}
+
+[data-ui="jam-hero"] h2,
+[data-ui="jam-hero"] p {
+  margin: 0;
+}
+
+[data-ui="jam-now"] {
+  font-weight: 600;
+}
+
+[data-ui="friend-code-card"] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(var(--space-unit) * 3);
+  margin-bottom: calc(var(--space-unit) * 3);
+  padding: calc(var(--space-unit) * 4);
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-md, 8px);
+}
+
+[data-ui="friend-code-card"] > div {
+  display: flex;
+  flex-direction: column;
+}
+
+[data-ui="friend-code"] {
+  font-size: 22px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.12em;
+}

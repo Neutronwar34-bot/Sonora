@@ -29,8 +29,11 @@ export { library, likedIds };
 
 /** True once the first load of the library finished (the start screen waits). */
 const [libraryReady, setLibraryReady] = createSignal(false);
-
-export { libraryReady };
+/** Parts of the library loaded so far (likes, playlists, albums, artists),
+ *  for the start screen's percentage. */
+const [libraryParts, setLibraryParts] = createSignal(0);
+export const LIBRARY_PARTS = 4;
+export { libraryParts, libraryReady };
 
 export const isLiked = (id: string) => likedIds().has(id);
 
@@ -69,7 +72,13 @@ export async function loadLibrary(): Promise<void> {
     if (scope === "artists") void reload.artists();
     for (const fn of listeners) fn(e.payload);
   });
-  await Promise.all(Object.values(reload).map((f) => f().catch(console.error)));
+  await Promise.all(
+    Object.values(reload).map((f) =>
+      f()
+        .catch(console.error)
+        .finally(() => setLibraryParts((n) => n + 1)),
+    ),
+  );
   setLibraryReady(true);
 }
 

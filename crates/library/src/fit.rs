@@ -66,6 +66,28 @@ pub fn script_of(text: &str) -> Option<Script> {
         .or_else(|| counts.contains_key(&Script::Latin).then_some(Script::Latin))
 }
 
+/// Artists similar to the listener's (Last.fm, what everyone listens to):
+/// app_state, JSON `{ "fetched_at": unix s, "artists": [lowercase names] }`.
+pub const SIMILAR_KEY: &str = "taste.similar";
+
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Similar {
+    pub fetched_at: i64,
+    pub artists: Vec<String>,
+}
+
+pub fn similar(conn: &Connection) -> Result<Similar> {
+    Ok(crate::app_state::get(conn, SIMILAR_KEY)?
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default())
+}
+
+pub fn save_similar(conn: &Connection, s: &Similar) -> Result<()> {
+    let json = serde_json::to_string(s).unwrap_or_default();
+    crate::app_state::set(conn, SIMILAR_KEY, &json)
+}
+
 /// Below this share (and with fewer songs than `SCRIPT_MIN_SONGS`) the
 /// listener doesn't play that script.
 const SCRIPT_MIN_SHARE: f64 = 0.005;
@@ -79,6 +101,8 @@ pub struct TasteFit {
     /// Lowercase names of artists the listener has (liked, saved, followed,
     /// played, or among Spotify's most played).
     artists: HashSet<String>,
+    /// Artists similar to theirs (Last.fm): near their taste too.
+    similar: HashSet<String>,
     /// Genres the listener plays; empty when genres aren't known yet.
     genres: HashSet<&'static str>,
     /// Main genre of artists with known tags, by artist id.
@@ -133,9 +157,11 @@ impl TasteFit {
             .iter()
             .filter_map(|(id, t)| Some((id.clone(), taste::main_genre(t)?)))
             .collect();
+        let similar = similar(conn)?.artists.into_iter().collect();
         Ok(Self {
             scripts,
             artists,
+            similar,
             genres,
             artist_genre,
         })
@@ -143,10 +169,10 @@ impl TasteFit {
 
     /// Whether `t` belongs near what the listener plays.
     pub fn fits(&self, t: &Track) -> bool {
-        let known = t
-            .artists
-            .iter()
-            .any(|a| self.artists.contains(&a.name.to_lowercase()));
+        let known = t.artists.iter().any(|a| {
+            let name = a.name.to_lowercase();
+            self.artists.contains(&name) || self.similar.contains(&name)
+        });
         if known {
             return true;
         }
@@ -218,6 +244,7 @@ mod tests {
         let fit = TasteFit {
             scripts: [Script::Latin, Script::Hangul].into_iter().collect(),
             artists: ["metallica".to_owned()].into_iter().collect(),
+            similar: ["slayer".to_owned()].into_iter().collect(),
             genres: ["metal", "electronic", "kpop"].into_iter().collect(),
             artist_genre: [
                 ("UCbollywood".to_owned(), "pop"),
@@ -232,6 +259,8 @@ mod tests {
         assert!(!fit.fits(&track("तुम ही हो", "Arijit Singh", None)));
         assert!(!fit.fits(&track("Tum Hi Ho", "Arijit Singh", Some("UCbollywood"))));
         assert!(fit.fits(&track("Strobe", "deadmau5", Some("UCdj"))));
+        // Similar to theirs (Last.fm): fits even with a genre they don't play.
+        assert!(fit.fits(&track("Raining Blood", "Slayer", Some("UCbollywood"))));
         // Too few fitting songs: all of them stay.
         let all = vec![track("तुम ही हो", "X", None), track("Song", "Y", None)];
         assert_eq!(fit.keep(all.clone(), 2).len(), 2);

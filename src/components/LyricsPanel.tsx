@@ -56,6 +56,9 @@ export default function LyricsPanel(p: { heading?: boolean }) {
                 <Show when={d().synced}>
                   <fieldset data-ui="lyrics-offset">
                     <legend class="visually-hidden">{t("lyrics.offset")}</legend>
+                    <span data-ui="lyrics-offset-label" aria-hidden="true">
+                      {t("lyrics.syncLabel")}
+                    </span>
                     <button
                       type="button"
                       data-ui="button"

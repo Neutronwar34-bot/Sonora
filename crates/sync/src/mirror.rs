@@ -191,7 +191,11 @@ mod tests {
     fn add_only_never_removes() {
         // Removed here (c) and removed there (b) since the base: both stay
         // where they still are; only new items travel.
-        let m = add_only(&keys(&["a", "b", "c"]), &keys(&["a", "b", "d"]), &keys(&["a", "c", "e"]));
+        let m = add_only(
+            &keys(&["a", "b", "c"]),
+            &keys(&["a", "b", "d"]),
+            &keys(&["a", "c", "e"]),
+        );
         assert_eq!(m.push, keys(&["d"]));
         assert_eq!(m.pull, keys(&["e"]));
         assert_eq!(m.base, keys(&["a", "b", "d", "c", "e"]));
