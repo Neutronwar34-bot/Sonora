@@ -2,6 +2,7 @@
 import { useLocation, useNavigate } from "@solidjs/router";
 import { createMemo, onCleanup, onMount } from "solid-js";
 import { actionFor, resolveShortcuts, type ShortcutAction } from "../hooks/shortcuts";
+import { startGamepad } from "../lib/gamepad";
 import { toggleLiked } from "../stores/library";
 import { interpolatedPosition, player, playerActions } from "../stores/player";
 import { settings } from "../stores/settings";
@@ -80,6 +81,8 @@ export default function Shortcuts() {
     };
     window.addEventListener("keydown", onKey);
     onCleanup(() => window.removeEventListener("keydown", onKey));
+    // Gamepad: the same actions, plus moving focus with the D-pad (lib/gamepad.ts).
+    onCleanup(startGamepad({ action: run, back: () => history.back() }));
   });
 
   return null;
