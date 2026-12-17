@@ -26,6 +26,8 @@ pub mod perf;
 mod player;
 mod playlist_files;
 mod protocols;
+#[cfg(desktop)]
+mod raster;
 mod scrobble;
 mod search_boost;
 mod secrets;
@@ -141,6 +143,8 @@ pub fn run() {
     let probe = perf::probe_report_path();
     tracing::info!(version = env!("CARGO_PKG_VERSION"), "starting Sonora");
 
+    #[cfg(desktop)]
+    raster::mark_from_env();
     let ipc = ipc::builder();
     #[cfg(debug_assertions)]
     ipc::export_if_changed(&ipc);
@@ -156,7 +160,13 @@ pub fn run() {
     } else {
         // Must be first: a second launch focuses this window instead of
         // starting another engine and opening the database twice.
-        builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+        builder.plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            // RASTER asks a running Sonora for its bridge: answer without
+            // stealing the screen from the game on the wall.
+            if let Some(file) = raster::requested(&args) {
+                raster::start(app, file);
+                return;
+            }
             if let Some(w) = app.get_webview_window("main") {
                 let _ = w.unminimize();
                 let _ = w.show();
@@ -256,6 +266,11 @@ pub fn run() {
                 Ok(()) => tray::follow_player(app.handle()),
                 Err(e) => tracing::warn!("no tray icon: {e}"),
             }
+            // Opened by RASTER: the bridge, and no window until someone asks for it.
+            #[cfg(desktop)]
+            if let Some(file) = raster::requested(std::env::args()) {
+                raster::start(app.handle(), file);
+            }
             #[cfg(desktop)]
             if let Some(w) = app.get_webview_window("main") {
                 fit_to_monitor(&w);
@@ -264,6 +279,10 @@ pub fn run() {
             let handle = app.handle().clone();
             std::thread::spawn(move || {
                 std::thread::sleep(std::time::Duration::from_secs(5));
+                #[cfg(desktop)]
+                if raster::active() {
+                    return;
+                }
                 if let Some(w) = handle.get_webview_window("main")
                     && !w.is_visible().unwrap_or(true)
                 {
@@ -278,7 +297,7 @@ pub fn run() {
             #[cfg(desktop)]
             if window.label() == "main"
                 && let tauri::WindowEvent::CloseRequested { api, .. } = event
-                && tray::closes_to_tray(window.app_handle())
+                && (tray::closes_to_tray(window.app_handle()) || raster::active())
                 && window.app_handle().tray_by_id("sonora").is_some()
             {
                 api.prevent_close();

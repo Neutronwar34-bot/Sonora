@@ -16,6 +16,11 @@ pub fn app_ready(window: tauri::WebviewWindow) -> AppResult<()> {
     }
     #[cfg(not(target_os = "android"))]
     {
+        // Opened by RASTER: stay in the tray until RASTER asks to show it.
+        #[cfg(desktop)]
+        if crate::raster::active() {
+            return Ok(());
+        }
         window.show()?;
         window.set_focus()?;
         Ok(())
