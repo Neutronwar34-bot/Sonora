@@ -65,7 +65,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: pnpm install --frozen-lockfile
       - run: cargo test --workspace
-      - run: pnpm tauri build
+      # Sin la clave de firma del actualizador (solo la tiene release.yml): el CI
+      # compila los instaladores sin los archivos firmados del actualizador.
+      - run: pnpm tauri build --config src-tauri/tauri.ci.conf.json
       - uses: actions/upload-artifact@v4
         with:
           name: sonora-${{ matrix.os }}
