@@ -142,9 +142,22 @@ impl Ctx {
     }
 
     fn spend(&self) -> bool {
-        self.budget
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |b| b.checked_sub(1))
-            .is_ok()
+        // Same as `fetch_update(.., |b| b.checked_sub(1))`, written out: that
+        // method is deprecated in Rust 1.100 and its new name, `try_update`,
+        // may not exist in the oldest Rust Sonora supports (1.95).
+        let mut left = self.budget.load(Ordering::Relaxed);
+        while let Some(next) = left.checked_sub(1) {
+            match self.budget.compare_exchange_weak(
+                left,
+                next,
+                Ordering::Relaxed,
+                Ordering::Relaxed,
+            ) {
+                Ok(_) => return true,
+                Err(now) => left = now,
+            }
+        }
+        false
     }
 
     fn read_state<T: for<'de> Deserialize<'de> + Default>(&self, kind: &str, key: &str) -> T {
