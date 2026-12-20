@@ -54,7 +54,18 @@ writeFileSync(latestPath, `${JSON.stringify(latest, null, 2)}\n`);
 const assets = [exe, sig, latestPath, ...(existsSync(apk) ? [apk] : [])];
 execFileSync(
   "gh",
-  ["release", "create", tag, ...assets, "--repo", REPO, "--title", `Sonora ${version}`, "--notes", notes],
+  [
+    "release",
+    "create",
+    tag,
+    ...assets,
+    "--repo",
+    REPO,
+    "--title",
+    `Sonora ${version}`,
+    "--notes",
+    notes,
+  ],
   { stdio: "inherit" },
 );
 console.log(`published ${tag} with ${assets.length} files`);
