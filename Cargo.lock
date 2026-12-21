@@ -5183,6 +5183,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "sonora-ytm-wasm"
+version = "0.3.1"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sonora-common",
+ "sonora-ytm",
+]
+
+[[package]]
 name = "soup3"
 version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

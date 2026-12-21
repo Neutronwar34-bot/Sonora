@@ -5,17 +5,23 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 
+[features]
+default = ["native"]
+# Network client, app paths and file logging: everything but the shared
+# types. Off only for the WebAssembly parsers of the web version.
+native = ["dep:dirs", "dep:reqwest", "dep:tracing-appender", "dep:tracing-subscriber"]
+
 [dependencies]
-dirs = "6"
-reqwest.workspace = true
+dirs = { version = "6", optional = true }
+reqwest = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
 specta.workspace = true
 specta-typescript.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
-tracing-appender = "0.2"
-tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+tracing-appender = { version = "0.2", optional = true }
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"], optional = true }
 
 # Android: bundled Mozilla roots instead of the JNI platform verifier.
 [target.'cfg(target_os = "android")'.dependencies]

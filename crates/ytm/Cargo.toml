@@ -5,15 +5,21 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 
+[features]
+default = ["net"]
+# The Innertube client and its cache. Without it only the parsers remain
+# (compiled to WebAssembly for the web version, see crates/ytm-wasm).
+net = ["dep:reqwest", "dep:sha1", "dep:tokio", "sonora-common/native"]
+
 [dependencies]
-reqwest.workspace = true
+reqwest = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
-sha1 = "0.10"
-sonora-common.workspace = true
+sha1 = { version = "0.10", optional = true }
+sonora-common = { path = "../common", default-features = false }
 specta.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true, features = ["time", "rt"] }
+tokio = { workspace = true, features = ["time", "rt"], optional = true }
 tracing.workspace = true
 
 [dev-dependencies]

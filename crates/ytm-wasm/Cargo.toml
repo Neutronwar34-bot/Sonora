@@ -1,0 +1,19 @@
+[package]
+name = "sonora-ytm-wasm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "YouTube Music parsers of sonora-ytm compiled to WebAssembly for the web version"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+sonora-common = { path = "../common", default-features = false }
+sonora-ytm = { path = "../ytm", default-features = false }
+
+[lints]
+workspace = true
