@@ -46,6 +46,10 @@ Claude Code lee `CLAUDE.md`, sigue las tareas en `docs/tasks/` y va marcando el 
 - **Android (8.0 o superior):** copia `Sonora-<versión>.apk` al teléfono y ábrelo. La primera vez Android pide permitir «instalar apps desconocidas» para el explorador de archivos o el navegador que uses. Las versiones nuevas se instalan igual, encima. Al abrirla, acepta las notificaciones: son los controles de la pantalla de bloqueo.
 - En el teléfono, YouTube Music y Spotify se conectan desde el PC: entra con la misma **cuenta de Sonora** en los dos y la biblioteca llega sola.
 
+## Versión web
+
+La misma interfaz en el navegador, para probar o meterla en otra página (RASTER): `pnpm dev:web` en desarrollo, `pnpm build:web` para publicarla en Cloudflare Pages o Vercel. Cómo funciona, qué no incluye y su API para incrustarla: [web/README.md](web/README.md).
+
 ## Cuentas y claves opcionales
 
 Todo es gratis. Se configuran en **Ajustes → Cuentas**, y la app explica cada paso:

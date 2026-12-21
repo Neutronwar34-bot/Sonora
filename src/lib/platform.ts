@@ -2,6 +2,9 @@
 // and no updater; accounts that need a sign-in window are connected on the
 // PC and reach the phone through the Sonora cloud.
 
+/** The web version (`pnpm build:web`): a browser tab, no Rust (see web/). */
+export const isWeb = import.meta.env.MODE === "web";
+
 /** True on Android (the app, not a narrow desktop window). */
 export const isAndroid =
   // Set by `tauri android build`: the APK never depends on the user agent.

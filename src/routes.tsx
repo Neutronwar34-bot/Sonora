@@ -1,5 +1,6 @@
 import type { RouteDefinition } from "@solidjs/router";
 import { lazy } from "solid-js";
+import { isWeb } from "./lib/platform";
 
 // Every route from docs/specs/ui-shell-and-views.md; views load on demand.
 export const routes: RouteDefinition[] = [
@@ -41,7 +42,7 @@ export function preloadMainViews(): Promise<unknown> {
 }
 
 /** Main navigation entries, in display order. */
-export const NAV_ITEMS = [
+const ALL_NAV_ITEMS = [
   { href: "/", key: "nav.home", icon: "home" },
   { href: "/search", key: "nav.search", icon: "search" },
   { href: "/library", key: "nav.library", icon: "library" },
@@ -56,3 +57,11 @@ export const NAV_ITEMS = [
   // Last: the Terminal theme maps digits 1–9 and 0 to the first ten entries.
   { href: "/friends", key: "nav.friends", icon: "users" },
 ] as const;
+
+/** Sections that need the desktop app (downloads, the DJ, sync, stats and
+ *  friends live in Rust and the Sonora cloud): the web version hides them. */
+const DESKTOP_ONLY = new Set(["/downloads", "/dj", "/sync", "/stats", "/friends"]);
+
+export const NAV_ITEMS = isWeb
+  ? ALL_NAV_ITEMS.filter((n) => !DESKTOP_ONLY.has(n.href))
+  : ALL_NAV_ITEMS;

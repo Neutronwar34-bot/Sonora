@@ -124,6 +124,15 @@ Estado: ⏳ pendiente · 🔧 en curso · ✅ hecho · ❓ hay que decidir algo.
 - ❓ Enlace de invitación al Jam que abra Sonora directamente: necesita una
   página web intermedia (consultar antes, ver plataformas).
 
+## Pedidos del 21-12
+
+- 🔧 **Versión web de Sonora** (para meterla en RASTER). *Hecha y probada en
+  local: misma interfaz, busca, reproduce, me gusta y playlists en el
+  navegador; RASTER la puede incrustar y controlar. Falta que la publiques en
+  Cloudflare Pages o Vercel (pasos en `web/README.md`) y ver si YouTube deja
+  sacar el audio desde ese servidor; si no, suena con el reproductor de
+  YouTube.*
+
 ## Hecho recientemente
 
 - ✅ 0.3.0: Jam en tiempo real (retoma al reabrir, entra en el punto exacto,

@@ -17,6 +17,7 @@ import SpotifySections from "../components/SpotifySections";
 import { type MessageKey, t } from "../i18n";
 import { ipc, type RecentContext, type Track } from "../ipc";
 import { coverUrl } from "../lib/images";
+import { isWeb } from "../lib/platform";
 import { playlistTitle } from "../lib/playlistName";
 import { ask as askDj } from "../stores/dj";
 import { library, onLibraryChanged } from "../stores/library";
@@ -202,31 +203,33 @@ export default function HomeView() {
 
         {/* Discovery first (the listener's request): Discover Weekly and the
           Release Radar, then the DJ, then the daily and artist mixes. */}
-        <Dynamic component={slot("ShelfRow")} title={t("home.mixes")} layout="row">
-          <For each={discovery()}>{(m) => <LocalPlaylistCard playlist={m} />}</For>
-          <div data-ui="card" data-dj>
-            <button type="button" data-ui="card-open" onClick={() => navigate("/dj")}>
-              <span data-ui="dj-cover" aria-hidden="true">
-                <Icon name="dj" size={56} />
-              </span>
-              <span data-ui="card-title">{t("nav.dj")}</span>
-              <span data-ui="card-subtitle">{t("dj.cardSubtitle")}</span>
-            </button>
-            <button
-              type="button"
-              data-ui="card-play"
-              class="round"
-              aria-label={t("dj.start")}
-              onClick={() => {
-                void askDj("");
-                navigate("/dj");
-              }}
-            >
-              <Icon name="play" />
-            </button>
-          </div>
-          <For each={otherMixes()}>{(m) => <LocalPlaylistCard playlist={m} />}</For>
-        </Dynamic>
+        <Show when={!isWeb || (mixes()?.length ?? 0) > 0}>
+          <Dynamic component={slot("ShelfRow")} title={t("home.mixes")} layout="row">
+            <For each={discovery()}>{(m) => <LocalPlaylistCard playlist={m} />}</For>
+            <div data-ui="card" data-dj>
+              <button type="button" data-ui="card-open" onClick={() => navigate("/dj")}>
+                <span data-ui="dj-cover" aria-hidden="true">
+                  <Icon name="dj" size={56} />
+                </span>
+                <span data-ui="card-title">{t("nav.dj")}</span>
+                <span data-ui="card-subtitle">{t("dj.cardSubtitle")}</span>
+              </button>
+              <button
+                type="button"
+                data-ui="card-play"
+                class="round"
+                aria-label={t("dj.start")}
+                onClick={() => {
+                  void askDj("");
+                  navigate("/dj");
+                }}
+              >
+                <Icon name="play" />
+              </button>
+            </div>
+            <For each={otherMixes()}>{(m) => <LocalPlaylistCard playlist={m} />}</For>
+          </Dynamic>
+        </Show>
 
         {/* Recommendations right after the mixes, before what already played. */}
         <ForYouShelves skip={["mixes"]} />
@@ -280,8 +283,9 @@ export default function HomeView() {
       </Show>
 
       {/* YouTube Music's own home shelves (only with its account connected:
-          without it they'd be the country's generic charts). */}
-      <Show when={shows("ytm")}>
+          without it they'd be the country's generic charts). The web version
+          has no mixes of its own yet, so it shows them below its home. */}
+      <Show when={shows("ytm") || (isWeb && shows("sonora"))}>
         <For each={home()?.shelves ?? []}>
           {(shelf) => (
             <Dynamic component={slot("ShelfRow")} title={shelf.title} layout="row">

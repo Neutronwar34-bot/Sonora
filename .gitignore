@@ -9,3 +9,6 @@ bundle-report.json
 
 # Personal Claude Code permissions
 .claude/settings.local.json
+
+# Web version build (pnpm build:web)
+dist-web

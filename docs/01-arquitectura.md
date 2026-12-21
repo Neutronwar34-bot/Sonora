@@ -67,6 +67,7 @@
 | D8 | Tipos IPC generados desde Rust (`tauri-specta`) | Un único contrato; errores de tipos en compilación |
 | D9 | Temas = esqueleto + piel, cargados bajo demanda | 10 estéticas distintas sin 10 apps; los temas inactivos no ocupan memoria |
 | D10 | Configuración de clientes Innertube en JSON externo | Se actualiza cuando YouTube cambia, sin recompilar |
+| D11 | Versión web (2026-12-21, para probar y para meterla en RASTER): la misma interfaz con `@tauri-apps/api` sustituido por un núcleo en el navegador (`web/`), los parsers de `crates/ytm` compilados a WebAssembly (`crates/ytm-wasm`) y un servidor mínimo que solo reenvía a Innertube y pasa el audio | Una sola interfaz y un solo código para leer YouTube; el servidor no interpreta nada. `sonora-common` (feature `native`) y `sonora-ytm` (feature `net`) separan la red de los tipos y parsers, activadas por defecto en escritorio. Detalle en `web/README.md` |
 
 ## Estructura del repositorio
 

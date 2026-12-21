@@ -22,6 +22,6 @@
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["src"],
+  "include": ["src", "web", "api"],
   "references": [{ "path": "./tsconfig.node.json" }]
 }
