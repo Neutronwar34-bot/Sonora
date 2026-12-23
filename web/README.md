@@ -71,12 +71,15 @@ Dentro de un iframe, Sonora habla por `postMessage` con el mismo estado y las mi
 | `{ sonora: "orden", orden: "volumen", v: 0.4 }` | volumen de 0 a 1 |
 | `{ sonora: "orden", orden: "buscar", q: "morat" }` | abre la búsqueda con ese texto |
 | `{ sonora: "orden", orden: "reproducir", q: "morat besos en guerra" }` | busca y reproduce la primera canción |
+| `{ sonora: "orden", orden: "lista", q: "morat" }` | busca y devuelve las canciones en `resultados`, para pintarlas en la página |
+| `{ sonora: "orden", orden: "tocar", i: 2 }` | reproduce la canción `i` de esa lista (las demás quedan en cola) |
 | `{ sonora: "estado?" }` | pide el estado ahora |
 
 | Sonora manda | Cuándo |
 |---|---|
 | `{ sonora: "listo" }` | al arrancar |
 | `{ sonora: "estado", estado: { title, artists, cover, playing, positionMs, durationMs, volume, muted, hasNext, hasPrevious } }` | en cada cambio y cada segundo mientras suena |
+| `{ sonora: "resultados", q, canciones: [{ title, artists, cover, durationMs }] }` | respuesta a `lista` (hasta 20) |
 | `{ sonora: "error", orden, error }` | si una orden falla |
 
 ```js
